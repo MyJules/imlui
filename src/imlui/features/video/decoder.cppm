@@ -1,6 +1,6 @@
 // What takes a video apart: a platform's decoder (imlui.features.video.platform), or a test's. The player
-// (imlui.features.video.player) runs one on a thread of its own and does the rest: the queues, the clock, the loop, what
-// a seek skips.
+// (imlui.features.video.player) runs one on a thread of its own and does the rest: the queues, the clock, the loop,
+// what a seek skips.
 export module imlui.features.video.decoder;
 
 import std;
@@ -13,7 +13,7 @@ export namespace imlui::video {
 struct MediaSource {
     enum class Kind {
         File,  ///< `path`
-        Url,   ///< `name`, http or https
+        Url,   ///< `name`, http or https, on Android also a content:// URI
         Memory ///< `bytes`, which `keepAlive` holds
     };
     Kind kind = Kind::File;
@@ -24,7 +24,9 @@ struct MediaSource {
 };
 
 struct MediaInfo {
-    int width = 0; ///< before the rotation
+    /// The size to show it at, before the rotation: the stored picture's, one side stretched where its pixels aren't
+    /// square (displaySize()). A Frame has the stored one.
+    int width = 0;
     int height = 0;
     Rotation rotation = Rotation::None;
     double duration = 0;             ///< seconds; 0 when unknown (a live stream)
@@ -56,9 +58,9 @@ public:
 
     /// Opens `source`, whose memory the caller keeps, once; it starts at its beginning. The message says why it can't.
     [[nodiscard]] virtual std::expected<MediaInfo, std::string> open(const MediaSource& source) = 0;
-    /// The next picture or sound, **in the order of their times** across both streams: the player takes a picture as word
-    /// that no earlier sound is missing, and waits for room for one with the other behind it. A backend that gets them
-    /// in another order holds one of each and gives the earlier.
+    /// The next picture or sound, **in the order of their times** across both streams: the player takes a picture as
+    /// word that no earlier sound is missing, and waits for room for one with the other behind it. A backend that gets
+    /// them in another order holds one of each and gives the earlier.
     [[nodiscard]] virtual std::expected<MediaItem, std::string> next() = 0;
     /// Goes to `seconds` or before it, each stream where it can (a picture's key frame, a sound's packet): the player
     /// skips up to it. False when the source can't.

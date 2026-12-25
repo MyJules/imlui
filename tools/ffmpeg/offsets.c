@@ -10,6 +10,8 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
+#include <libavutil/dovi_meta.h>
+#include <libavutil/mastering_display_metadata.h>
 
 #define SAME(type, field, offset) _Static_assert(offsetof(type, field) == (offset), #type "." #field " has moved")
 SAME(AVFormatContext, pb, 32);
@@ -33,16 +35,23 @@ SAME(AVCodecParameters, codec_id, 4);
 #if LIBAVUTIL_VERSION_MAJOR >= 59
 SAME(AVChannelLayout, nb_channels, 4);
 #endif
+SAME(AVFrameSideData, data, 8);
+SAME(AVMasteringDisplayMetadata, max_luminance, 72);
+SAME(AVMasteringDisplayMetadata, has_luminance, 84);
+SAME(AVContentLightMetadata, MaxCLL, 0);
+SAME(AVDOVIDecoderConfigurationRecord, dv_profile, 2);
+SAME(AVDOVIDecoderConfigurationRecord, dv_bl_signal_compatibility_id, 7);
 
 _Static_assert(AVMEDIA_TYPE_VIDEO == 0 && AVMEDIA_TYPE_AUDIO == 1, "media types");
-_Static_assert(AV_PIX_FMT_YUV420P == 0 && AV_PIX_FMT_YUYV422 == 1 && AV_PIX_FMT_YUVJ420P == 12 &&
-                   AV_PIX_FMT_NV12 == 23 && AV_PIX_FMT_RGBA == 26 && AV_PIX_FMT_BGRA == 28,
-               "pixel formats");
 _Static_assert(AV_SAMPLE_FMT_U8 == 0 && AV_SAMPLE_FMT_DBL == 4 && AV_SAMPLE_FMT_U8P == 5 && AV_SAMPLE_FMT_DBLP == 9,
                "sample formats");
 _Static_assert(AVCOL_SPC_UNSPECIFIED == 2 && AVCOL_SPC_FCC == 4 && AVCOL_SPC_BT470BG == 5 &&
-                   AVCOL_SPC_SMPTE170M == 6 && AVCOL_RANGE_JPEG == 2,
+                   AVCOL_SPC_SMPTE170M == 6 && AVCOL_SPC_BT2020_NCL == 9 && AVCOL_SPC_BT2020_CL == 10 &&
+                   AVCOL_TRC_SMPTE2084 == 16 && AVCOL_TRC_ARIB_STD_B67 == 18 && AVCOL_RANGE_JPEG == 2,
                "colors");
+_Static_assert(AV_PKT_DATA_DOVI_CONF == 29 && AV_FRAME_DATA_MASTERING_DISPLAY_METADATA == 11 &&
+                   AV_FRAME_DATA_CONTENT_LIGHT_LEVEL == 14,
+               "side data");
 _Static_assert(AV_PKT_DATA_DISPLAYMATRIX == 5 && AV_DISPOSITION_ATTACHED_PIC == 0x400 && AVDISCARD_ALL == 48 &&
                    AVSEEK_FLAG_BACKWARD == 1 && AV_PKT_FLAG_KEY == 1 && AVSEEK_SIZE == 0x10000 &&
                    AVSEEK_FORCE == 0x20000,
@@ -58,6 +67,7 @@ AFTER(AVStream, discard, time_base, 36);
 AFTER(AVStream, avg_frame_rate, time_base, 56);
 AFTER(AVCodecParameters, width, format, 28);
 AFTER(AVCodecParameters, height, format, 32);
+AFTER(AVFrame, color_trc, color_range, 8);
 AFTER(AVFrame, colorspace, color_range, 12);
 #if LIBAVFORMAT_VERSION_MAJOR >= 61 // before, av_stream_get_side_data()
 SAME(AVCodecParameters, coded_side_data, 32);

@@ -153,19 +153,17 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 2. **`Video` on Windows**: done ([changelog](changelog.md),
    [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
    Tried with files, resources and a local HTTP server, one that stalls and one that never answers included. Not
-   tried: https and servers on the internet, videos of an hour, 4K, HEVC and AV1, Windows N, sound over Bluetooth.
+   tried: https and servers on the internet, videos of an hour, 4K, HEVC, Windows N, sound over Bluetooth.
    Left:
    - **Decoding on the GPU**: the decoders run in software, which 4K may be too much for.
-   - **10-bit and HDR** pictures, **pixels that aren't square**: shown as the system's converter gives them, or refused.
-   - **The 67 ms** by which Media Foundation gives a clip with B-frames its first picture late: right only by reading
-     the MP4's edit list ourselves.
+   - **The 67 ms** by which Media Foundation gives a clip with B-frames its first picture late are gone, but for a URL
+     whose index is behind its pictures, and a fragmented MP4.
+   - **HDR in VP9 in an MP4** isn't known for HDR (in a WebM it is): Media Foundation doesn't tell.
 3. **`Video` on Android**: done ([changelog](changelog.md),
    [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
    Tried on the API 29 and 36 emulators (x86_64, the emulator's decoder and Android's software one) with files,
    resources, a local HTTP server that stalls, drops connections and never answers, and one https address. Not tried: a
-   real phone and its hardware decoders, 4K, sound over Bluetooth, a call or another app taking the sound. Left:
-   - **10-bit and HDR** pictures, which a phone may record by default: an error for now.
-   - **`content://` addresses** (what a phone's gallery gives an app) as a source.
+   real phone and its hardware decoders, 4K, sound over Bluetooth, a call or another app taking the sound.
 4. **`Video` on the web**: done ([changelog](changelog.md),
    [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)): the browser's own
    video drawn into the canvas, behind an interface the element talks to (`Playback`), not a `Decoder`.
@@ -181,7 +179,6 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    drops connections and never answers; MP4, MKV, WebM, MPEG-TS, HEVC, VP9 and AV1. Not tried: a real Linux desktop and its
    sound output, https to a real server, ARM, Fedora's `ffmpeg-free`. Left:
    - **Decoding on the GPU** (VA-API), as on Windows.
-   - **10-bit and HDR** pictures, 4:2:2 and 4:4:4: an error for now.
    - **A row in the table of offsets for each new major of FFmpeg**, about one a year (`tools/ffmpeg/offsets.c` prints
      it): until then an app refuses that version.
    - **Looking up a server's name** can't be cancelled: closing such a video doesn't wait, its thread ends when the
@@ -206,8 +203,9 @@ A better `Video` (asked for 2026-12-25; Safari and iPhones are left out for now)
 checked before the next:
 
 1. **Formats** and **the API players expect**, side by side:
-   - 10-bit and HDR pictures shown (mapped to the screen's range) on Windows, Android and Linux; pixels that aren't
-     square; the 67 ms of a clip with B-frames on Windows; `content://` addresses on Android.
+   - Done ([changelog](changelog.md)): 10-bit and HDR pictures shown (mapped to the screen's range) on Windows, Android
+     and Linux; pixels that aren't square; the 67 ms of a clip with B-frames on Windows; `content://` addresses on
+     Android.
    - The API players expect: done ([changelog](changelog.md)): `playbackRate`, `poster`, `fullscreen`, the transport's
      volume, the screen kept on. Not tried: a phone, a real Linux desktop's screen
      saver, full screen in a browser that isn't headless.

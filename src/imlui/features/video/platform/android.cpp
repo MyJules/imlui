@@ -15,10 +15,12 @@
 // the Java VM (SDL does that, and detaches it at the thread's end). The system tries an address that doesn't answer
 // for half a minute and then doesn't say why, so it is asked for once before, with Java's HttpURLConnection. All that
 // may stall: an open runs on a thread of its own, which cancel() leaves to itself, and a stalled read ends when its
-// source is closed.
+// source is closed. A content:// URI (what the system's file picker and the gallery give) is opened there too, by the
+// app's ContentResolver: the provider behind it may have to download the file first.
 module;
 
 #include <SDL3/SDL.h>
+#include <android/api-level.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
@@ -68,7 +70,8 @@ constexpr double lengthSlack = 2;
 /// How long before its place a seek starts the sound, seconds: a codec's first packet after one only primes it.
 constexpr double soundLead = 0.1;
 
-// android.media.AudioFormat's encodings, MediaFormat's color standards and ranges, CodecCapabilities' color format.
+// android.media.AudioFormat's encodings, MediaFormat's color standards, transfers and ranges, CodecCapabilities' color
+// formats.
 constexpr std::int32_t pcm16 = 2;
 constexpr std::int32_t pcm8 = 3;
 constexpr std::int32_t pcmFloat = 4;
@@ -76,8 +79,14 @@ constexpr std::int32_t pcm24 = 21;
 constexpr std::int32_t pcm32 = 22;
 constexpr std::int32_t standardBt601Pal = 2;
 constexpr std::int32_t standardBt601Ntsc = 4;
+constexpr std::int32_t standardBt2020 = 6;
+constexpr std::int32_t transferPq = 6;
+constexpr std::int32_t transferHlg = 7;
 constexpr std::int32_t rangeFull = 1;
 constexpr std::int32_t flexibleYuv420 = 0x7F420888;
+constexpr std::int32_t yuvP010 = 54;
+/// The first Android whose codecs give 10 bits into memory: before, they make 8 of them.
+constexpr int firstWithP010 = 33;
 
 struct MediaDeleter {
     void operator()(AMediaFormat* format) const { AMediaFormat_delete(format); }
@@ -91,6 +100,69 @@ using MediaExtractor = std::unique_ptr<AMediaExtractor, MediaDeleter>;
 std::int32_t number(const MediaFormat& format, const char* key, std::int32_t otherwise = 0) {
     std::int32_t value = 0;
     return format && AMediaFormat_getInt32(format.get(), key, &value) ? value : otherwise;
+}
+
+/// The stream's pictures have more than 8 bits, by what its file says.
+bool isDeep(const MediaFormat& format, std::string_view mime) {
+    if (const auto transfer = number(format, AMEDIAFORMAT_KEY_COLOR_TRANSFER);
+        transfer == transferPq || transfer == transferHlg)
+        return true;
+    // MediaCodecInfo.CodecProfileLevel's bits, those with HDR10 from 0x1000 on.
+    constexpr std::int32_t hdrProfiles = 0xF000;
+    struct Deep {
+        std::string_view mime;
+        std::int32_t profiles;
+    };
+    constexpr std::array<Deep, 4> known{{{"video/avc", 0x10},
+                                         {"video/hevc", 0x2 | hdrProfiles},
+                                         {"video/x-vnd.on2.vp9", 0x4 | 0x8 | hdrProfiles},
+                                         {"video/av01", 0x2 | hdrProfiles}}};
+    const auto* const found = std::ranges::find(known, mime, &Deep::mime);
+    return found != known.end() && (number(format, AMEDIAFORMAT_KEY_PROFILE) & found->profiles) != 0;
+}
+
+/// The profiles of H.264 with 4:2:2 or 4:4:4 (MediaCodecInfo.CodecProfileLevel): no codec's plain layouts have them,
+/// and some decode them as if they were 4:2:0.
+bool isFine(const MediaFormat& format, std::string_view mime) {
+    constexpr std::int32_t fineProfiles = 0x20 | 0x40;
+    return mime == "video/avc" && (number(format, AMEDIAFORMAT_KEY_PROFILE) & fineProfiles) != 0;
+}
+
+/// What the pictures' numbers mean, by the first of the formats that says it: the codec's, then the file's.
+ColorSpec colorOf(const MediaFormat& codec, const MediaFormat& file, int height) {
+    const auto said = [&](const char* key) { return number(codec, key, number(file, key)); };
+    ColorSpec color{.fullRange = said(AMEDIAFORMAT_KEY_COLOR_RANGE) == rangeFull};
+    switch (said(AMEDIAFORMAT_KEY_COLOR_STANDARD)) {
+    case 0: color.matrix = height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601; break;
+    case standardBt601Pal:
+    case standardBt601Ntsc: color.matrix = ColorMatrix::Bt601; break;
+    case standardBt2020: color.matrix = ColorMatrix::Bt2020; break;
+    default: color.matrix = ColorMatrix::Bt709; break;
+    }
+    switch (said(AMEDIAFORMAT_KEY_COLOR_TRANSFER)) {
+    case transferPq: color.transfer = Transfer::Pq; break;
+    case transferHlg: color.transfer = Transfer::Hlg; break;
+    default: return color;
+    }
+    for (const MediaFormat* format : {&codec, &file}) {
+        void* data = nullptr;
+        std::size_t size = 0;
+        // CTA-861.3's: a byte for its kind, the primaries and white, then in nits what follows.
+        constexpr std::size_t screen = 17;
+        constexpr std::size_t brightestPixel = 21;
+        constexpr std::size_t whole = 25;
+        if (!*format || !AMediaFormat_getBuffer(format->get(), AMEDIAFORMAT_KEY_HDR_STATIC_INFO, &data, &size) ||
+            !data || size < whole)
+            continue;
+        const auto nits = [&](std::size_t at) {
+            std::uint16_t value = 0;
+            std::memcpy(&value, static_cast<const std::byte*>(data) + at, sizeof value);
+            return static_cast<double>(value);
+        };
+        color.peak = hdrPeak(nits(brightestPixel), nits(screen));
+        break;
+    }
+    return color;
 }
 
 /// Android's own decoder, in software, for a stream of pictures; nullptr when there is none. Every device has them, but
@@ -117,6 +189,26 @@ MediaCodec softwareDecoder(std::string_view mime) {
 
 /// The calling thread may use Java from here on; nullptr when there is none (a program that is no app).
 JNIEnv* attachToJava() { return static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); }
+
+/// Takes back what Java threw: its message, "" when it threw nothing, `otherwise` when it said nothing.
+std::string takeException(JNIEnv* env, std::string otherwise) {
+    jthrowable thrown = env->ExceptionOccurred();
+    if (!thrown) return {};
+    env->ExceptionClear();
+    std::string why = std::move(otherwise);
+    jclass type = env->GetObjectClass(thrown);
+    auto* words = static_cast<jstring>(
+        env->CallObjectMethod(thrown, env->GetMethodID(type, "getMessage", "()Ljava/lang/String;")));
+    if (env->ExceptionCheck() == JNI_TRUE) {
+        env->ExceptionClear();
+    } else if (words) {
+        if (const char* chars = env->GetStringUTFChars(words, nullptr)) {
+            why = chars;
+            env->ReleaseStringUTFChars(words, chars);
+        }
+    }
+    return why;
+}
 
 /// How long a server may take to answer, milliseconds.
 constexpr jint answerTimeout = 15'000;
@@ -149,26 +241,77 @@ std::string whyNoAnswer(JNIEnv* env, const std::string& url) {
         if (failed()) return;
         env->CallVoidMethod(connection, env->GetMethodID(type, "disconnect", "()V"));
     }();
-    std::string why;
-    if (jthrowable thrown = env->ExceptionOccurred()) {
-        env->ExceptionClear();
-        why = "no connection";
-        jclass type = env->GetObjectClass(thrown);
-        auto* words = static_cast<jstring>(
-            env->CallObjectMethod(thrown, env->GetMethodID(type, "getMessage", "()Ljava/lang/String;")));
-        if (failed()) {
-            env->ExceptionClear();
-        } else if (words) {
-            if (const char* chars = env->GetStringUTFChars(words, nullptr)) {
-                why = chars;
-                env->ReleaseStringUTFChars(words, chars);
-            }
-        }
-    } else if (code >= 400) {
-        why = std::format("the server answers {}", code);
-    }
+    std::string why = takeException(env, "no connection");
+    if (why.empty() && code >= 400) why = std::format("the server answers {}", code);
     env->PopLocalFrame(nullptr);
     return why;
+}
+
+/// A file being read, closed at the end.
+class OpenFile {
+public:
+    explicit OpenFile(int number) : m_number{number} {}
+    ~OpenFile() {
+        if (m_number >= 0) close(m_number);
+    }
+    OpenFile(const OpenFile&) = delete;
+    OpenFile& operator=(const OpenFile&) = delete;
+    OpenFile(OpenFile&&) = delete;
+    OpenFile& operator=(OpenFile&&) = delete;
+    [[nodiscard]] int number() const { return m_number; }
+
+private:
+    int m_number;
+};
+
+/// The file behind a content:// URI, or why there is none in Java's words (no permission, gone). On a thread attached
+/// to Java.
+std::expected<int, std::string> openContent(JNIEnv* env, const std::string& uri) {
+    if (env->PushLocalFrame(16) != 0) {
+        env->ExceptionClear();
+        return std::unexpected{std::string{"out of memory"}};
+    }
+    const auto failed = [env] { return env->ExceptionCheck() == JNI_TRUE; };
+    int file = -1;
+    // Each step only after one that threw nothing: JNI allows no other call then.
+    [&] {
+        auto* activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!activity) return;
+        jclass context = env->FindClass("android/content/Context");
+        jclass resolverType = env->FindClass("android/content/ContentResolver");
+        jclass uriType = env->FindClass("android/net/Uri");
+        jclass fileType = env->FindClass("android/os/ParcelFileDescriptor");
+        if (failed()) return;
+        jstring text = env->NewStringUTF(uri.c_str());
+        jstring mode = env->NewStringUTF("r");
+        if (failed()) return;
+        jobject address = env->CallStaticObjectMethod(
+            uriType, env->GetStaticMethodID(uriType, "parse", "(Ljava/lang/String;)Landroid/net/Uri;"), text);
+        if (failed()) return;
+        jobject resolver = env->CallObjectMethod(
+            activity, env->GetMethodID(context, "getContentResolver", "()Landroid/content/ContentResolver;"));
+        if (failed()) return;
+        jobject opened = env->CallObjectMethod(
+            resolver,
+            env->GetMethodID(resolverType, "openFileDescriptor",
+                             "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;"),
+            address, mode);
+        if (failed() || !opened) return;
+        file = env->CallIntMethod(opened, env->GetMethodID(fileType, "detachFd", "()I"));
+    }();
+    std::string why = takeException(env, "Android doesn't open it");
+    env->PopLocalFrame(nullptr);
+    if (!why.empty()) return std::unexpected{std::move(why)};
+    if (file < 0) return std::unexpected{std::string{"nothing gives this file"}};
+    return file;
+}
+
+/// Has the extractor read `file`, of which it keeps its own number. The message when it can't.
+std::string readFile(AMediaExtractor* extractor, const OpenFile& file) {
+    struct stat about{};
+    const bool known = fstat(file.number(), &about) == 0 && S_ISREG(about.st_mode);
+    if (known && AMediaExtractor_setDataSourceFd(extractor, file.number(), 0, about.st_size) == AMEDIA_OK) return {};
+    return "not a video or sound Android can read";
 }
 
 /// Where the extractor reads: the data source of a URL or of bytes, or nothing for a file.
@@ -192,6 +335,8 @@ ssize_t readBytes(void* reading, off64_t offset, void* out, size_t size) {
 ssize_t sizeOfBytes(void* reading) { return static_cast<ssize_t>(static_cast<const Reading*>(reading)->bytes.size()); }
 void closeBytes(void* /*reading*/) {}
 
+constexpr std::string_view contentScheme = "content://";
+
 /// A URL being opened, on a thread of its own.
 struct Opening {
     std::string url;
@@ -208,6 +353,13 @@ struct Opening {
 std::string openReading(Opening& opening, Reading& reading) {
     JNIEnv* const env = attachToJava();
     if (!env) return "there is no Java VM";
+    if (opening.url.starts_with(contentScheme)) {
+        const auto file = openContent(env, opening.url);
+        if (!file) return file.error();
+        const OpenFile open{*file};
+        reading.extractor.reset(AMediaExtractor_new());
+        return reading.extractor ? readFile(reading.extractor.get(), open) : "there is no media extractor";
+    }
     if (std::string why = whyNoAnswer(env, opening.url); !why.empty()) return why;
     const auto abandoned = [&] {
         const std::scoped_lock lock{opening.mutex};
@@ -366,7 +518,7 @@ void AndroidDecoder::cancel() {
 }
 
 std::expected<void, std::string> AndroidDecoder::connectUrl(const std::string& url) {
-    m_isUrl = true;
+    m_isUrl = !url.starts_with(contentScheme);
     const auto opening = std::make_shared<Opening>();
     opening->url = url;
     {
@@ -392,19 +544,14 @@ std::expected<void, std::string> AndroidDecoder::connectUrl(const std::string& u
 
 std::expected<void, std::string> AndroidDecoder::connectFile(const MediaSource& source) {
     const std::string what = "can't open '" + source.name + "'";
-    const int file = ::open(source.path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (file < 0) {
+    const OpenFile file{::open(source.path.c_str(), O_RDONLY | O_CLOEXEC)};
+    if (file.number() < 0) {
         const int reason = errno;
         if (reason == ENOENT || reason == ENOTDIR) return std::unexpected{what + ": no such file"};
         return std::unexpected{what + ": " + std::generic_category().message(reason)};
     }
-    struct stat about{};
-    const bool known = fstat(file, &about) == 0 && S_ISREG(about.st_mode);
-    const media_status_t status =
-        known ? AMediaExtractor_setDataSourceFd(m_reading->extractor.get(), file, 0, about.st_size)
-              : AMEDIA_ERROR_UNSUPPORTED;
-    close(file); // the extractor has its own
-    if (status != AMEDIA_OK) return std::unexpected{what + ": not a video or sound Android can read"};
+    if (std::string why = readFile(m_reading->extractor.get(), file); !why.empty())
+        return std::unexpected{what + ": " + why};
     return {};
 }
 
@@ -480,8 +627,16 @@ std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& so
     if (m_video.format) {
         info.hasVideo = true;
         const MediaFormat& format = m_video.format;
-        info.width = number(format, AMEDIAFORMAT_KEY_WIDTH);
-        info.height = number(format, AMEDIAFORMAT_KEY_HEIGHT);
+        const std::int32_t width = number(format, AMEDIAFORMAT_KEY_WIDTH);
+        const std::int32_t height = number(format, AMEDIAFORMAT_KEY_HEIGHT);
+        // An MP4 has the pixels' shape, a WebM the size to show.
+        std::int64_t across = number(format, AMEDIAFORMAT_KEY_SAR_WIDTH);
+        std::int64_t down = number(format, AMEDIAFORMAT_KEY_SAR_HEIGHT);
+        if (across <= 0 || down <= 0) {
+            across = std::int64_t{number(format, AMEDIAFORMAT_KEY_DISPLAY_WIDTH)} * height;
+            down = std::int64_t{number(format, AMEDIAFORMAT_KEY_DISPLAY_HEIGHT)} * width;
+        }
+        std::tie(info.width, info.height) = displaySize(width, height, across, down);
         if (const std::int32_t rate = number(format, AMEDIAFORMAT_KEY_FRAME_RATE); rate > 0)
             info.frameInterval = 1.0 / rate;
         switch (number(format, AMEDIAFORMAT_KEY_ROTATION)) { // clockwise
@@ -491,10 +646,18 @@ std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& so
         default: break;
         }
         info.rotation = m_rotation;
+        if (isFine(format, m_video.mime))
+            return std::unexpected{what + ", its pictures: Android has no decoder for it (H.264 with 4:2:2 or 4:4:4)"};
         // One of the plain layouts, whichever the device has, not a vendor's tiles.
-        AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_COLOR_FORMAT, flexibleYuv420);
-        if (auto started = startCodec(m_video); !started)
-            return std::unexpected{what + ", its pictures: " + started.error()};
+        const bool deep = android_get_device_api_level() >= firstWithP010 && isDeep(format, m_video.mime);
+        AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_COLOR_FORMAT, deep ? yuvP010 : flexibleYuv420);
+        auto started = startCodec(m_video);
+        if (!started && deep) { // a codec that makes 8 bits of them
+            AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_COLOR_FORMAT, flexibleYuv420);
+            m_video.software = false;
+            started = startCodec(m_video);
+        }
+        if (!started) return std::unexpected{what + ", its pictures: " + started.error()};
     }
     if (m_audio.format) {
         info.hasAudio = true;
@@ -633,13 +796,7 @@ std::expected<void, std::string> AndroidDecoder::picture(const MediaFormat& form
     if (!frame) return std::unexpected{std::string{"a picture is cut short"}};
     frame->time = time;
     frame->rotation = m_rotation;
-    switch (number(format, AMEDIAFORMAT_KEY_COLOR_STANDARD)) {
-    case 0: frame->color.matrix = layout->height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601; break;
-    case standardBt601Pal:
-    case standardBt601Ntsc: frame->color.matrix = ColorMatrix::Bt601; break;
-    default: frame->color.matrix = ColorMatrix::Bt709; break; // BT.2020 is nearer to it
-    }
-    frame->color.fullRange = number(format, AMEDIAFORMAT_KEY_COLOR_RANGE) == rangeFull;
+    frame->color = colorOf(format, m_video.format, layout->height);
     m_video.waiting = Item{.time = time, .data = std::move(*frame)};
     return {};
 }

@@ -138,8 +138,15 @@ constexpr std::size_t time = 8, decodeTime = 16, stream = 36, flags = 40;
 }
 namespace av_frame {
 constexpr std::size_t data = 0, strides = 64, allData = 96, width = 104, height = 108, samples = 112, format = 116;
-constexpr std::size_t matrixAfterRange = 12;
+constexpr std::size_t transferAfterRange = 8, matrixAfterRange = 12;
 } // namespace av_frame
+namespace mastering_display { // AVMasteringDisplayMetadata
+constexpr std::size_t peak = 72, hasPeak = 84;
+}
+namespace dolby_vision { // AVDOVIDecoderConfigurationRecord
+constexpr std::size_t profile = 2, shownWithoutIt = 7;
+constexpr std::size_t size = 8;
+} // namespace dolby_vision
 
 // FFmpeg's numbers.
 constexpr std::int64_t noTime = std::numeric_limits<std::int64_t>::min();
@@ -147,6 +154,9 @@ constexpr double ticksPerSecond = 1e6; ///< a container's own times
 constexpr int videoStream = 0;
 constexpr int audioStream = 1;
 constexpr int displayMatrix = 5;
+constexpr int dolbyVision = 29;
+constexpr int frameMasteringDisplay = 11;
+constexpr int frameLightLevel = 14;
 constexpr int attachedPicture = 0x400;
 constexpr int discardAll = 48;
 constexpr int keyFrame = 1;
@@ -192,6 +202,7 @@ struct FFmpeg {
     IoContext* (*allocIo)(std::uint8_t*, int, int, void*, ReadPacket, ReadPacket, SeekPacket) = nullptr;
     void (*freeIo)(IoContext**) = nullptr;
     std::uint8_t* (*streamSideData)(const AvStream*, int, std::size_t*) = nullptr; ///< before sideDataInParameters
+    Rational (*pixelAspect)(FormatContext*, AvStream*, AvFrame*) = nullptr;
 
     unsigned (*codecVersion)() = nullptr;
     const Codec* (*findDecoder)(int) = nullptr;
@@ -219,6 +230,7 @@ struct FFmpeg {
     void (*freeDictionary)(Dictionary**) = nullptr;
     int (*errorText)(int, char*, std::size_t) = nullptr;
     const char* (*pixelFormatName)(int) = nullptr;
+    const void* (*frameSideData)(const AvFrame*, int) = nullptr;
     double (*rotation)(const std::int32_t*) = nullptr;
     int (*logLevel)() = nullptr;
     void (*setLogLevel)(int) = nullptr;
@@ -260,6 +272,7 @@ std::optional<FFmpeg> loadFFmpeg(const Layout& layout) {
     find(format, "av_seek_frame", f.seekFrame);
     find(format, "avio_alloc_context", f.allocIo);
     find(format, "avio_context_free", f.freeIo);
+    find(format, "av_guess_sample_aspect_ratio", f.pixelAspect);
     find(codec, "avcodec_version", f.codecVersion);
     find(codec, "avcodec_find_decoder", f.findDecoder);
     find(codec, "avcodec_get_name", f.codecName);
@@ -288,6 +301,7 @@ std::optional<FFmpeg> loadFFmpeg(const Layout& layout) {
     find(util, "av_dict_free", f.freeDictionary);
     find(util, "av_strerror", f.errorText);
     find(util, "av_get_pix_fmt_name", f.pixelFormatName);
+    find(util, "av_frame_get_side_data", f.frameSideData);
     find(util, "av_display_rotation_get", f.rotation);
     find(util, "av_log_get_level", f.logLevel);
     find(util, "av_log_set_level", f.setLogLevel);
@@ -398,28 +412,66 @@ std::int64_t seekBytes(void* opaque, std::int64_t offset, int whence) {
     return offset;
 }
 
+/// FFmpeg's pixel formats by their names: the numbers move with its versions.
 struct PictureFormat {
-    int format; ///< AVPixelFormat
+    std::string_view name;
     PixelLayout layout;
     int planes;
+    int bits = 8;
     bool fullRange = false;
 };
-constexpr std::array<PictureFormat, 6> pictureFormats{{
-    {.format = 0, .layout = PixelLayout::I420, .planes = 3},
-    {.format = 12, .layout = PixelLayout::I420, .planes = 3, .fullRange = true}, // yuvj420p
-    {.format = 23, .layout = PixelLayout::Nv12, .planes = 2},
-    {.format = 1, .layout = PixelLayout::Yuy2, .planes = 1},
-    {.format = 28, .layout = PixelLayout::Bgra, .planes = 1},
-    {.format = 26, .layout = PixelLayout::Rgba, .planes = 1},
+constexpr std::array<PictureFormat, 17> pictureFormats{{
+    {.name = "yuv420p", .layout = PixelLayout::I420, .planes = 3},
+    {.name = "yuv420p10le", .layout = PixelLayout::I420, .planes = 3, .bits = 10},
+    {.name = "yuvj420p", .layout = PixelLayout::I420, .planes = 3, .fullRange = true},
+    {.name = "yuv422p", .layout = PixelLayout::I422, .planes = 3},
+    {.name = "yuv422p10le", .layout = PixelLayout::I422, .planes = 3, .bits = 10},
+    {.name = "yuvj422p", .layout = PixelLayout::I422, .planes = 3, .fullRange = true},
+    {.name = "yuv444p", .layout = PixelLayout::I444, .planes = 3},
+    {.name = "yuv444p10le", .layout = PixelLayout::I444, .planes = 3, .bits = 10},
+    {.name = "yuvj444p", .layout = PixelLayout::I444, .planes = 3, .fullRange = true},
+    {.name = "yuv420p12le", .layout = PixelLayout::I420, .planes = 3, .bits = 12},
+    {.name = "yuv422p12le", .layout = PixelLayout::I422, .planes = 3, .bits = 12},
+    {.name = "yuv444p12le", .layout = PixelLayout::I444, .planes = 3, .bits = 12},
+    {.name = "nv12", .layout = PixelLayout::Nv12, .planes = 2},
+    {.name = "p010le", .layout = PixelLayout::Nv12, .planes = 2, .bits = 16}, // the high 10 of them
+    {.name = "yuyv422", .layout = PixelLayout::Yuy2, .planes = 1},
+    {.name = "bgra", .layout = PixelLayout::Bgra, .planes = 1},
+    {.name = "rgba", .layout = PixelLayout::Rgba, .planes = 1},
 }};
 
-/// The message when imlui has no conversion for it: 10 bits a color, 4:4:4.
+/// The message when imlui has no conversion for it.
 std::expected<PictureFormat, std::string> pictureFormat(int format) {
-    const auto* const found = std::ranges::find(pictureFormats, format, &PictureFormat::format);
+    const char* const said = av.pixelFormatName(format);
+    const std::string_view name = said ? said : "nobody knows";
+    const auto* const found = std::ranges::find(pictureFormats, name, &PictureFormat::name);
     if (found != pictureFormats.end()) return *found;
-    const char* const name = av.pixelFormatName(format);
-    return std::unexpected{
-        std::format("it has pictures in the format {}, which imlui can't show", name ? name : "nobody knows")};
+    return std::unexpected{std::format("it has pictures in the format {}, which imlui can't show", name)};
+}
+
+/// What a stream says of itself beside its packets, empty when it says nothing.
+std::span<const std::uint8_t> sideDataOf(const AvStream* stream, int type) {
+    struct SideData {
+        const std::uint8_t* data;
+        std::size_t size;
+    };
+    SideData found{};
+    if (av.streamSideData) {
+        found.data = av.streamSideData(stream, type, &found.size); // FFmpeg 4 writes an int there
+    } else {
+        const auto* const parameters = field<const void*>(stream, av.at.parameters);
+        const void* const entry = av.findSideData(field<const void*>(parameters, codec_parameters::sideData),
+                                                  field<int>(parameters, codec_parameters::sideDataCount), type);
+        if (entry) found = field<SideData>(entry, 0);
+    }
+    return found.data ? std::span{found.data, found.size} : std::span<const std::uint8_t>{};
+}
+
+/// AVFrameSideData's `data`; nullptr when the frame has none of it.
+const void* sideDataOf(const AvFrame* frame, int type) {
+    constexpr std::size_t data = 8;
+    const void* const entry = av.frameSideData(frame, type);
+    return entry ? field<const void*>(entry, data) : nullptr;
 }
 
 /// `T` samples, a plane for each channel, one after the other.
@@ -477,6 +529,7 @@ private:
     [[nodiscard]] std::expected<bool, std::string> advance(Stream& stream);
     [[nodiscard]] std::expected<void, std::string> readPacket();
     [[nodiscard]] std::expected<void, std::string> picture(Owned<AvFrame> frame);
+    [[nodiscard]] ColorSpec colorOf(const AvFrame* frame, int height);
     [[nodiscard]] std::expected<void, std::string> sound(const AvFrame* frame);
     /// The stream to wait for before anything can be given; nullptr when there is none.
     [[nodiscard]] Stream* missing();
@@ -506,6 +559,7 @@ private:
     bool m_isUrl = false;
     bool m_allRead = false;
     Rotation m_rotation = Rotation::None;
+    float m_peak = usualPeak; ///< of HDR pictures: said with some of them, for those after it too
 
     // The sound's conversion, and where on its stream's clock it is.
     std::unique_ptr<audio::StreamConverter> m_converter;
@@ -600,6 +654,11 @@ std::expected<void, std::string> LinuxDecoder::startCodec(Stream& stream, unsign
 }
 
 std::expected<void, std::string> LinuxDecoder::checkPictures(const Stream& stream) {
+    // One whose pictures are in Dolby's own colors, with nothing in them for a screen without it.
+    const auto dolby = sideDataOf(stream.stream, dolbyVision);
+    if (dolby.size() >= dolby_vision::size && dolby[dolby_vision::shownWithoutIt] == 0)
+        return std::unexpected{std::format("it is Dolby Vision alone (profile {}), which imlui can't show",
+                                           int{dolby[dolby_vision::profile]})};
     const int format = field<int>(field<const void*>(stream.stream, av.at.parameters), av.at.pixelFormat);
     if (format < 0) return {}; // the pictures will say
     if (auto known = pictureFormat(format); !known) return std::unexpected{std::move(known.error())};
@@ -607,23 +666,10 @@ std::expected<void, std::string> LinuxDecoder::checkPictures(const Stream& strea
 }
 
 Rotation LinuxDecoder::rotationOf(const Stream& stream) {
-    struct SideData {
-        const std::uint8_t* data;
-        std::size_t size;
-    };
-    SideData found{};
-    if (av.streamSideData) {
-        found.data = av.streamSideData(stream.stream, displayMatrix, &found.size); // FFmpeg 4 writes an int there
-    } else {
-        const auto* const parameters = field<const void*>(stream.stream, av.at.parameters);
-        const void* const entry =
-            av.findSideData(field<const void*>(parameters, codec_parameters::sideData),
-                            field<int>(parameters, codec_parameters::sideDataCount), displayMatrix);
-        if (entry) found = field<SideData>(entry, 0);
-    }
+    const auto found = sideDataOf(stream.stream, displayMatrix);
     std::array<std::int32_t, 9> matrix{};
-    if (!found.data || found.size < sizeof matrix) return Rotation::None;
-    std::memcpy(matrix.data(), found.data, sizeof matrix);
+    if (found.size() < sizeof matrix) return Rotation::None;
+    std::memcpy(matrix.data(), found.data(), sizeof matrix);
     const double degrees = -av.rotation(matrix.data()); // clockwise
     if (!std::isfinite(degrees)) return Rotation::None;
     switch ((std::lround(degrees / 90) % 4 + 4) % 4) {
@@ -646,8 +692,11 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
     if (!info.hasVideo && !info.hasAudio) return std::unexpected{what + ": nothing in it to play"};
     if (info.hasVideo) {
         const auto* const parameters = field<const void*>(m_video.stream, av.at.parameters);
-        info.width = field<int>(parameters, av.at.pixelFormat + codec_parameters::widthAfterFormat);
-        info.height = field<int>(parameters, av.at.pixelFormat + codec_parameters::heightAfterFormat);
+        const auto aspect = av.pixelAspect(m_format.get(), m_video.stream, nullptr);
+        std::tie(info.width, info.height) =
+            displaySize(field<int>(parameters, av.at.pixelFormat + codec_parameters::widthAfterFormat),
+                        field<int>(parameters, av.at.pixelFormat + codec_parameters::heightAfterFormat),
+                        aspect.numerator, aspect.denominator);
         const auto rate = field<Rational>(m_video.stream, av.at.timeBase + av_stream::frameRate);
         if (rate.numerator > 0 && rate.denominator > 0)
             m_interval = info.frameInterval = static_cast<double>(rate.denominator) / rate.numerator;
@@ -756,6 +805,34 @@ std::expected<bool, std::string> LinuxDecoder::advance(Stream& stream) {
     return true;
 }
 
+ColorSpec LinuxDecoder::colorOf(const AvFrame* frame, int height) {
+    ColorSpec color{.fullRange = field<int>(frame, av.at.colorRange) == fullRange};
+    switch (field<int>(frame, av.at.colorRange + av_frame::matrixAfterRange)) { // AVColorSpace
+    case 2: color.matrix = height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601; break;
+    case 4:
+    case 5:
+    case 6: color.matrix = ColorMatrix::Bt601; break;
+    case 9:
+    case 10: color.matrix = ColorMatrix::Bt2020; break;
+    default: color.matrix = ColorMatrix::Bt709; break;
+    }
+    switch (field<int>(frame, av.at.colorRange + av_frame::transferAfterRange)) { // AVColorTransferCharacteristic
+    case 16: color.transfer = Transfer::Pq; break;
+    case 18: color.transfer = Transfer::Hlg; break;
+    default: return color;
+    }
+    double screen = 0;
+    if (const void* const mastering = sideDataOf(frame, frameMasteringDisplay);
+        mastering && field<int>(mastering, mastering_display::hasPeak) != 0)
+        if (const auto peak = field<Rational>(mastering, mastering_display::peak); peak.denominator > 0)
+            screen = static_cast<double>(peak.numerator) / peak.denominator;
+    const void* const light = sideDataOf(frame, frameLightLevel); // MaxCLL is its first
+    const double pixel = light ? field<unsigned>(light, 0) : 0;
+    if (screen > 0 || pixel > 0) m_peak = hdrPeak(pixel, screen);
+    color.peak = m_peak;
+    return color;
+}
+
 std::expected<void, std::string> LinuxDecoder::picture(Owned<AvFrame> frame) {
     const AvFrame* const from = frame.get();
     const auto format = pictureFormat(field<int>(from, av_frame::format));
@@ -764,6 +841,7 @@ std::expected<void, std::string> LinuxDecoder::picture(Owned<AvFrame> frame) {
                .width = field<int>(from, av_frame::width),
                .height = field<int>(from, av_frame::height),
                .layout = format->layout,
+               .bits = format->bits,
                .rotation = m_rotation};
     if (made.width <= 0 || made.height <= 0 || made.width > mostSide || made.height > mostSide)
         return std::unexpected{std::format("it has pictures of {} x {}", made.width, made.height)};
@@ -771,14 +849,8 @@ std::expected<void, std::string> LinuxDecoder::picture(Owned<AvFrame> frame) {
     const auto strides = field<std::array<int, 3>>(from, av_frame::strides);
     for (std::size_t i = 0; i < static_cast<std::size_t>(format->planes); ++i)
         made.planes[i] = {.data = planes[i], .stride = strides[i]};
-    switch (field<int>(from, av.at.colorRange + av_frame::matrixAfterRange)) { // AVColorSpace
-    case 2: made.color.matrix = made.height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601; break;
-    case 4:
-    case 5:
-    case 6: made.color.matrix = ColorMatrix::Bt601; break;
-    default: made.color.matrix = ColorMatrix::Bt709; break; // BT.2020 is nearer to it
-    }
-    made.color.fullRange = format->fullRange || field<int>(from, av.at.colorRange) == fullRange;
+    made.color = colorOf(from, made.height);
+    made.color.fullRange |= format->fullRange;
     made.keepAlive = std::shared_ptr<AvFrame>{std::move(frame)};
     m_video.waiting = Item{.time = made.time, .data = std::move(made)};
     return {};

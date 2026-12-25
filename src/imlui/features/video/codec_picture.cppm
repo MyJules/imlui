@@ -29,17 +29,18 @@ struct CodecPictureFormat {
     std::span<const std::byte> imageData{};
 };
 
-/// The samples of a plane: the first seen one, and the bytes to the next in a row and to the next row's.
+/// The samples of a plane, in bytes: the first seen one, and how far it is to the next in a row and to the next row's.
 struct CodecPlane {
     std::size_t offset = 0;
     std::size_t step = 1;
     std::size_t stride = 0;
 };
 
-/// A picture of 8 bits, 4:2:0.
+/// A picture, 4:2:0.
 struct CodecPicture {
     int width = 0; ///< what is seen
     int height = 0;
+    int bits = 8;                       ///< as Frame's: 8, or 16 whose high 10 count
     std::array<CodecPlane, 3> planes{}; ///< Y, U, V
 };
 
@@ -66,6 +67,7 @@ constexpr int packedSemiPlanar = 39;
 constexpr int tiSemiPlanar = 0x7F000100;
 constexpr int qualcommSemiPlanar = 0x7FA30C00;
 constexpr int qualcommSemiPlanar32m = 0x7FA30C04;
+constexpr int semiPlanarP010 = 54;
 
 constexpr int maxCodecSide = 32768;
 
@@ -110,17 +112,21 @@ std::expected<CodecPicture, std::string> codecPicture(const CodecPictureFormat& 
         return std::unexpected{std::format("pictures of {} x {}", format.width, format.height)};
     CodecPicture p{.width = format.width, .height = format.height};
     if (const auto image = imageDescription(format.imageData)) {
-        if (image->bitDepth != 8 || image->allocatedBits != 8)
+        const bool deep = image->bitDepth == 10 && image->allocatedBits == 16;
+        if (!deep && (image->bitDepth != 8 || image->allocatedBits != 8))
             return std::unexpected{std::format("pictures of {} bits a color", image->bitDepth)};
+        p.bits = deep ? 16 : 8;
         for (std::size_t i = 0; i < 3; ++i)
             p.planes[i] = {.offset = image->planes[i].offset,
                            .step = static_cast<std::size_t>(image->planes[i].columnStep),
                            .stride = static_cast<std::size_t>(image->planes[i].rowStep)};
     } else {
-        const auto stride = static_cast<std::size_t>(std::max(format.stride, format.width));
+        const std::size_t sample = format.colorFormat == semiPlanarP010 ? 2 : 1;
+        const auto stride = std::max(static_cast<std::size_t>(std::max(format.stride, 0)),
+                                     static_cast<std::size_t>(format.width) * sample);
         const auto rows = static_cast<std::size_t>(std::max(format.sliceHeight, format.height));
         const std::size_t chroma = stride * rows;
-        p.planes[0] = {.offset = 0, .step = 1, .stride = stride};
+        p.planes[0] = {.offset = 0, .step = sample, .stride = stride};
         switch (format.colorFormat) {
         case planar:
         case packedPlanar: {
@@ -136,6 +142,11 @@ std::expected<CodecPicture, std::string> codecPicture(const CodecPictureFormat& 
         case qualcommSemiPlanar32m:
             p.planes[1] = {.offset = chroma, .step = 2, .stride = stride};
             p.planes[2] = {.offset = chroma + 1, .step = 2, .stride = stride};
+            break;
+        case semiPlanarP010:
+            p.bits = 16;
+            p.planes[1] = {.offset = chroma, .step = 2 * sample, .stride = stride};
+            p.planes[2] = {.offset = chroma + sample, .step = 2 * sample, .stride = stride};
             break;
         default: return std::unexpected{std::format("pictures in the color format 0x{:X}", format.colorFormat)};
         }
@@ -161,41 +172,45 @@ std::optional<Frame> copyCodecPicture(const CodecPicture& picture, std::span<con
     const auto height = static_cast<std::size_t>(picture.height);
     const std::size_t pairs = (width + 1) / 2;
     const std::size_t pairRows = (height + 1) / 2;
+    const std::size_t sample = picture.bits > 8 ? 2 : 1;
     const auto fits = [&](const CodecPlane& plane, std::size_t columns, std::size_t rows) {
-        return plane.offset + (rows - 1) * plane.stride + (columns - 1) * plane.step < buffer.size();
+        return plane.offset + (rows - 1) * plane.stride + (columns - 1) * plane.step + sample <= buffer.size();
     };
     const auto& [y, u, v] = picture.planes;
     if (!fits(y, width, height) || !fits(u, pairs, pairRows) || !fits(v, pairs, pairRows)) return std::nullopt;
 
     const std::shared_ptr<std::uint8_t[]> pixels =
-        std::make_shared_for_overwrite<std::uint8_t[]>(width * height + pairs * pairRows * 2);
+        std::make_shared_for_overwrite<std::uint8_t[]>((width * height + pairs * pairRows * 2) * sample);
     const auto copyPlane = [&](const CodecPlane& from, std::size_t columns, std::size_t rows, std::uint8_t* to) {
-        for (std::size_t row = 0; row < rows; ++row, to += columns) {
+        for (std::size_t row = 0; row < rows; ++row, to += columns * sample) {
             const std::uint8_t* in = buffer.data() + from.offset + row * from.stride;
-            if (from.step == 1)
-                std::memcpy(to, in, columns);
-            else
+            if (from.step == sample)
+                std::memcpy(to, in, columns * sample);
+            else if (sample == 1)
                 for (std::size_t x = 0; x < columns; ++x)
                     to[x] = in[x * from.step];
+            else
+                for (std::size_t x = 0; x < columns; ++x)
+                    std::memcpy(to + x * 2, in + x * from.step, 2);
         }
     };
     std::uint8_t* const luma = pixels.get();
-    std::uint8_t* const chroma = luma + width * height;
+    std::uint8_t* const chroma = luma + width * height * sample;
     copyPlane(y, width, height, luma);
-    Frame frame{.width = picture.width, .height = picture.height};
-    frame.planes[0] = {.data = luma, .stride = static_cast<std::ptrdiff_t>(width)};
-    if (u.step == 2 && v.step == 2 && v.offset == u.offset + 1 && v.stride == u.stride) {
+    Frame frame{.width = picture.width, .height = picture.height, .bits = picture.bits};
+    frame.planes[0] = {.data = luma, .stride = static_cast<std::ptrdiff_t>(width * sample)};
+    if (u.step == 2 * sample && v.step == u.step && v.offset == u.offset + sample && v.stride == u.stride) {
         // U and V interleaved, as Nv12 has them: whole rows.
         frame.layout = PixelLayout::Nv12;
-        copyPlane({.offset = u.offset, .step = 1, .stride = u.stride}, pairs * 2, pairRows, chroma);
-        frame.planes[1] = {.data = chroma, .stride = static_cast<std::ptrdiff_t>(pairs * 2)};
+        copyPlane({.offset = u.offset, .step = sample, .stride = u.stride}, pairs * 2, pairRows, chroma);
+        frame.planes[1] = {.data = chroma, .stride = static_cast<std::ptrdiff_t>(pairs * 2 * sample)};
     } else {
         frame.layout = PixelLayout::I420;
-        std::uint8_t* const second = chroma + pairs * pairRows;
+        std::uint8_t* const second = chroma + pairs * pairRows * sample;
         copyPlane(u, pairs, pairRows, chroma);
         copyPlane(v, pairs, pairRows, second);
-        frame.planes[1] = {.data = chroma, .stride = static_cast<std::ptrdiff_t>(pairs)};
-        frame.planes[2] = {.data = second, .stride = static_cast<std::ptrdiff_t>(pairs)};
+        frame.planes[1] = {.data = chroma, .stride = static_cast<std::ptrdiff_t>(pairs * sample)};
+        frame.planes[2] = {.data = second, .stride = static_cast<std::ptrdiff_t>(pairs * sample)};
     }
     frame.keepAlive = std::shared_ptr<void>{pixels, luma};
     return frame;

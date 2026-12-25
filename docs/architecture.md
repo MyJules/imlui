@@ -3880,14 +3880,15 @@ queue and the presenter are what the coming `Camera` shares ([roadmap](roadmap.m
 
 | Module | Purpose |
 |---|---|
-| `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `Yuy2`, `Bgra`, `Rgba`; up to three `planes` with strides, `color`: `ColorMatrix` and range, `rotation`, `keepAlive`, which holds the memory). `RgbaFrame`: one converted, with its pixels. `rgbaBytes` |
-| `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601 or BT.709, limited or full range, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
+| `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `I422`, `I444`, `Yuy2`, `Bgra`, `Rgba`; `bits` of a sample, P010 being `Nv12` with 16; up to three `planes` with strides, `color`: `ColorMatrix`, range, `Transfer` and `peak`, `rotation`, `keepAlive`, which holds the memory). `RgbaFrame`: one converted, with its pixels. `rgbaBytes`, `displaySize` (for pixels that aren't square), `hdrPeak` |
+| `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
 | `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `dropPictures`, `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
 | `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `linux.cpp` (the system's FFmpeg), `other.cpp` (not supported yet); none on the web |
 | `imlui.features.video.sound_decoder` | `withOwnSound(platform's decoder)`: a `Decoder` that opens with the platform's, and what that refuses with the audio feature's decoders when its first bytes are a sound's. The platform's comes first: it reads a file as it plays, and an Ogg may hold a video |
-| `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
+| `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 (8 bits, or P010) or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
+| `imlui.features.video.mp4_edits` | `mp4Starts(size, read)`: when an MP4's first picture and first sound are due, by its edit lists; for Windows, whose decoder leaves them out. A walk over the boxes that reads a few hundred bytes and trusts no number in them |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; at another rate (`setRate`) stretched on its way out by `audio`'s `TimeStretch`; `soundSource(ring)`: it as a mixer's `Source` |
 | `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `status`, `error`, `position`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
@@ -3956,17 +3957,30 @@ window ticks without rendering. The hold asks for one more tick when it may be o
 - `mfplat.dll` and `mfreadwrite.dll` are loaded at the first video, so an app starts on Windows N. Media Foundation and
   COM's multithreaded apartment then stay for the program's life: taken down with a video's thread, the next URL
   crashed in Windows' network components.
-- Pictures are NV12 with their decoder's padding (1080 rows come as 1088), cut by the media type's aperture; the matrix
-  and range are the file's, else BT.709 from 720 rows up and BT.601 below. The rotation is the clockwise turn.
+- Pictures are NV12, or P010 for 10 bits, with their decoder's padding (1080 rows come as 1088), cut by the media type's
+  aperture; the matrix, range and transfer are the file's, else BT.709 from 720 rows up and BT.601 below. The rotation is
+  the clockwise turn.
+- **Which layout a decoder is asked for depends on the codec** (`pictureLayouts`): AV1's gives 8 bits of 10 when asked
+  for NV12, and for P010 goes over to NV12 by itself for a video of 8 bits. VP9's is the other way round: asked for P010
+  with a video of 8 bits it never answers, asked for NV12 it goes over to P010. H.264's takes a video of 10 bits,
+  4:2:2 or 4:4:4 and fails at its first picture, so its profile is an error at the open.
 - Opening is asynchronous with a wait that `cancel()` ends. A read or a seek waits for the media source's events, so
   `cancel()` queues an error in the source (`QueueEvent(MEError)`), which every wait of the reader takes, on a
   thread of the system's pool, as that may take its time (a new thread each time left a few KB of Media Foundation's in
   the process). The source is shut down after the reader is released, never while it reads: a
   shutdown drops the events and wakes nobody, and the read, or the reader's release, could hang for good.
 - **Its decoders run in software**: no Direct3D device is given to the reader, as every frame has to reach the CPU.
-- **An MP4's edit list is applied in part.** A video with B-frames may have its first picture up to two frames late
-  (67 ms at 30 a second), and nothing the source reader tells sets it apart from a file whose pictures do begin later.
-  imlui shows the first picture at once and leaves the times as they come.
+- **An MP4's edit list is left out by Media Foundation**: a sample comes at the time it is stored with. A video with
+  B-frames has its first picture up to two later (67 ms at 30 a second), AAC its first sound 21 to 23 ms, a cut starts at
+  its key frame, a stream that is to begin late doesn't. `imlui.features.video.mp4_edits` reads when the first sample of each
+  stream is due; what the reader gives it instead is the distance the whole stream is moved by (`correctTimes`), so
+  nothing depends on which part of the list Windows applies (with two edits it does take the second's start off). What
+  is before 0 then is left out. Where the list isn't there, or the samples are in fragments, the times stay as they
+  come.
+- **A URL is opened in two steps** for that, its bytes and then the media source on them, over one connection. The
+  edit list is only read where it is before the pictures and sounds (a file made for the web): behind them a jump to
+  the file's end and back would cost seconds on a slow server. A video of a server whose index is at the end keeps the
+  67 ms.
 
 **Android's decoder** (`platform/android.cpp`): `AMediaExtractor` takes the file apart, an `AMediaCodec` per stream
 decodes it, on the decode thread and into memory. There is no surface, so the window going to the background ends
@@ -3978,8 +3992,9 @@ nothing.
   on.
 - **Pictures** are copied out of the codec's buffer at once: a device has few of them, and a seek takes them all. The
   layout differs per device, so each buffer is asked for its own (`image-data`, else color format, stride, slice height
-  and crop). 4:2:0 with 8 bits only; 10 bits are an error. The matrix without the file's word is BT.709 from 720 rows
-  up.
+  and crop). 4:2:0 only. A video of more than 8 bits (by its profile or transfer) is asked for as P010 from Android 13 on;
+  before, and from a codec that refuses that, as 8 bits, which an HDR video's transfer still says how to show. The
+  matrix without the file's word is BT.709 from 720 rows up.
 - **Sound** goes through `imlui.features.audio.converter`, and its time is counted: files round theirs.
 - **A seek** starts the sound 0.1 s early, as a codec's first packet after one only primes it. The start is reached by
   choosing the tracks again: a seek to 0 leaves the priming packet, which is before 0, out. Android 10 doesn't
@@ -3987,6 +4002,9 @@ nothing.
 - **No Java of imlui's**, but the system reads URLs through its own, so those threads are attached to the VM
   (`SDL_GetAndroidJNIEnv`). It tries an address that doesn't answer for half a minute and doesn't say why, so
   `HttpURLConnection` asks for it first, through JNI: "the server answers 404" is its answer.
+- **A `content://` address** goes the same way, on the opening's thread: `ContentResolver.openFileDescriptor` through
+  JNI, whose number the extractor gets (`AMediaExtractor_setDataSourceFd`). What Java throws (no permission, no such
+  file) is the error's text. SDL's own way there (`SDL_IOFromFile`) loses that text.
 - **`cancel()`** leaves an opening to the thread it runs on, and ends a stalled read by closing its data source, on
   another thread. A connection that ends looks like the video's end: it is lost when more than 2 s are missing.
 - **Codecs are taken back** by the system when another app needs them, which a background app loses first. The decoder
@@ -4011,8 +4029,9 @@ own http and https) and a `libavcodec` decoder for each stream, in software.
   prints it, and doesn't compile when something moved that the decoder has as a constant.
 - **The order of the times** as on Android: the packets the other stream isn't ready for wait in a queue, a stream
   shorter than the other gets its end once the file is read past it, one with a gap of more than 10 s is silent.
-- **Pictures** aren't copied: a `Frame` holds the decoder's `AVFrame`. YUV 4:2:0 (`yuv420p`, `yuvj420p`, NV12), YUY2,
-  BGRA and RGBA; anything else (10 bits, 4:4:4) is an error at the open. Up to 8 threads decode a video's pictures, one
+- **Pictures** aren't copied: a `Frame` holds the decoder's `AVFrame`. Planar YUV 4:2:0, 4:2:2 and 4:4:4 in 8, 10 and
+  12 bits, NV12, P010, YUY2, BGRA and RGBA, known by their names, as the numbers move with FFmpeg's versions; anything
+  else (gray, planar RGB) is an error at the open, and so is Dolby Vision without a picture for other screens. Up to 8 threads decode a video's pictures, one
   when they last longer than 0.2 s, as each thread holds a picture back.
 - **Sound** is interleaved and goes through `imlui.features.audio.converter`, its time counted, so libswresample isn't
   needed.
@@ -4023,6 +4042,21 @@ own http and https) and a `libavcodec` decoder for each stream, in software.
   resolves a server's name, which nothing interrupts. A server that is silent for 30 s is an error; a dropped connection
   is made again (`reconnect`), for some 4 s.
 - FFmpeg's own log is turned off (it writes to stderr, a terminal app's screen), unless the program has set its level.
+
+**HDR on any screen** (`convert.cppm`). imlui draws in 8 bits for a screen without HDR, so a picture in PQ (HDR10), HLG
+or BT.2020's colors goes through linear light on its way to RGBA, on the decode thread:
+
+1. To light, by the transfer's curve; HLG's then by its system gamma of 1.2, for a screen of 1000 nits.
+2. Its luminance into the screen's by BT.2390's EETF: as it is up to a knee (about 90 nits for a video of 1000), and
+   what is brighter bent so that the video's peak becomes the screen's white. The screen's white stands for 203 nits,
+   BT.2408's paper white, so what isn't a highlight is about as bright as in the same video without HDR; paper white itself comes
+   out at 229 of 255. The peak is the video's own word: its brightest pixel (MaxCLL), else the screen it was made on,
+   else 1000 nits. HDR10+ and Dolby Vision's data for each scene isn't used.
+3. From BT.2020's primaries to BT.709's; a color the screen hasn't is cut off, not brought near.
+4. To the screen's numbers by a gamma of 2.2.
+
+BT.2020 without HDR takes 1, 3 and 4. The curves are tables, made once for a video. A 1920 x 1080 picture takes about
+11 ms on a desktop PC (a release build), where one without HDR takes 2.6, in 8 bits as in 10: 4K at 60 a second is too much.
 
 **In a browser** (`playback/browser.cpp`, `web/video.lib.js`) nothing of the above runs but the element: the browser
 fetches, decodes, sounds and keeps the time, which is why the seam is `Playback` and not `Decoder` (a page has no
