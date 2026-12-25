@@ -696,7 +696,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     conversion against the standards' formulas, the frame queue with a producer's thread, the presenter's frames on a
     simulated clock, the player and the `Video` element with a made-up video (`fake_video.cppm`: pictures whose
     brightness is their number, sound whose samples are their time) and the audio feature offline, so nothing is heard;
-    the platform's decoder on three clips of a few KB, how they were made in `data/README.md`, skipped where the system
+    imlui's own decoder of sound; the platform's decoder on three clips of a few KB, how they were made in `data/README.md`, skipped where the system
     has no H.264, on Linux without FFmpeg ([with one that isn't installed](#building-on-linux)); where an Android codec's buffer has its picture, on every machine). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a

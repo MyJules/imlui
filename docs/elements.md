@@ -3273,18 +3273,19 @@ player outside the pages (in the script's top level or a state) rather than in a
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `source` | string | `""` | A sound resource (WAV, Ogg Vorbis, MP3, FLAC): full (`"app:/music/track.ogg"`) or relative to the folder of the script that created the player. The positional value. A change stops the old sound and loads the new one; it is loaded once per Lua state and shared with `playSound`. A missing file or one that isn't a sound is reported once (a script error), and the player has no sound. |
+| `source` | string | `""` | A sound file (WAV, Ogg Vorbis, MP3, FLAC): a resource, full (`"app:/music/track.ogg"`) or relative to the folder of the script that created the player, or the full path of a file (`"C:/music/track.ogg"`), as [`Video`](#video)'s but for URLs, which it doesn't play. The positional value. A change stops the old sound and loads the new one. A resource is loaded once per Lua state and shared with `playSound`; a file is the player's own, in memory until its `source` changes. A missing file or one that isn't a sound is reported once (a script error), and the player has no sound; `play()` tries again. |
 | `stream` | bool | unset | `true` decodes as it plays (long music), `false` all at load; unset: by its length (over 20 s streams), like `playSound`. |
 | `volume` | number | `1` | Its gain: `0` silent, `1` as recorded. A negative value is taken as `0`. |
 | `loop` | bool | `false` | Starts over at the end. A looping player never ends, so it never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as its sound is loaded, and again after each `source` change. |
 | `controls` | bool | `false` | Draws the transport. Natural width 320dp; `width` sets it. |
-| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), and when there is no output device. Under a function binding, which the player can't write, an ended player stays stopped until the function has returned `false` and then `true` again. |
+| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), when its file can't be loaded, and when there is no output device. Under a function binding, which the player can't write, an ended or failed player stays stopped until the function has returned `false` and then `true` again (a failed one also until its `source` changes). |
 | `position` | number | `0` | **two-way.** Seconds played, read about 15 times a second while it plays. Setting it seeks, now or when it next plays; it is clamped to the sound and written back. Back to `0` at the end. |
 | `duration` | number | `0` | *Read-only.* The sound's length in seconds; `0` without a sound. |
 
-**Methods:** `play()` (`playing = true`), `pause()` (`playing = false`, the position kept), `stop()` (`playing = false`
-and `position = 0`, no `onEnded`).
+**Methods:** `play()` (`playing = true`; after a file that couldn't be loaded it tries again, and reports it again when
+that fails), `pause()` (`playing = false`, the position kept), `stop()` (`playing = false` and `position = 0`, no
+`onEnded`).
 **Signals:** `onEnded(self)` when it played to the end (not after `stop()`, a pause or a `source` change), and
 `on<Prop>Changed(self, value)` for `playing`, `position` and `duration`.
 **Two-way:** `playing`, `position`.
@@ -3311,6 +3312,11 @@ Linux, on Android and in a browser**; on the other platforms its `status` is `"e
 isn't supported there, as it says what to install on a Linux without FFmpeg. H.264 with AAC in an MP4 is the one
 combination to count on; what else plays is the system's matter ([which files](features.md#video), and what a URL needs
 on Android and on the web).
+
+**A file of sound alone plays too** (an MP3, an Ogg): `videoWidth` and `videoHeight` stay `0`, no picture is drawn and
+it takes no space but its `controls`. So one element plays whatever a user opens. A WAV, Ogg Vorbis, MP3 or FLAC file
+that the system can't open is played by the `audio` feature's own decoders ([sound alone](features.md#video)). For the
+app's own sounds [`AudioPlayer`](#audioplayer) is lighter: it has no thread, and shares what it loaded.
 
 Its natural size is the video's pixels as dp (a recording that is stored turned is shown and measured upright); with
 only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,
@@ -3344,16 +3350,18 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
 | `controls` | bool | `false` | Draws the transport below the picture. |
 | `alt` | string | `""` | What a [terminal](terminal.md#what-doesnt-show) shows in place of the picture. |
-| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), with an error, and in a browser that doesn't let it play (above). Under a function binding an ended video stays stopped until the function has returned `false` and then `true` again. |
+| `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), with an error, and in a browser that doesn't let it play (above). Under a function binding an ended or failed video stays stopped until the function has returned `false` and then `true` again (a failed one also until its `source` changes). |
 | `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. |
 | `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known. |
-| `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The video's pixels, upright; `0` until known. |
+| `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The video's pixels, upright; `0` until known, and for sound alone. |
 | `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (it plays, and nothing has come for a moment: a slow connection) or `"error"`. |
 
 **Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`). At its end a video keeps its last
-picture and `position` is the `duration` (an `AudioPlayer` goes back to `0`); `play()` then starts it over.
+picture and `position` is the `duration` (an `AudioPlayer` goes back to `0`); `play()` then starts it over. After an
+error `play()` (or `playing = true`) opens the same `source` again, at the `position` where it stopped: a connection may
+be back, a file there by now. Setting `source` to what it is already does nothing.
 **Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
-further: a missing or damaged file, one the system has no decoder for, a lost connection. Without an `onError` the
+further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
 `videoWidth`, `videoHeight` and `status`.
 **Two-way:** `playing`, `position`.

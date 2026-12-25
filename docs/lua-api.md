@@ -1294,6 +1294,10 @@ AUDIO_FORMATS". Sounds are resources named like `ui.resource`'s: relative to the
 calling script (`"sounds/click.ogg"`) or full (`"app:/sounds/click.ogg"`); the format is told by the file's first
 bytes. A sound is loaded at its first use and kept for the Lua state (a reload forgets it, and stops what plays).
 
+A file outside the resources (one the user picked) is named by its full path: `playSound("C:/music/track.ogg")`,
+`"/home/me/track.ogg"`. It is loaded each time it is played and let go when nothing plays it, so a user's whole
+collection doesn't stay in memory; `preloadSound` keeps one. URLs aren't played ([`Video`](elements.md#video) does).
+
 ```lua
 local click = function() playSound("sounds/click.wav", { volume = 0.6 }) end
 
@@ -1314,8 +1318,8 @@ onAudioDevicesChanged(function() refreshOutputs() end)
 
 | Function | Description |
 |---|---|
-| `playSound(name, options?) -> Sound \| nil` | Plays the sound file `name`. nil when there is no output device (logged once, not an error). Raises at the caller's line for a bad argument, a missing file or one that isn't a sound. `options`: `volume` (0 and up, 1 by default), `pan` (-1 left to 1 right), `loop`, `paused` (starts paused), `fadeIn` (seconds from silence), `stream` (decode as it plays instead of once at load; by default sounds longer than 20 seconds stream), `onEnded(sound)`. |
-| `preloadSound(name, { stream }?)` | Loads it now, so its first `playSound` doesn't wait for the decoding. |
+| `playSound(name, options?) -> Sound \| nil` | Plays the sound file `name`, a resource or a full path. nil when there is no output device (logged once, not an error). Raises at the caller's line for a bad argument, a missing file or one that isn't a sound. `options`: `volume` (0 and up, 1 by default), `pan` (-1 left to 1 right), `loop`, `paused` (starts paused), `fadeIn` (seconds from silence), `stream` (decode as it plays instead of once at load; by default sounds longer than 20 seconds stream), `onEnded(sound)`. |
+| `preloadSound(name, { stream }?)` | Loads it now and keeps it, so its first `playSound` doesn't wait for the decoding. |
 | `AudioPlayer { source, ... }` | An element that plays one sound: `playing` and `position` (two-way: setting `position` seeks), `duration`, `volume`, `loop`, `autoplay`, `stream`, `controls` (a transport from the skin's controls), `onEnded`. It refreshes its position while it plays, and stops when its container drops it (a variable holding it too), when it is collected or when the script reloads. See [AudioPlayer](elements.md#audioplayer). |
 | `onAudioDevicesChanged(fn) -> stop` | Calls `fn()` when output devices are plugged in or removed, or the system's default output changes; when the chosen output went, the default took over. Scoped like `onFrame`. See the notes for what each platform tells. |
 | `audio.outputs() -> { { id, name, default }, ... }` | The output devices there are now; `default` marks the system's default. An `id` stays the same for a device while the program runs. |

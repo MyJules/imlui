@@ -202,24 +202,18 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 Whatever is built, real phones and real webcams stay unverified until one is tried: the emulator's camera and a
 virtual webcam prove the code path, not the picture, a device's orientation or its hardware encoder.
 
-Found by using `Video` and the audio feature from an app (2026-12-25), none fixed:
+Found by using `Video` and the audio feature from an app (2026-12-25), what is left:
 
-- **A user's sound file**: `AudioPlayer` and `playSound` take resource names only, where `Video` takes a full path, so
-  an app plays a sound file through `Video`.
-- **Ogg (Vorbis, Opus) on Windows**: Media Foundation doesn't open it, and imlui's own Vorbis decoder isn't reached
-  from `Video`.
-- **Sound-only files in `Video`** work but aren't documented, and its errors still say "not a video".
+- **Ogg Opus on Windows**: neither Media Foundation nor imlui has a decoder for it; `onError` says so.
+- **URLs in `AudioPlayer` and `playSound`**: they take resources and full paths; `Video` plays a sound's URL.
 - **UI tests aren't silent by default**: a test that plays something has to turn audio's offline mode on itself, and
   the UI tests' docs don't say so.
-- **Read-only props are `nil` until the first tick** (`status`, `videoWidth`, `playing`; `AudioPlayer`'s too), where
-  the docs give defaults.
 - **A clicked `Slider` keeps Left and Right**, ahead of an app's `Shortcut` on them; **a `Shortcut` on Space beats a
   focused button**, which the docs say Space presses.
 - **A `Slider`'s value label** takes a printf format only, so a seek bar can't show `1:05` while dragged.
 - **`args` has no working directory**, so relative file names from the command line need C++.
-- Smaller: a `Shortcut` doesn't repeat while held; a failed `Video` isn't retried with the same `source` (read in the
-  code, not run); a `ListItem`'s trailing icon can't be clicked; no mouse-idle event or cursor hiding for full screen;
-  no title or artist tags; `--screenshot` can't open a window without activating it.
+- Smaller: a `Shortcut` doesn't repeat while held; a `ListItem`'s trailing icon can't be clicked; no mouse-idle event or
+  cursor hiding for full screen; no title or artist tags; `--screenshot` can't open a window without activating it.
 
 ## Text shaping
 
