@@ -16,6 +16,9 @@ overlays = state {
     dialog = false, drawer = false, about = false, board = false, sheet = false, answer = "", went = "", link = "",
 }
 
+-- For the keys' tests (tests/keys_test.lua): a Dialog with controls and Shortcuts on the keys they use.
+keys = state { open = false, played = 0, pressed = 0, stopped = 0, removed = 0, seeked = 0, position = 65 }
+
 -- For the drag and drop tests (tests/drag_test.lua): a task dragged to a column, in a Dialog for the same reason.
 board = state { dropped = "", full = false }
 
@@ -119,6 +122,21 @@ return ApplicationWindow {
                     board.dropped = drop.files and "files " .. table.concat(drop.files, ", ") or
                         drop.text and "text " .. drop.text or "value " .. drop.value
                 end,
+            },
+        },
+        Dialog {
+            id = "keysDialog", title = "Player", open = bind(keys, "open"),
+            Shortcut { "Space", onActivated = function() keys.played = keys.played + 1 end },
+            Shortcut { "RightArrow", repeats = true, onActivated = function() keys.seeked = keys.seeked + 1 end },
+            Button { id = "stop", "Stop", onClicked = function() keys.stopped = keys.stopped + 1 end },
+            Slider {
+                id = "seek", width = 200, max = 100, stepSize = 5, value = bind(keys, "position"),
+                format = function(v) return ("%d:%02d"):format(v // 60, math.floor(v % 60)) end,
+            },
+            ListItem {
+                id = "song", "Song", width = 300, trailingIcon = "close",
+                onClicked = function() keys.pressed = keys.pressed + 1 end,
+                onTrailingClicked = function() keys.removed = keys.removed + 1 end,
             },
         },
         ModalNavigationDrawer {
