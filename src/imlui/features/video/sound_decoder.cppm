@@ -111,6 +111,7 @@ public:
     }
     std::expected<MediaItem, std::string> next() override { return m_opened->next(); }
     bool seek(double seconds) override { return m_opened->seek(seconds); }
+    bool seekable() const override { return !m_opened || m_opened->seekable(); }
     bool chooseSound(std::size_t track) override { return m_opened->chooseSound(track); }
     double loadedUntil() override { return m_opened->loadedUntil(); }
     void dropPictures() override { m_opened->dropPictures(); }

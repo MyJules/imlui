@@ -14,10 +14,16 @@
 #include <libavutil/mastering_display_metadata.h>
 
 #define SAME(type, field, offset) _Static_assert(offsetof(type, field) == (offset), #type "." #field " has moved")
+SAME(AVFormatContext, iformat, 8);
 SAME(AVFormatContext, pb, 32);
+SAME(AVFormatContext, ctx_flags, 40);
 SAME(AVFormatContext, nb_streams, 44);
 SAME(AVFormatContext, streams, 48);
 SAME(AVIOContext, buffer, 8);
+SAME(AVIOContext, seekable, 144);
+SAME(AVInputFormat, name, 0);
+SAME(AVProgram, stream_index, 16);
+SAME(AVProgram, nb_stream_indexes, 24);
 SAME(AVPacket, pts, 8);
 SAME(AVPacket, dts, 16);
 SAME(AVPacket, size, 32);
@@ -59,7 +65,7 @@ _Static_assert(AV_PKT_DATA_DOVI_CONF == 29 && AV_FRAME_DATA_MASTERING_DISPLAY_ME
                "side data");
 _Static_assert(AV_PKT_DATA_DISPLAYMATRIX == 5 && AV_DISPOSITION_ATTACHED_PIC == 0x400 && AVDISCARD_ALL == 48 &&
                    AVDISCARD_DEFAULT == 0 && AVSEEK_FLAG_BACKWARD == 1 && AV_PKT_FLAG_KEY == 1 &&
-                   AVSEEK_SIZE == 0x10000 && AVSEEK_FORCE == 0x20000,
+                   AVSEEK_SIZE == 0x10000 && AVSEEK_FORCE == 0x20000 && AVFMTCTX_UNSEEKABLE == 2,
                "flags");
 
 _Static_assert(AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX == 1 && AV_FRAME_CROP_UNALIGNED == 1 && AV_PIX_FMT_NONE == -1 &&

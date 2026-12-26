@@ -35,6 +35,19 @@ One second each (`tone.opus` a tenth, `tracks.mp4` three), made with ffmpeg 7.0.
   `-c:v libaom-av1 -pix_fmt yuv420p10le -crf 45 -cpu-used 4 -colorspace bt2020nc -color_primaries bt2020 -color_trc smpte2084 -color_range tv` and
   `-c:v libx265 -pix_fmt yuv420p -crf 38 -tag:v hvc1 -x265-params "info=0:log-level=none"`.
 
+`hls/`, a second each, for Linux: `qualities.m3u8` (two qualities, each with its own sound), `sounds.m3u8` (two qualities,
+each with two languages in lists of their own) and `live.m3u8` (a list without an end). Made with ffmpeg 8.0.1; picture N
+has the luma 16 + 7 N, the sounds are tones. The lists are written by hand.
+`P="color=s=160x96:r=10:d=1,format=yuv420p,geq=lum='16+N*7':cb=128:cr=128"`,
+`V="-c:v libx264 -profile:v baseline -g 10 -crf 35 -x264-params info=0"`,
+`B="-fflags +bitexact -flags:v +bitexact -flags:a +bitexact -map_metadata -1 -muxdelay 0 -f mpegts"`:
+
+- `high.ts`, and `low.ts` with `scale=80x48`: `ffmpeg -f lavfi -i "$P" -f lavfi -i "sine=440:r=48000:d=1" -vf scale=160x96 $V -c:a aac -b:a 16k -ac 1 $B high.ts`
+- `high-silent.ts`, `low-silent.ts`: the same without the sound.
+- `live.ts`: three seconds of black, as FFmpeg waits for more at the end of a shorter list to know what is in it:
+  `ffmpeg -f lavfi -i "color=s=160x96:r=10:d=3,format=yuv420p" -f lavfi -i "sine=440:r=48000:d=3" $V -c:a aac -b:a 16k -ac 1 $B live.ts`
+- `one.ts`, and `two.ts` with 880 Hz: `ffmpeg -f lavfi -i "sine=440:r=48000:d=1" -c:a aac -b:a 16k -ac 1 $B one.ts`
+
 Half a second of five equal pictures, 160 x 96, a color in each quarter (top left, top right, bottom left, bottom right),
 given by its 10-bit Y, U and V in limited range:
 `Q="color=s=160x96:r=10:d=0.5,format=yuv420p10le,geq=lum='if(lt(Y,H/2),if(lt(X,W/2),$1,$2),if(lt(X,W/2),$3,$4))':cb='if(lt(Y,H/2),512,if(lt(X,W/2),$5,512))':cr='if(lt(Y,H/2),512,if(lt(X,W/2),$6,512))'"`

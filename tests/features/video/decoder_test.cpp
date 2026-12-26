@@ -203,6 +203,7 @@ TEST_P(DecoderTest, GivesEachPictureAndTheSound) {
     EXPECT_EQ(info.width, 160);
     EXPECT_EQ(info.height, 96);
     EXPECT_NEAR(info.duration, 1, 0.05);
+    EXPECT_TRUE(decoder->seekable());
     EXPECT_NEAR(info.frameInterval, 0.1, 1e-3);
     EXPECT_TRUE(info.hasVideo && info.hasAudio);
     EXPECT_EQ(info.rotation, Rotation::None);
@@ -402,6 +403,62 @@ TEST_P(DecoderTest, ListsTheSoundsAndTakesAnother) {
     ASSERT_TRUE(decoder->seek(2.5));
     EXPECT_GT(readAll(*decoder).peak, between);
 }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+namespace {
+/// FFmpeg may be built without HLS.
+bool lacksHls(const std::string& error) { return error.contains("not a video or sound FFmpeg can read"); }
+} // namespace
+
+// HLS in two qualities: one plays (FFmpeg's choice), with its own sounds alone.
+TEST_P(DecoderTest, ListsTheChosenQualitysSounds) {
+    auto opened = decoder->open(fileSource("hls/qualities.m3u8"));
+    if (!opened && lacksHls(opened.error())) GTEST_SKIP() << opened.error();
+    ASSERT_TRUE(opened) << opened.error();
+    EXPECT_EQ(opened->soundTracks.size(), 1U);
+    EXPECT_EQ(opened->soundTrack, 0U);
+    EXPECT_TRUE(decoder->seekable());
+    const Heard h = readAll(*decoder);
+    EXPECT_TRUE(h.ended) << h.error;
+    EXPECT_EQ(h.pictures.size(), 10U);
+    EXPECT_GT(h.peak, 0.05F);
+
+    // Two languages for each quality, in lists of their own.
+    decoder = another();
+    opened = decoder->open(fileSource("hls/sounds.m3u8"));
+    ASSERT_TRUE(opened) << opened.error();
+    ASSERT_EQ(opened->soundTracks.size(), 2U);
+    EXPECT_EQ(opened->soundTracks[0].language, "en");
+    EXPECT_EQ(opened->soundTracks[1].language, "de");
+    ASSERT_TRUE(decoder->chooseSound(1 - opened->soundTrack));
+    ASSERT_TRUE(decoder->seek(0));
+    const Heard other = readAll(*decoder);
+    EXPECT_TRUE(other.ended) << other.error;
+    EXPECT_GT(other.peak, 0.05F);
+}
+
+// A list without an end is a live stream's.
+TEST_P(DecoderTest, ALiveStreamGoesOnAfterASeek) {
+    const auto opened = decoder->open(fileSource("hls/live.m3u8"));
+    if (!opened && lacksHls(opened.error())) GTEST_SKIP() << opened.error();
+    ASSERT_TRUE(opened) << opened.error();
+    EXPECT_EQ(opened->duration, 0);
+    EXPECT_FALSE(decoder->seekable());
+    double last = -1;
+    for (int i = 0; i < 12; ++i) {
+        EXPECT_FALSE(decoder->seek(i % 2 * 0.5));
+        const auto item = decoder->next();
+        ASSERT_TRUE(item) << item.error();
+        const auto* const frame = std::get_if<Frame>(&*item);
+        const auto* const sound = std::get_if<SoundChunk>(&*item);
+        ASSERT_TRUE(frame || sound);
+        const double time = frame ? frame->time : sound->time;
+        EXPECT_GE(time, last);
+        last = time;
+    }
+    EXPECT_GT(last, 0);
+}
+#endif
 
 TEST_P(DecoderTest, AFileIsLoaded) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
