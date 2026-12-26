@@ -1,4 +1,4 @@
-// Made from shaders/picture_vertex.slang by the target imlui_shaders, not to be edited: d0e5465c6af278afa6c3184d08c31b376d5d39f09c40441789dc21452bd72b93
+// Made from shaders/picture_vertex.slang by the target imlui_shaders, not to be edited: d28de5980731119a321e9f66a15203818c544d7f18179071b7eb0e5a2925bedc
 export module imlui.image.picture_vertex_code;
 
 import std;

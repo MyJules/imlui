@@ -4282,6 +4282,7 @@ every program (`imgui.cpp`).
 | `imlui.tools.lua_tokens` | `tools/lib/` | `tokenize(source)`: a Lua script as tokens, and `stringValue(literal)`; what the two scans below read |
 | `imlui.tools.translation_scan` | `tools/lib/` | `translationUses(source)`: the texts a script gives `tr()`; `translatedTexts(source)`: the ones a translation file has |
 | `imlui.tools.feature_scan` | `tools/lib/` | `featureNameUses(source, names)`: the first use in a Lua script of each name of a feature the program doesn't link (`FeatureNameUse`: name, line, later uses), from its tokens: not in comments or strings, not another table's field, not a name the script makes its own (the build's check of an app's scripts, [Optional features](features.md#the-build-checks-the-scripts)) |
+| `imlui.tools.shader_rules` | `tools/lib/` | `checkPictureSpirv`, `checkDxilPlaces`, `publicNumbers(source)`: what `imlui_shader_pack` [refuses in a shader](development.md#writing-a-shader), and the constants of one that its module gets |
 | `imlui.tools.rc` | `tools/lib/` | `runRc(args)`: the `imlui_rc` tool (writes the blob, the generated module and the dependency file; `--list`; `--check-features`: the check of an app's scripts; `--translations`: what its translations lack) |
 | `imlui.tools.pack` | `tools/` | `runPack(args)`, `packFiles(mountPoint, files, error)`, `mergeGroups(manifest, error)`: the `imlui_pack` tool |
 

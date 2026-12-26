@@ -431,6 +431,16 @@ if(TARGET imlui_shaders)
     add_test(NAME shaders.current
              COMMAND ${CMAKE_COMMAND} "-DSHADERS=${shaders}" -DMODULES=${PROJECT_SOURCE_DIR}/src/imlui/image/shaders
                      -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/shaders_current.cmake)
+    # And the compilers refuse what the rules for shaders do. Not a test: it needs them, as imlui_shaders_check does.
+    add_custom_target(imlui_shader_rules_check
+        COMMAND ${CMAKE_COMMAND} -DMODULES=${PROJECT_SOURCE_DIR}/src/imlui/image/shaders
+                -DWORK=${CMAKE_CURRENT_BINARY_DIR}/shaders -DTOOLS=${IMLUI_SHADER_TOOLS_DIR}
+                -DPACK=$<TARGET_FILE:imlui_shader_pack> -DROOT=${PROJECT_SOURCE_DIR}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/shader_rules_run.cmake
+        COMMENT "Are the rules for shaders kept to?"
+        VERBATIM)
+    add_dependencies(imlui_shader_rules_check imlui_shader_pack)
+    add_dependencies(imlui_shaders_check imlui_shader_rules_check)
 endif()
 # Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine: shaped alone, in rich text (its
 # Markdown too) and in the editors.

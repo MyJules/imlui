@@ -4,7 +4,8 @@
 #               which embeds its own Lua and fonts with it.
 #   imlui_pack  builds .pak archives (imlui_add_pak). Uses the archive format from the imlui library.
 #
-# And imlui_shader_pack (shaders/), which the targets imlui_shaders and imlui_shaders_check alone build and run.
+# And imlui_shader_pack (shaders/), which the targets imlui_shaders and imlui_shaders_check alone build and run. What it
+# refuses is in lib/ (shader_rules.cppm), where the tests have it without the shader compilers.
 #
 # The first two read the same Lua resource manifests (imlui.tools.resource_manifest, evaluated with the vendored Lua through
 # the `lua` wrapper module, library imlui_lua; patterns from imlui.resources.glob, library imlui_glob, which the
@@ -31,6 +32,7 @@ target_sources(imlui_resource_tools
             lib/translation_scan.cppm
             lib/resource_manifest.cppm
             lib/rc.cppm
+            lib/shader_rules.cppm
 )
 target_link_libraries(imlui_resource_tools PUBLIC imlui_lua imlui_glob PRIVATE ext::zstd_compress)
 target_compile_features(imlui_resource_tools PUBLIC cxx_std_23)
