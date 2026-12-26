@@ -133,14 +133,15 @@ ShaderPicture::Constants shaderConstants(const StoredFrame& frame) {
     const ChromaBlock block = chromaBlock(frame.layout);
     // An odd side's last U and V are for one pixel, not two.
     const auto share = [](int pixels, int covered) { return static_cast<double>(pixels) / covered; };
-    const double transfer = frame.color.transfer == Transfer::Pq    ? 2
-                            : frame.color.transfer == Transfer::Hlg ? 3
-                            : needsLight(frame.color)               ? 1
-                                                                    : 0;
+    const float transfer = frame.color.transfer == Transfer::Pq    ? picture_shader_code::transferPq
+                           : frame.color.transfer == Transfer::Hlg ? picture_shader_code::transferHlg
+                           : needsLight(frame.color)               ? picture_shader_code::transferColors
+                                                                   : picture_shader_code::transferNone;
     const double peak = frame.color.transfer == Transfer::Hlg ? hlgPeak : static_cast<double>(frame.color.peak);
     const ToneCurve curve{peak};
+    // The rows of the shader's block, in its order.
     const std::array<std::array<double, 4>, ShaderPicture::mostConstants> exact{
-        {{shares.y * sample, -shares.yOffset * shares.y, shares.center / sample, transfer},
+        {{shares.y * sample, -shares.yOffset * shares.y, shares.center / sample, static_cast<double>(transfer)},
          {shares.redV * sample, shares.greenU * sample, shares.greenV * sample, shares.blueU * sample},
          {share(frame.width, formats[1].width * block.across), share(frame.height, formats[1].height * block.down),
           formats.size() > 2 ? 1.0 : 0.0, frame.color.matrix == ColorMatrix::Bt2020 ? 1.0 : 0.0},

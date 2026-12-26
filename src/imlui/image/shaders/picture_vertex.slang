@@ -1,6 +1,6 @@
 // ImGui's vertices for a picture's fragment shader on Direct3D 12: what imgui_impl_sdlgpu3's own vertex shader does, in
 // DXIL. That one is DXBC, and Direct3D 12 takes no pipeline of one kind and the other. The constants are the ones ImGui's
-// backend has set.
+// backend has set; the module made of it is ../picture_vertex_code.cppm (docs/development.md, "Shaders").
 [[vk::binding(0, 1)]] cbuffer Constants : register(b0, space1) {
     float2 scale;
     float2 translation;
