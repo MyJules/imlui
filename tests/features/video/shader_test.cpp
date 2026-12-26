@@ -259,7 +259,9 @@ TEST_P(VideoShaderTest, HdrIsAsOnTheCpu) {
 
 // The shader takes U and V between their samples, which the CPU doesn't: it is given them made so.
 TEST_P(VideoShaderTest, FilesAreAsOnTheCpu) {
-    for (const std::string name : {"moving.mp4", "deep.mp4", "hdr10-av1.mp4", "hlg-av1.mp4", "moving-hdr.mp4"}) {
+    for (const std::string name :
+         {"moving.mp4", "moving-hevc.mp4", "moving-vp9.mp4", "moving-av1.mp4", "moving-hdr.mp4", "deep.mp4",
+          "hdr10.mp4", "hdr10-av1.mp4", "hlg.mp4", "hlg-av1.mp4", "bframes.mp4", "cropped.mp4", "odd-vp9.mp4"}) {
         SCOPED_TRACE(name);
         auto decoder = platformDecoder();
         if (!decoder) GTEST_SKIP() << decoder.error();

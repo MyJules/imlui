@@ -6,6 +6,7 @@ import std;
 
 import imlui.features.video.codec_picture;
 import imlui.features.video.frame;
+import imlui.features.video.planes;
 
 using namespace imlui::video;
 
@@ -165,6 +166,92 @@ TEST(VideoCodecPicture, TakesTenBits) {
         const std::size_t needed = chroma + (height / 2 - 1) * stride + width * 2;
         EXPECT_TRUE(copyCodecPicture(*picture, std::span{buffer}.first(needed)).has_value());
         EXPECT_FALSE(copyCodecPicture(*picture, std::span{buffer}.first(needed - 1)).has_value()) << "half a sample";
+    }
+}
+
+// What devices really make of 1920 x 1080 and of an odd size: aligned rows, 1088 of them, a slice height that isn't the
+// picture's, chroma in rows of its own, V first. Each is kept in planes of a kind the shader takes.
+TEST(VideoCodecPicture, GivesEveryDevicesLayoutToTheShader) {
+    struct Device {
+        std::string_view what;
+        CodecPictureFormat format;
+        std::array<CodecPlane, 3> planes;
+        std::size_t size;
+        PixelLayout layout;
+        bool described = false;
+    };
+    using Crop = CodecPictureFormat::Crop;
+    constexpr Crop fullHd{.left = 0, .top = 0, .right = 1919, .bottom = 1079};
+    const std::array devices{
+        Device{.what = "interleaved, 1088 rows",
+               .format = {.colorFormat = semiPlanarColors,
+                          .width = 1920,
+                          .height = 1088,
+                          .stride = 1920,
+                          .sliceHeight = 1088,
+                          .crop = fullHd},
+               .planes = {{{0, 1, 1920}, {2088960, 2, 1920}, {2088961, 2, 1920}}},
+               .size = 3133440,
+               .layout = PixelLayout::Nv12},
+        Device{.what = "interleaved, rows of 2048 and 1120 of them",
+               .format = {.colorFormat = 0x7FA30C04,
+                          .width = 1920,
+                          .height = 1080,
+                          .stride = 2048,
+                          .sliceHeight = 1120,
+                          .crop = fullHd},
+               .planes = {{{0, 1, 2048}, {2293760, 2, 2048}, {2293761, 2, 2048}}},
+               .size = 3440640,
+               .layout = PixelLayout::Nv12},
+        Device{.what = "three planes, rows of 1984 and 992",
+               .format = {.colorFormat = planarColors,
+                          .width = 1920,
+                          .height = 1080,
+                          .stride = 1984,
+                          .sliceHeight = 1080,
+                          .crop = fullHd},
+               .planes = {{{0, 1, 1984}, {2142720, 1, 992}, {2678400, 1, 992}}},
+               .size = 3214080,
+               .layout = PixelLayout::I420},
+        Device{.what = "three planes, V first, chroma rows padded by themselves",
+               .format = {.colorFormat = flexibleColors, .width = 1920, .height = 1080, .stride = 1920},
+               .planes = {{{0, 1, 1920}, {2626560, 1, 1024}, {2073600, 1, 1024}}},
+               .size = 3179520,
+               .layout = PixelLayout::I420,
+               .described = true},
+        Device{.what = "interleaved with V first",
+               .format = {.colorFormat = flexibleColors, .width = 1920, .height = 1080, .stride = 1920},
+               .planes = {{{0, 1, 1920}, {2088961, 2, 1920}, {2088960, 2, 1920}}},
+               .size = 3133440,
+               .layout = PixelLayout::I420,
+               .described = true},
+        Device{.what = "an odd size",
+               .format = {.colorFormat = flexibleColors,
+                          .width = 176,
+                          .height = 96,
+                          .stride = 192,
+                          .crop = Crop{.left = 0, .top = 0, .right = 160, .bottom = 90}},
+               .planes = {{{0, 1, 192}, {18432, 2, 192}, {18433, 2, 192}}},
+               .size = 27648,
+               .layout = PixelLayout::Nv12,
+               .described = true}};
+    for (const Device& device : devices) {
+        SCOPED_TRACE(device.what);
+        CodecPictureFormat format = device.format;
+        const auto description = imageData(8, device.planes);
+        if (device.described) format.imageData = description;
+        const auto picture = codecPicture(format);
+        ASSERT_TRUE(picture.has_value()) << picture.error();
+        const auto buffer = codecBuffer(format.width, format.height, device.planes, device.size);
+        const auto frame = copyCodecPicture(*picture, buffer);
+        ASSERT_TRUE(frame.has_value());
+        EXPECT_EQ(frame->layout, device.layout);
+        EXPECT_EQ(frame->width, format.crop ? format.crop->right + 1 : format.width);
+        EXPECT_EQ(frame->height, format.crop ? format.crop->bottom + 1 : format.height);
+        expectSamples(*frame, 0, 0);
+        std::vector<std::uint8_t> planes(planeBytes(*frame));
+        EXPECT_FALSE(planes.empty());
+        EXPECT_TRUE(copyPlanes(*frame, planes));
     }
 }
 
