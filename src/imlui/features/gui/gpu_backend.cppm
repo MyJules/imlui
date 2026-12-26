@@ -1,6 +1,6 @@
 // The SDL_GPU renderer (Direct3D 12, Vulkan or Metal): an SDL GPU device that claims the window, imgui_impl_sdlgpu3
-// and imgui_impl_sdl3 for SDL_GPU. With imlui.platform.gpu_texture_uploads (its texture uploads), the only modules that
-// include SDL_gpu.h.
+// and imgui_impl_sdl3 for SDL_GPU. With imlui.platform.gpu_texture_uploads (its texture uploads) and
+// imlui.platform.gpu_shader_pictures (pictures through a shader), the only modules that include SDL_gpu.h.
 module;
 
 #include <SDL3/SDL.h>
@@ -16,6 +16,7 @@ import std;
 
 import imlui.log;
 import imlui.platform.startup;
+import imlui.platform.gpu_shader_pictures;
 import imlui.platform.gpu_texture_uploads;
 import imlui.platform.graphics_api;
 import imlui.platform.render_backend;
@@ -81,6 +82,11 @@ private:
         SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
         std::uint32_t width = 0, height = 0;
     };
+    /// Records the draw of `data` into `target`, cleared to `clear`, in `commands` (after
+    /// ImGui_ImplSDLGPU3_PrepareDrawData).
+    void recordDraw(ImDrawData* data, SDL_GPUCommandBuffer* commands, SDL_GPUTexture* target, SDL_FColor clear);
+    /// ImGui_ImplSDLGPU3_RenderWindow(), which would keep from the shader pictures what it records into.
+    void renderPlatformWindow(ImGuiViewport* viewport);
     /// Records the frame's draw into a new CaptureTarget of `width` x `height` and its download, in `commands` (after
     /// ImGui_ImplSDLGPU3_PrepareDrawData). Its texture and buffer are null, and `error` says why, when it can't.
     [[nodiscard]] CaptureTarget recordCapture(SDL_GPUCommandBuffer* commands, std::uint32_t width, std::uint32_t height,
@@ -103,6 +109,7 @@ private:
     ImDrawData* m_drawData = nullptr; ///< what draw() was given last: ImGui's, valid until the next NewFrame
     /// Creates and updates ImGui's textures, a frame's in a batch; while the backends are attached.
     std::unique_ptr<GpuTextureUploader> m_uploader;
+    std::unique_ptr<GpuShaderPictures> m_shaderPictures; ///< while the backends are attached
     /// draw()'s textures failed (GpuTextureUploads::failed): the frame isn't drawn, as ImGui's backend would assert
     /// making them its way. Counts as a failed frame (frameFailed()), and present() then keeps the count going.
     bool m_texturesFailed = false;
@@ -349,6 +356,7 @@ bool GpuBackend::attach(SDL_Window* window, bool vsync) {
         return false;
     }
     m_uploader = std::make_unique<GpuTextureUploader>(m_device);
+    m_shaderPictures = std::make_unique<GpuShaderPictures>(m_device, info.ColorTargetFormat);
     return true;
 }
 
@@ -392,6 +400,7 @@ void GpuBackend::detach() {
     m_canary = nullptr;
     m_canarySignaled = false;
     m_uploader.reset();
+    m_shaderPictures.reset();
     m_texturesFailed = false;
     if (m_rendererReady) ImGui_ImplSDLGPU3_Shutdown();
     if (m_platformReady) ImGui_ImplSDL3_Shutdown();
@@ -437,7 +446,9 @@ void GpuBackend::setVsync(bool on) {
 }
 
 void GpuBackend::newFrame() {
-    if (!lost()) ImGui_ImplSDLGPU3_NewFrame(); // creates the pipeline before the first frame
+    if (lost()) return;
+    ImGui_ImplSDLGPU3_NewFrame(); // creates the pipeline before the first frame
+    if (m_shaderPictures) m_shaderPictures->newFrame();
 }
 
 void GpuBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
@@ -465,8 +476,35 @@ void GpuBackend::renderPlatformWindows() {
     for (ImGuiViewport* viewport : std::span{io.Viewports.begin(), io.Viewports.end()}.subspan(1)) {
         if (lost()) return;
         if (!(viewport->Flags & ImGuiViewportFlags_IsMinimized) && io.Renderer_RenderWindow)
-            io.Renderer_RenderWindow(viewport, nullptr);
+            renderPlatformWindow(viewport);
     }
+}
+
+void GpuBackend::renderPlatformWindow(ImGuiViewport* viewport) {
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(m_device);
+    if (!commands) return; // present() is about to find out
+    SDL_Window* window =
+        SDL_GetWindowFromID(static_cast<SDL_WindowID>(reinterpret_cast<std::uintptr_t>(viewport->PlatformHandle)));
+    SDL_GPUTexture* target = nullptr;
+    SDL_AcquireGPUSwapchainTexture(commands, window, &target, nullptr, nullptr);
+    if (target) {
+        ImGui_ImplSDLGPU3_PrepareDrawData(viewport->DrawData, commands);
+        recordDraw(viewport->DrawData, commands, target, {0.0f, 0.0f, 0.0f, 1.0f});
+    }
+    SDL_SubmitGPUCommandBuffer(commands);
+}
+
+void GpuBackend::recordDraw(ImDrawData* data, SDL_GPUCommandBuffer* commands, SDL_GPUTexture* target,
+                            SDL_FColor clear) {
+    SDL_GPUColorTargetInfo color{};
+    color.texture = target;
+    color.clear_color = clear;
+    color.load_op = SDL_GPU_LOADOP_CLEAR;
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &color, 1, nullptr);
+    m_shaderPictures->recordsInto(commands, pass);
+    ImGui_ImplSDLGPU3_RenderDrawData(data, commands, pass);
+    SDL_EndGPURenderPass(pass);
 }
 
 bool GpuBackend::reclaim() {
@@ -533,14 +571,7 @@ bool GpuBackend::present() {
         // The vertices and indices go up in a copy pass, which can't be inside the render pass.
         ImGui_ImplSDLGPU3_PrepareDrawData(m_drawData, commands);
         if (capturing) capture = recordCapture(commands, width, height, captureError);
-        SDL_GPUColorTargetInfo color{};
-        color.texture = target;
-        color.clear_color = SDL_FColor{m_clear[0], m_clear[1], m_clear[2], 1.0f};
-        color.load_op = SDL_GPU_LOADOP_CLEAR;
-        color.store_op = SDL_GPU_STOREOP_STORE;
-        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &color, 1, nullptr);
-        ImGui_ImplSDLGPU3_RenderDrawData(m_drawData, commands, pass);
-        SDL_EndGPURenderPass(pass);
+        recordDraw(m_drawData, commands, target, {m_clear[0], m_clear[1], m_clear[2], 1.0f});
     }
     if (capturing) {
         // Waited for at once: a capture is a tool's, not a frame loop's (the frame is shown as it's read back).
@@ -588,14 +619,7 @@ GpuBackend::CaptureTarget GpuBackend::recordCapture(SDL_GPUCommandBuffer* comman
         if (c.texture) SDL_ReleaseGPUTexture(m_device, c.texture);
         return {};
     }
-    SDL_GPUColorTargetInfo color{};
-    color.texture = c.texture;
-    color.clear_color = SDL_FColor{m_clear[0], m_clear[1], m_clear[2], 1.0f};
-    color.load_op = SDL_GPU_LOADOP_CLEAR;
-    color.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &color, 1, nullptr);
-    ImGui_ImplSDLGPU3_RenderDrawData(m_drawData, commands, pass);
-    SDL_EndGPURenderPass(pass);
+    recordDraw(m_drawData, commands, c.texture, {m_clear[0], m_clear[1], m_clear[2], 1.0f});
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands);
     SDL_GPUTextureRegion region{};
     region.texture = c.texture;
