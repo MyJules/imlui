@@ -244,7 +244,20 @@ checked before the next:
      decoder's NV12 or P010, would take that away on every renderer and platform with a smaller upload (1.5 or 3 bytes
      a pixel, not 4) and no change to SDL: what all three looks into it recommend before any picture stays on the GPU.
      Not decided.
-4. **Streaming**, looked into first and then decided: what of HLS and DASH the systems already play.
+4. **Streaming**: looked into (2026-12-26, with public test streams; the decoders alone, not the element), not
+   decided.
+   - **What plays today**: HLS on Linux (FFmpeg: one quality for the whole film, a slow open, every quality's sound
+     listed as a track, live without seeking) and in a current Chrome (the browser's own, quality adapting); DASH on
+     Linux only, poorly. Windows and Android refuse every manifest at open, with a clear error; Firefox has neither.
+   - **Wrong today for a source that can't seek** (read in the player, the refusal itself seen): setting `position`
+     ends the video as an error (`Feeder::seekTo`), and so should a change of the sound track.
+   - **The ways, if it is asked for**: Windows by the system's own player (`AdaptiveMediaSource`, tried: HLS and DASH,
+     VOD and live, quality adapting; a second `Playback` as the web's, its sound outside the mixer); the web needs
+     only tests and what tells a live stream; Android's `MediaPlayer` plays only HLS of MPEG-2 TS, the rest needs
+     ExoPlayer, a dependency of megabytes. An HLS client of imlui's own isn't worth it (HTTP on every platform,
+     which imlui doesn't have).
+   - **Advised**: not to build streaming now; to make a refused seek leave the video playing, list only the chosen
+     quality's sounds on Linux, and say in the docs where HLS plays.
 
 Found by using `Video` and the audio feature from an app (2026-12-25), what is left:
 
