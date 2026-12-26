@@ -10,6 +10,7 @@ import imgui;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
+import imlui.image.shader_picture;
 
 export namespace imlui::video {
 
@@ -34,6 +35,9 @@ public:
         ImTextureRef texture{}; ///< good for this frame
         Rotation rotation = Rotation::None;
         bool shown = false; ///< false: there is none yet
+        /// What `texture` is drawn with, given `constants`; null: it is RGB.
+        const ShaderPicture* shader = nullptr;
+        ShaderPicture::Constants constants{};
     };
 
     Playback() = default;

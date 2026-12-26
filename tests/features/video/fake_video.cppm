@@ -24,6 +24,7 @@ struct FakeVideo {
     bool marked = false; ///< the stored picture's top left quarter is white
     bool quartered = false; ///< each quarter has its luma, `quarterLumas`
     int shownWidth = 0;     ///< for pixels that aren't square; 0: `width`
+    bool planes = false;    ///< they may reach the renderer
     bool hasVideo = true;
     bool hasAudio = true;
     std::string openError{};
@@ -103,7 +104,8 @@ public:
                                 .hasVideo = v.hasVideo,
                                 .hasAudio = v.hasAudio,
                                 .soundTracks = v.hasAudio ? v.soundTracks : std::vector<video::SoundTrack>{},
-                                .soundTrack = v.defaultTrack};
+                                .soundTrack = v.defaultTrack,
+                                .planes = v.planes};
     }
     std::expected<video::MediaItem, std::string> next() override {
         FakeVideo& v = *m_video;

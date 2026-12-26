@@ -239,11 +239,16 @@ checked before the next:
      outside and gives neither its device nor its textures out, so neither Direct3D 12 nor Vulkan can show a decoder's
      picture without a change to SDL; OpenGL could (`WGL_NV_DX_interop2`). On Android the same holds for Vulkan, its
      default; OpenGL ES could, and a layer of the system's under the UI (`ASurfaceControl`) needs neither.
-   - **What costs most now** is the conversion of the colors on the CPU, measured alone on Windows at 6 ms a picture in
-     1080p, 19 ms in 4K and 110 ms in 4K HDR, so 4K HDR still leaves pictures out. A shader that converts, fed the
-     decoder's NV12 or P010, would take that away on every renderer and platform with a smaller upload (1.5 or 3 bytes
-     a pixel, not 4) and no change to SDL: what all three looks into it recommend before any picture stays on the GPU.
-     Not decided.
+   - **The colors in a shader** (*decided* 2026-12-26: an internal hook in the renderers, no Lua API for shaders), fed
+     the decoder's NV12 or P010, before any picture stays on the GPU. On the CPU they took 6 ms a picture in 1080p, 19 ms in
+     4K and 110 ms in 4K HDR (measured alone, on Windows).
+     - Windows: done ([changelog](changelog.md), [how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)) on Direct3D 12, Vulkan and
+       OpenGL. Tried on an NVIDIA GPU only.
+     - Open on **Linux**: `platform/linux.cpp` sets `MediaInfo::planes` for the formats it gives as `Nv12`, `I420`, `I422`
+       and `I444`, and its tests run with it. OpenGL and Vulkan are there; the shader isn't tried on Mesa's drivers.
+     - Open on **Android**: the same in `platform/android.cpp`, tried on a phone's Vulkan. OpenGL ES 3.0 has
+       no 16-bit textures that filter, so 10 bits stay on the CPU there, or go through the half-float ones it has.
+     - Nothing to do in a browser: its picture comes in RGB. Not on Metal: the shader would need a form for it.
 4. **Streaming** (HLS, DASH): **not built now, decided 2026-12-26**, after a look with public test streams. [What plays
    today](elements.md#video) is in the reference. The ways, if it is ever asked for:
    - **Windows** by the system's own player (`AdaptiveMediaSource`, tried: HLS and DASH, VOD and live, quality adapting;

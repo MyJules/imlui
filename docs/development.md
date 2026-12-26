@@ -491,7 +491,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_minimized`,
 `ui_tests.watch_failing_minimized`, `ui_tests.watch_viewports`,
 `ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
-`window_fullscreen_test.cpp`, `window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp` and the package tests that run
+`window_fullscreen_test.cpp`, `window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp`, `features/video/shader_test.cpp` and the package tests that run
 the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're labelled `gl`. Without a
 desktop session or a GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test
 presets, which also skip the slow package tests (`-LE "gl|package"`; the install and its licenses check, label
@@ -855,13 +855,19 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
 - `stream_texture_test.cpp` covers `StreamTexture`: frames of a color and of a pattern in the rasterizer's output, the
   buffers handed back, one upload a frame, a size change, the release (its frames counted, with the stream or its context
   gone), a lost device and the frames it refuses.
+- `features/video/shader_test.cpp` (`imlui_video_shader_tests`, label `gl`) draws a video's planes through the shader on
+  OpenGL, Vulkan and Direct3D 12 and compares the window's pixels with the CPU's conversion: every layout, depth, matrix
+  and transfer, odd sizes, the clips of `data/`; then a clip rect, a popup, a torn-off window, a lost device. A
+  renderer that doesn't start is skipped. The windows are hidden, but Vulkan's (it has no picture for a hidden one),
+  which doesn't take the focus. `features/video/planes_test.cpp` has the fallback, without a GPU (`fake_shader.cppm`).
 - `gpu_texture_uploads_test.cpp` (label `gl`: it makes an SDL_GPU device without a window, through
   `imlui.test.gpu_device`, and skips without one) checks `GpuTextureUploader`, the SDL_GPU renderer's batched texture
   uploads: a few new textures in one submission from a staging buffer their size, 331 new 96 x 96 ones in as many
   submissions as the 1 MiB buffer takes, a texture larger than it in bands of rows, odd sizes, partial updates by
   `Updates` and by `UpdateRect`, `WantDestroy` only after an unused frame, a 1920 x 1080 texture updated in one submission each
   time and its buffer released with it, large updates sharing a submission, their buffer's bound, and a texture the device can't make failing
-  the batch, each texture's pixels read back from the GPU. `GpuTextureUploadsWindowTest` draws 331 new images in a frame of a hidden window on SDL_GPU with the GPU kept
+  the batch, each texture's pixels read back from the GPU. `GpuTextureUploadsGrowthTest` has new images in frames in a row, on Vulkan and Direct3D 12, while the
+  staging buffer grows. `GpuTextureUploadsWindowTest` draws 331 new images in a frame of a hidden window on SDL_GPU with the GPU kept
   busy, lets them go, and prints the private bytes before, with them and after (what SDL and the driver keep);
   it also plays 1920 x 1080 frames through a `StreamTexture` four times and prints the same.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
@@ -1654,6 +1660,20 @@ libraries, on demand). `-DIMLUI_HOST_TOOLS_DIR=<folder>` takes copies built else
 `build/clang-release/bin` after `cmake --build build/clang-release --target imlui_rc imlui_pack`, or a native
 install's `bin/`); a cross-compiled install, which has no source to build them from, needs it. It works in a native
 build too (one set of tools for several build trees).
+
+#### The video's shader
+
+`src/imlui/features/video/picture_shader_code.cppm` has the shader of [the video feature](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)
+in the three forms the renderers take. It is made from `src/imlui/features/video/shaders/picture.frag`, checked in, and
+no build makes it: after a change of the source run, on Windows,
+
+```sh
+$env:IMLUI_ANDROID_ROOT = 'E:/Android'; pwsh tools/shaders/build.ps1
+```
+
+It takes SPIR-V's compiler, optimizer and validator from an Android NDK (`shader-tools`; `-ShaderTools <folder>` for
+others, the Vulkan SDK's), DXBC's from Windows (`d3dcompiler_47.dll`), and checks the GLSL for OpenGL 3.3 and ES. Then run
+`ctest -L gl -R VideoShaderTest`: it compares the shader with the CPU's conversion on each renderer.
 
 #### Fonts made for the skins
 

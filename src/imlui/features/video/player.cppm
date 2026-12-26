@@ -43,6 +43,7 @@ import imlui.features.video.frame;
 import imlui.features.video.platform;
 import imlui.features.video.playback;
 import imlui.features.video.picture;
+import imlui.features.video.planes;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
 import imlui.features.video.sound_decoder;
@@ -679,7 +680,7 @@ bool Feeder::deliver(const Frame& frame) {
             return true; // nobody sees it, and the sound goes on
         }
         const double begun = steadySeconds();
-        switch (m_shared->queue->pushConverted(frame, m_generation)) {
+        switch (m_shared->queue->pushConverted(frame, m_generation, m_info.planes)) {
         case FrameQueue::Push::Queued:
             m_pictureCost = steadySeconds() - begun;
             m_lastPicture = frame.time;
@@ -1230,15 +1231,29 @@ void Player::update(double now) {
 }
 
 Playback::Picture Player::present(int maxTextureSize) {
-    m_presenter.texture().setMaxTextureSize([maxTextureSize] { return maxTextureSize; });
+    m_presenter.setMaxTextureSize(maxTextureSize);
     present();
-    const StreamTexture& texture = m_presenter.texture();
-    return {.texture = texture.texture(), .rotation = m_presenter.rotation(), .shown = texture.width() > 0};
+    return {.texture = m_presenter.image(),
+            .rotation = m_presenter.rotation(),
+            .shown = m_presenter.shown(),
+            .shader = m_presenter.shader(),
+            .constants = m_presenter.constants()};
 }
 
 std::expected<ShownPicture, std::string> Player::capture() const {
+    if (!m_presenter.shown()) return std::unexpected{std::string{noPictureYet}};
+    if (const StoredFrame* planes = m_presenter.planes())
+        return ShownPicture{.width = planes->width,
+                            .height = planes->height,
+                            .shownWidth = m_info.width,
+                            .shownHeight = m_info.height,
+                            .rotation = planes->rotation,
+                            .convert = [frame = *planes] {
+                                std::vector<std::uint8_t> rgba(rgbaBytes(frame.width, frame.height));
+                                if (!convertToRgba(planesOf(frame), rgba)) rgba.clear();
+                                return rgba;
+                            }};
     const StreamTexture& texture = m_presenter.texture();
-    if (texture.width() == 0) return std::unexpected{std::string{noPictureYet}};
     return ShownPicture{.width = texture.width(),
                         .height = texture.height(),
                         .pixels = {std::from_range, texture.pixels()},

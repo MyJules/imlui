@@ -139,6 +139,35 @@ TEST_F(GpuTextureUploadsTest, OddSizesArriveAsTheyAre) {
         expectOnGpu(*texture);
 }
 
+// New images frame after frame, more each time, so the staging buffer is replaced while the GPU copies from the one
+// before. Its fence is waited for first: SDL hands a released one to the next submission, whose wait then ends with the
+// earlier copy, and the frame after writes over what is still being copied. A race, so many rounds; Vulkan lost it.
+TEST(GpuTextureUploadsGrowthTest, ABufferThatGrowsLosesNoPixels) {
+    for (const char* driver : {"vulkan", "direct3d12"}) {
+        const imlui::test::GpuDevice device{driver};
+        if (!device.get()) continue;
+        int wrong = 0;
+        for (int round = 0; round < 40; ++round) {
+            GpuTextureUploader uploader{device.get()};
+            std::vector<std::unique_ptr<ImTextureData>> textures;
+            for (const int side : {200, 500, 500, 500, 500}) {
+                textures.push_back(gpuTestTexture(side, side, round + static_cast<int>(textures.size()) * 31));
+                std::array<ImTextureData*, 1> list{textures.back().get()};
+                ASSERT_FALSE(uploader.update(list).failed) << driver;
+            }
+            for (const auto& texture : textures) {
+                wrong += device.read(texture->GetTexID(), texture->Width, texture->Height) != cpuPixels(*texture);
+                texture->WantDestroyNextFrame = true;
+                texture->Status = ImTextureStatus_WantDestroy;
+                texture->UnusedFrames = 1;
+                std::array<ImTextureData*, 1> list{texture.get()};
+                (void)uploader.update(list);
+            }
+        }
+        EXPECT_EQ(wrong, 0) << driver;
+    }
+}
+
 // A texture larger than the largest staging buffer (a photo) goes in bands of rows, one submission each.
 TEST_F(GpuTextureUploadsTest, ATextureLargerThanTheBufferGoesInBands) {
     ImTextureData& photo = add(3000, 1500); // 12000-byte rows padded to 12032: 18 MB

@@ -21,6 +21,7 @@ import imlui.resources.directory_mount;
 import imlui.resources.embedded_mount;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
+import imlui.test.fake_shader;
 import imlui.test.fake_video;
 import imlui.testing.headless_frame;
 import imlui.test.last_item_probe;
@@ -806,8 +807,15 @@ TEST_F(LuaVideoTest, GivesThePictureOnScreen) {
     ASSERT_TRUE(until("failed"));
 }
 
-// The captured picture in an Image looks as the video itself, point for point: turned, stretched, both.
-TEST_F(LuaVideoTest, ACaptureIsWhatIsDrawn) {
+// The captured picture in an Image looks as the video itself, point for point: turned, stretched, both; converted by the
+// player or by the renderer's shader.
+class LuaVideoCaptureTest : public LuaVideoTest, public ::testing::WithParamInterface<bool> {};
+INSTANTIATE_TEST_SUITE_P(Converted, LuaVideoCaptureTest, ::testing::Bool(),
+                         [](const auto& test) { return test.param ? "ByTheShader" : "ByThePlayer"; });
+
+TEST_P(LuaVideoCaptureTest, IsWhatIsDrawn) {
+    const test::FakeShaderPictures renderer;
+    video->planes = GetParam();
     video->quartered = true;
     video->width = 24;
     video->height = 16;
@@ -841,6 +849,7 @@ TEST_F(LuaVideoTest, ACaptureIsWhatIsDrawn) {
                 }
             EXPECT_EQ(seen.size(), 4U) << "every quarter was looked at";
         }
+    EXPECT_EQ(renderer.counts->draws > 0, GetParam());
 }
 
 TEST_F(LuaVideoTest, FullScreenItCoversTheWindow) {

@@ -14,13 +14,14 @@ import std;
 
 import imlui.features.video.convert;
 import imlui.features.video.frame;
+import imlui.features.video.planes;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 
 export namespace imlui::video {
 
-/// A frame in the queue: converted already, or still its producer's.
-using QueuedFrame = std::variant<RgbaFrame, Frame>;
+/// A frame in the queue: with pixels of its own, or still its producer's.
+using QueuedFrame = std::variant<StoredFrame, Frame>;
 
 class FrameQueue {
 public:
@@ -48,8 +49,9 @@ public:
     /// Queues a frame of `generation`, later in time than the one pushed before it.
     Push push(QueuedFrame frame, std::uint64_t generation);
     /// Converts `frame` on the calling thread, into a buffer the queue got back, and queues it. Converts nothing the
-    /// queue wouldn't take.
-    Push pushConverted(const Frame& frame, std::uint64_t generation);
+    /// queue wouldn't take. With `planes` they are copied as they are instead, where the consumer draws those
+    /// (setTakesPlanes()) and the layout has them.
+    Push pushConverted(const Frame& frame, std::uint64_t generation, bool planes = false);
     /// Waits until there is room for a frame of `generation`. False when there won't be: another generation started, or
     /// the queue was closed.
     [[nodiscard]] bool waitForRoom(std::uint64_t generation);
@@ -74,6 +76,8 @@ public:
     std::uint64_t newGeneration();
     /// Drops the frames that wait, in the same generation.
     void clear();
+    /// Whether it draws frames that aren't converted; false at first. Those that wait stay what they are.
+    void setTakesPlanes(bool takes) { m_takesPlanes = takes; }
     /// A waitWhileFull() returns now: something its producer goes by changed.
     void nudge();
     /// No frame comes in any more, and a producer that waits returns: before joining its thread. For good.
@@ -87,7 +91,7 @@ public:
 
     [[nodiscard]] std::size_t size() const;
     [[nodiscard]] std::size_t capacity() const { return m_options.capacity; }
-    /// The bytes of the converted frames that wait and of the buffers given back.
+    /// The bytes of the stored frames that wait and of the buffers given back.
     [[nodiscard]] std::size_t bytes() const;
     /// The frames never shown: late ones take() passed over, and the oldest that made room.
     [[nodiscard]] std::uint64_t dropped() const;
@@ -95,7 +99,7 @@ public:
 private:
     /// Why a frame of `generation` can't come in now, or Queued. Under the lock.
     [[nodiscard]] Push admits(std::uint64_t generation) const;
-    /// Keeps a converted frame's buffer. Under the lock.
+    /// Keeps a stored frame's buffer. Under the lock.
     void keepBuffer(std::vector<std::uint8_t> buffer);
 
     Options m_options;
@@ -107,6 +111,7 @@ private:
     std::uint64_t m_dropped = 0;
     bool m_closed = false;
     bool m_nudged = false;
+    std::atomic<bool> m_takesPlanes = false;
 };
 
 } // namespace imlui::video
@@ -149,7 +154,7 @@ FrameQueue::Push FrameQueue::push(QueuedFrame frame, std::uint64_t generation) {
             oldest = std::move(m_frames.front());
             m_frames.pop_front();
             ++m_dropped;
-            if (auto* converted = std::get_if<RgbaFrame>(&*oldest)) keepBuffer(std::move(converted->pixels));
+            if (auto* stored = std::get_if<StoredFrame>(&*oldest)) keepBuffer(std::move(stored->pixels));
         }
         wasEmpty = m_frames.empty() && !oldest;
         m_frames.push_back(std::move(frame));
@@ -158,18 +163,23 @@ FrameQueue::Push FrameQueue::push(QueuedFrame frame, std::uint64_t generation) {
     return Push::Queued;
 }
 
-FrameQueue::Push FrameQueue::pushConverted(const Frame& frame, std::uint64_t generation) {
+FrameQueue::Push FrameQueue::pushConverted(const Frame& frame, std::uint64_t generation, bool planes) {
     {
         const std::scoped_lock lock{m_mutex};
         if (const Push admitted = admits(generation); admitted != Push::Queued) return admitted;
     }
-    RgbaFrame converted{.time = frame.time,
-                        .width = frame.width,
-                        .height = frame.height,
-                        .rotation = frame.rotation,
-                        .pixels = buffer(rgbaBytes(frame.width, frame.height))};
-    if (!convertToRgba(frame, converted.pixels)) return Push::Invalid;
-    return push(std::move(converted), generation);
+    StoredFrame stored{.time = frame.time, .width = frame.width, .height = frame.height, .rotation = frame.rotation};
+    if (const std::size_t bytes = planes && m_takesPlanes ? planeBytes(frame) : 0; bytes > 0) {
+        stored.layout = frame.layout;
+        stored.bits = frame.bits;
+        stored.color = frame.color;
+        stored.pixels = buffer(bytes);
+        if (!copyPlanes(frame, stored.pixels)) return Push::Invalid;
+    } else {
+        stored.pixels = buffer(rgbaBytes(frame.width, frame.height));
+        if (!convertToRgba(frame, stored.pixels)) return Push::Invalid;
+    }
+    return push(std::move(stored), generation);
 }
 
 bool FrameQueue::waitForRoom(std::uint64_t generation) {
@@ -194,8 +204,8 @@ void FrameQueue::dropLate(double now) {
     const std::scoped_lock lock{m_mutex};
     while (m_frames.size() > 1 && timeOf(m_frames[1]) <= now + dueTolerance) {
         ++m_dropped;
-        if (auto* converted = std::get_if<RgbaFrame>(&m_frames.front()))
-            keepBuffer(std::move(converted->pixels));
+        if (auto* stored = std::get_if<StoredFrame>(&m_frames.front()))
+            keepBuffer(std::move(stored->pixels));
         else
             late.push_back(std::move(m_frames.front()));
         m_frames.pop_front();
@@ -220,8 +230,8 @@ std::optional<QueuedFrame> FrameQueue::take(double now) {
         while (!m_frames.empty() && timeOf(m_frames.front()) <= now + dueTolerance) {
             if (due) {
                 ++m_dropped;
-                if (auto* converted = std::get_if<RgbaFrame>(&*due))
-                    keepBuffer(std::move(converted->pixels));
+                if (auto* stored = std::get_if<StoredFrame>(&*due))
+                    keepBuffer(std::move(stored->pixels));
                 else
                     late.push_back(std::move(*due));
             }
@@ -267,7 +277,7 @@ void FrameQueue::clear() {
         const std::scoped_lock lock{m_mutex};
         gone.swap(m_frames);
         for (QueuedFrame& frame : gone)
-            if (auto* converted = std::get_if<RgbaFrame>(&frame)) keepBuffer(std::move(converted->pixels));
+            if (auto* stored = std::get_if<StoredFrame>(&frame)) keepBuffer(std::move(stored->pixels));
     }
     m_room.notify_all();
 }
@@ -320,7 +330,7 @@ std::size_t FrameQueue::bytes() const {
     const std::scoped_lock lock{m_mutex};
     std::size_t sum = 0;
     for (const QueuedFrame& frame : m_frames)
-        if (const auto* converted = std::get_if<RgbaFrame>(&frame)) sum += converted->pixels.capacity();
+        if (const auto* stored = std::get_if<StoredFrame>(&frame)) sum += stored->pixels.capacity();
     for (const auto& buffer : m_buffers)
         sum += buffer.capacity();
     return sum;

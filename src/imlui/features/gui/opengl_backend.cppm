@@ -1,7 +1,7 @@
 // The OpenGL 3.3 core renderer: an SDL GL context on the window, imgui_impl_opengl3 and imgui_impl_sdl3 for OpenGL.
-// The only module that includes GL headers. On Android it is OpenGL ES 3.0 (every device since Android 4.3 has it,
-// and there is no desktop OpenGL): an ES context, ES headers, and ImGui's ES 3 shaders (external/CMakeLists.txt
-// defines IMGUI_IMPL_OPENGL_ES3 for the backend).
+// With imlui.platform.opengl_shader_pictures (pictures through a shader), the only module that includes GL headers. On
+// Android it is OpenGL ES 3.0 (every device since Android 4.3 has it, and there is no desktop OpenGL): an ES context,
+// ES headers, and ImGui's ES 3 shaders (external/CMakeLists.txt defines IMGUI_IMPL_OPENGL_ES3 for the backend).
 module;
 
 #include <SDL3/SDL.h>
@@ -24,6 +24,7 @@ import std;
 
 import imlui.log;
 import imlui.platform.graphics_api;
+import imlui.platform.opengl_shader_pictures;
 import imlui.platform.render_backend;
 
 export namespace imlui::platform {
@@ -82,7 +83,8 @@ private:
     std::string m_device;  ///< GL_RENDERER, for description() and info()
     std::string m_version; ///< GL_VERSION, for info()
     int m_maxTextureSize = 0;
-    std::function<void(FrameCapture)> m_capture; ///< captureNextPresent()'s, until a frame is shown
+    std::function<void(FrameCapture)> m_capture;            ///< captureNextPresent()'s, until a frame is shown
+    std::unique_ptr<OpenGLShaderPictures> m_shaderPictures; ///< while the backends run; none in a browser
 };
 
 } // namespace imlui::platform
@@ -180,10 +182,14 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
         detach();
         return false;
     }
+#if !defined(__EMSCRIPTEN__) // whose videos come in RGB
+    m_shaderPictures = std::make_unique<OpenGLShaderPictures>();
+#endif
     return true;
 }
 
 void OpenGLBackend::stopImGui() {
+    m_shaderPictures.reset();
     if (m_rendererReady) ImGui_ImplOpenGL3_Shutdown();
     if (m_platformReady) ImGui_ImplSDL3_Shutdown();
     m_rendererReady = m_platformReady = false;
@@ -212,7 +218,10 @@ bool OpenGLBackend::restart(SDL_Window* window, bool vsync) {
 
 void OpenGLBackend::setVsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
 
-void OpenGLBackend::newFrame() { ImGui_ImplOpenGL3_NewFrame(); }
+void OpenGLBackend::newFrame() {
+    ImGui_ImplOpenGL3_NewFrame();
+    if (m_shaderPictures) m_shaderPictures->newFrame();
+}
 
 void OpenGLBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
     int w = 0, h = 0;

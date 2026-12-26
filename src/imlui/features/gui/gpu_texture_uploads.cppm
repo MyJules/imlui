@@ -88,7 +88,8 @@ private:
     /// Makes `staging` hold at least `bytes`, with a new buffer of `capacity` when it doesn't. False when the device
     /// gives none.
     bool reserve(Staging& staging, std::size_t bytes, std::size_t capacity);
-    /// Lets its buffer and fence go; SDL frees the buffer once the GPU is done with it.
+    /// Lets its buffer and fence go, once the GPU is done with them: SDL gives a fence that is released earlier to the
+    /// next submission, whose wait then ends too soon.
     void release(Staging& staging);
     /// Copies the batch's small or large rectangles through `staging`, as many submissions as they take. False when the
     /// device failed.
@@ -217,7 +218,7 @@ GpuTextureUploader::~GpuTextureUploader() {
 }
 
 void GpuTextureUploader::release(Staging& staging) {
-    if (staging.fence) SDL_ReleaseGPUFence(m_device, staging.fence);
+    waitFor(staging);
     if (staging.buffer) SDL_ReleaseGPUTransferBuffer(m_device, staging.buffer);
     staging = {};
 }

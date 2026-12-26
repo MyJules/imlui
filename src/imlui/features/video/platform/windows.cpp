@@ -927,6 +927,7 @@ std::expected<MediaInfo, std::string> WindowsDecoder::prepare() {
         std::tie(info.width, info.height) = displaySize(m_pictures.width, m_pictures.height, across, down);
         info.rotation = m_rotation;
         info.frameInterval = m_pictures.interval;
+        info.planes = true;
     }
     info.hasAudio = !m_sounds.empty();
     if (info.hasAudio) {

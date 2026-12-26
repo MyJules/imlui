@@ -43,6 +43,9 @@ struct MediaInfo {
     std::vector<SoundTrack> soundTracks{}; ///< in the file's order; none without hasAudio
     /// The one that plays unless chooseSound() says otherwise: the file's default, or the first that can be decoded.
     std::size_t soundTrack = 0;
+    /// Its frames may reach the renderer with their planes as they are (NV12, P010, I420...), for a shader to convert
+    /// where there is one. False: they are converted on the decode thread, everywhere.
+    bool planes = false;
 };
 
 /// What decodes a video's pictures.
