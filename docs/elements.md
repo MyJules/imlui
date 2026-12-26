@@ -702,6 +702,9 @@ buttons or gestures, a rotation). On a desktop it is the whole window, and nothi
 - The overlays keep to the safe area: [dialogs](#dialog) center in it, menus, flyouts, pickers and tooltips stay inside
   it, a [`ModalNavigationDrawer`](#modalnavigationdrawer)'s sheet reaches under the bars but its items stay inside, and
   the [snackbar](#snackbar) sits above its bottom edge, and above a bottom `NavigationBar`, never over it.
+- In fullscreen the bars are hidden and only the cutout is left of the insets, on one side in landscape. The display's
+  round corners are in no inset: keep what lies along the edges there, a player's controls for one, about 16dp away
+  from them.
 - [`safeArea()`](lua-api.md#window-size-and-adaptive-layouts) returns the insets in dp (`{ top, right, bottom, left }`),
   and UI tests set them with [`native.injectSafeArea`](lua-api.md#native) to lay an app out as a phone would.
 

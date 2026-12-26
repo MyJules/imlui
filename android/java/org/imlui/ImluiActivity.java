@@ -15,7 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.Looper;
+import android.os.Message;
 import android.provider.Settings;
 import android.view.DisplayCutout;
 import android.view.View;
@@ -59,7 +59,9 @@ import org.libsdl.app.SDLSurface;
  * <p><b>The safe area.</b> SDL's surface reports the system bars', the cutout's and the system gestures' insets as
  * the safe area. The gesture insets aren't for content (Android keeps only draggable things out of them): with
  * gesture navigation they are bands on the left and right edges (the back gesture's) and a taller band at the bottom,
- * which would push the whole UI inwards. {@link Surface} drops them, so the safe area is the bars and the cutout.
+ * which would push the whole UI inwards. The tappable elements' are the bars' again, but Android keeps the status bar's
+ * while it is hidden: in fullscreen a band stayed free at the top. {@link Surface} drops both, so the safe area is the
+ * bars that show and the cutout.
  * On Android 10 it is the bars' stable insets and the cutout's safe insets (no gestures there).
  *
  * <p><b>System bar icons.</b> imlui sends {@link #COMMAND_SYSTEM_BARS} (SDL_SendAndroidMessage) when the app's
@@ -222,8 +224,8 @@ public class ImluiActivity extends SDLActivity {
     }
 
     /**
-     * SDL's surface, reporting the safe area without the system gestures' insets, and the keyboard's height
-     * ({@link #reportKeyboardInset}).
+     * SDL's surface, reporting the safe area without the system gestures' and the tappable elements' insets, and
+     * the keyboard's height ({@link #reportKeyboardInset}).
      */
     public static class Surface extends SDLSurface {
         /** An animation of the keyboard is running: its frames report the height, not the insets' end state. */
@@ -279,6 +281,7 @@ public class ImluiActivity extends SDLActivity {
                 WindowInsets content = new WindowInsets.Builder(insets)
                     .setInsets(WindowInsets.Type.systemGestures(), Insets.NONE)
                     .setInsets(WindowInsets.Type.mandatorySystemGestures(), Insets.NONE)
+                    .setInsets(WindowInsets.Type.tappableElement(), Insets.NONE)
                     .build();
                 super.onApplyWindowInsets(v, content);
                 if (!mKeyboardAnimating) {
@@ -357,14 +360,24 @@ public class ImluiActivity extends SDLActivity {
         }
     }
 
+    /** SDL's handler of its commands, for the one {@link #sendCommand} sends itself. */
+    private final Handler mStyleHandler = new SDLCommandHandler() {};
+
+    /**
+     * Sends a change of the window's style (fullscreen or not) without SDL's wait for the surface's new size: edge to
+     * edge the surface covers the window before and after, so none comes, and leaving fullscreen stopped the app for
+     * the half second after which SDL gives up. In a window whose size does change, SDL hears of it as of any resize.
+     */
     @Override
     protected boolean sendCommand(int command, Object data) {
-        boolean sent = super.sendCommand(command, data);
-        // SDL's handler sets the window's style from the UI thread's queue; this runs after it, from the same queue.
-        if (command == COMMAND_CHANGE_WINDOW_STYLE) {
-            new Handler(Looper.getMainLooper()).post(this::applyEdgeToEdge);
+        if (command != COMMAND_CHANGE_WINDOW_STYLE) {
+            return super.sendCommand(command, data);
         }
-        return sent;
+        Message message = mStyleHandler.obtainMessage();
+        message.arg1 = command;
+        message.obj = data;
+        // SDL's handler sets the style from the UI thread's queue; the edge-to-edge settings go on after it.
+        return mStyleHandler.sendMessage(message) && mStyleHandler.post(this::applyEdgeToEdge);
     }
 
     @Override
