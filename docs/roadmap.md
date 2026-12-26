@@ -227,7 +227,8 @@ checked before the next:
      desktop with Intel's or Mesa's own VA-API drivers, VA-API through the X server ([how to](development.md#building-on-linux)).
    - **Android** asks for the device's decoder first already, and the browser chooses its own. Open on Android: a
      device whose decoder takes a 10-bit video but doesn't give 10 bits into memory gets Android's software decoder,
-     when that gives them, before its own with 8 bits: the better colors rather than the GPU. Not tried on a phone.
+     when that gives them, before its own with 8 bits: the better colors rather than the GPU. Tried on the
+     API 36 emulator, not on a phone.
    - **Without the copy, on Linux** (looked into, not built): OpenGL, the default there, can draw a VA-API picture as it is
      (DRM PRIME to an `EGLImage`) when the window's context is EGL's, as on Wayland; SDL makes a GLX one on X11
      unless told otherwise. SDL_GPU can't: its public API takes no texture, memory or handle from outside.

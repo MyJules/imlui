@@ -646,7 +646,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   `render`. `MESA_D3D12_DEFAULT_ADAPTER_NAME=AMD` picks one of two GPUs. The test clips are smaller than what some
   GPUs take in HEVC, VP9 and AV1. FFmpeg's small builds have it with `--enable-vaapi --enable-libdrm --enable-ffnvcodec
   --enable-nvdec --enable-cuda --enable-hwaccel=h264_vaapi,h264_nvdec` and the headers of `libva-dev`, `libdrm-dev` and
-  `libffmpeg-nvenc-dev`, unpacked.
+  `libffmpeg-nvenc-dev`, unpacked (4.4 and 5.1 with `--disable-inline-asm`, for a new assembler). Run so on December 26,
+  2026, by NVIDIA's decoder and by VA-API, with FFmpeg 4.4, 5.1, 6.1, 7.1, 8.0 and 9.0 and Ubuntu's 8.0; a build without
+  a software decoder for AV1 fails `DecoderTest.ShowsHdrOnAnyScreen` where the GPU doesn't take its small clips.
 - **Package tests** (not in the check): `package.install`, `package.licenses`,
   `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
   linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh
