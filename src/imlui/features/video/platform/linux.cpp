@@ -1000,6 +1000,7 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
         if (rate.numerator > 0 && rate.denominator > 0)
             m_interval = info.frameInterval = static_cast<double>(rate.denominator) / rate.numerator;
         info.rotation = m_rotation = rotationOf(m_video);
+        info.planes = true;
         if (gpuSeam().softwareOnly) {
             m_whySoftware = "asked for";
         } else {

@@ -435,7 +435,8 @@ error, that video isn't supported there yet (sound alone, below, plays).
   distributions a package of its own), or NVIDIA's own decoder. Whatever is missing or fails, software takes over by
   itself, in the middle of a video too; no setting, and no `onError`. The log says which it is and why
   ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)). The pictures
-  are still copied back to memory to be drawn.
+  are still copied back to memory to be drawn; their colors are converted by a shader, or by the processor where the
+  renderer can't, as on Windows.
 - **Which it is, a script reads too**: [`decoding`](elements.md#video), `"gpu"`, `"software"` or `"unknown"`, on
   Windows, Linux and Android. A browser doesn't tell.
 - **HDR and 10 bits a color** (what many phones record) are shown on Windows, Android and Linux as on a screen without

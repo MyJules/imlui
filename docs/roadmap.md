@@ -244,8 +244,9 @@ checked before the next:
      4K and 110 ms in 4K HDR (measured alone, on Windows).
      - Windows: done ([changelog](changelog.md), [how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)) on Direct3D 12, Vulkan and
        OpenGL. Tried on an NVIDIA GPU only.
-     - Open on **Linux**: `platform/linux.cpp` sets `MediaInfo::planes` for the formats it gives as `Nv12`, `I420`, `I422`
-       and `I444`, and its tests run with it. OpenGL and Vulkan are there; the shader isn't tried on Mesa's drivers.
+     - **Linux**: done ([changelog](changelog.md)). Tried in WSL2 only, on OpenGL: Mesa's software renderer, and an AMD and
+       an NVIDIA GPU through Mesa's driver over Direct3D 12. Not tried: Vulkan (it doesn't start there), a real Linux
+       desktop with Mesa's own drivers or NVIDIA's.
      - Open on **Android**: the same in `platform/android.cpp`, tried on a phone's Vulkan. OpenGL ES 3.0 has
        no 16-bit textures that filter, so 10 bits stay on the CPU there, or go through the half-float ones it has.
      - Nothing to do in a browser: its picture comes in RGB. Not on Metal: the shader would need a form for it.

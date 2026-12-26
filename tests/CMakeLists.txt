@@ -412,7 +412,8 @@ endif()
 target_compile_definitions(imlui_feature_video_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
 if(LINUX) # its decoder on the GPU, a made-up one and this machine's
-    target_sources(imlui_feature_video_tests PRIVATE features/video/linux_gpu_test.cpp)
+    target_sources(imlui_feature_video_tests PRIVATE features/video/linux_gpu_test.cpp
+                   PRIVATE FILE_SET CXX_MODULES FILES features/video/linux_ffmpeg.cppm)
 endif()
 # Its pictures through the shader, on each renderer: a program of its own, as it opens windows.
 add_executable(imlui_video_shader_tests features/video/shader_test.cpp)
@@ -423,6 +424,10 @@ imlui_set_warnings(imlui_video_shader_tests)
 imlui_set_hardening(imlui_video_shader_tests)
 target_compile_definitions(imlui_video_shader_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
+if(LINUX)
+    target_sources(imlui_video_shader_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
+                                                    FILES features/video/linux_ffmpeg.cppm)
+endif()
 gtest_discover_tests(imlui_video_shader_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
                      PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 # The shaders' compiled modules are what their sources gave (cmake/ImluiShaders.cmake).

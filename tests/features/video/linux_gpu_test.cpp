@@ -7,7 +7,6 @@
 // Skipped without FFmpeg.
 #include <gtest/gtest.h>
 
-#include <dlfcn.h>
 #include <errno.h>
 #include <stdlib.h>
 
@@ -18,10 +17,16 @@ import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.linux_gpu;
+import imlui.features.video.planes;
 import imlui.features.video.platform;
+import imlui.features.video.queue;
+import imlui.runtime.main_thread;
+import imlui.test.linux_ffmpeg;
 
 using namespace imlui;
 using namespace imlui::video;
+using imlui::test::deviceType;
+using imlui::test::ffmpeg;
 
 namespace {
 
@@ -111,16 +116,6 @@ struct Made {
 };
 Made made;
 
-template <class Fn>
-Fn* ffmpeg(const char* name) {
-    void* util = nullptr;
-    for (int major = 61; major >= 56 && !util; --major) // the decoder's order; loaded by it
-        util = dlopen(std::format("libavutil.so.{}", major).c_str(), RTLD_NOW | RTLD_NOLOAD);
-    return util ? reinterpret_cast<Fn*>(dlsym(util, name)) : nullptr;
-}
-
-int deviceType(const char* name) { return ffmpeg<int(const char*)>("av_hwdevice_find_type_by_name")(name); }
-
 int makeDevice(void** device, int type, const char* /*name*/, void* /*options*/, int /*flags*/) {
     ++made.devices;
     if (made.noDevice == "all" || (!made.noDevice.empty() && type == deviceType(std::string{made.noDevice}.c_str())))
@@ -155,7 +150,10 @@ int bringBack(void* to, const void* from, int /*flags*/) {
     out->height = in->height;
     out->format = ffmpeg<int(const char*)>("av_get_pix_fmt")(made.format);
     if (const int result = ffmpeg<int(void*, int)>("av_frame_get_buffer")(to, 0); result < 0) return result;
-    if (made.format != std::string_view{"nv12"}) return 0;
+    if (made.format != std::string_view{"nv12"}) { // of one plane: any color
+        std::fill_n(out->data[0], std::ptrdiff_t{out->strides[0]} * out->height, std::uint8_t{100});
+        return 0;
+    }
     for (int y = 0; y < in->height; ++y)
         std::copy_n(in->data[0] + std::ptrdiff_t{y} * in->strides[0], in->width,
                     out->data[0] + std::ptrdiff_t{y} * out->strides[0]);
@@ -166,10 +164,48 @@ int bringBack(void* to, const void* from, int /*flags*/) {
     return 0;
 }
 
-int openTheNode(void** device, int type, const char* name, void* options, int flags) {
-    if (type == deviceType("vaapi")) name = getenv("IMLUI_TEST_GPU_NODE");
-    return ffmpeg<int(void**, int, const char*, void*, int)>("av_hwdevice_ctx_create")(device, type, name, options,
-                                                                                       flags);
+std::vector<std::uint8_t> toRgba(const Frame& frame) {
+    std::vector<std::uint8_t> rgba(rgbaBytes(frame.width, frame.height));
+    EXPECT_TRUE(convertToRgba(frame, rgba));
+    return rgba;
+}
+
+/// A clip's first picture on the way to a renderer with the shader.
+struct OnItsWay {
+    PixelLayout from{}; ///< the decoder's
+    int bits = 0;
+    bool padded = false; ///< its rows
+    StoredFrame queued{};
+    bool same = false; ///< as the decoder's own, converted
+};
+/// nullopt when this system has no decoder for it.
+std::optional<OnItsWay> firstPicture(const MediaSource& source) {
+    const auto decoder = platformDecoder().value();
+    const auto info = decoder->open(source);
+    if (!info) return std::nullopt;
+    EXPECT_TRUE(info->planes);
+    for (;;) {
+        const auto item = decoder->next();
+        if (!item || std::holds_alternative<MediaEnd>(*item)) {
+            ADD_FAILURE() << (item ? "no picture" : item.error());
+            return std::nullopt;
+        }
+        const auto* const frame = std::get_if<Frame>(&*item);
+        if (!frame) continue;
+        FrameQueue queue;
+        queue.setTakesPlanes(true);
+        EXPECT_EQ(queue.pushConverted(*frame, queue.generation(), info->planes), FrameQueue::Push::Queued);
+        OnItsWay p{.from = frame->layout,
+                   .bits = frame->bits,
+                   .padded = frame->planes[0].stride > frame->width * (frame->bits > 8 ? 2 : 1),
+                   .queued = std::get<StoredFrame>(queue.takeNext().value())};
+        EXPECT_EQ(p.queued.rotation, frame->rotation);
+        const bool planar = p.queued.layout != PixelLayout::Rgba;
+        if (planar) EXPECT_TRUE(p.queued.color == frame->color);
+        p.same = (planar ? toRgba(planesOf(p.queued)) : p.queued.pixels) == toRgba(*frame);
+        runPosted();
+        return p;
+    }
 }
 
 class LinuxGpuTest : public ::testing::Test {
@@ -355,6 +391,48 @@ TEST_F(LinuxGpuTest, StopsInTheMiddle) {
     }
 }
 
+// What a renderer with the shader gets: the planes as FFmpeg has them, but for its padding.
+TEST_F(LinuxGpuTest, TheShaderGetsThePlanes) {
+    const auto expectPlanes = [](const std::string& name, PixelLayout layout, int bits) {
+        SCOPED_TRACE(name);
+        const auto p = firstPicture(source(name));
+        if (!p) {
+            std::println("not looked at: {}", name); // no codec for it here
+            return false;
+        }
+        EXPECT_EQ(p->from, layout);
+        EXPECT_EQ(p->bits, bits);
+        EXPECT_EQ(p->queued.layout, layout);
+        EXPECT_EQ(p->queued.bits, bits);
+        EXPECT_TRUE(p->same);
+        return p->padded;
+    };
+    EXPECT_TRUE(expectPlanes("bframes.mp4", PixelLayout::Nv12, 8)) << "the made-up GPU's rows are padded";
+    gpuSeam().softwareOnly = true;
+    EXPECT_TRUE(expectPlanes("bframes.mp4", PixelLayout::I420, 8)) << "so are software's";
+    (void)expectPlanes("turned.mp4", PixelLayout::I420, 8);
+    (void)expectPlanes("odd.mp4", PixelLayout::I420, 8);
+    (void)expectPlanes("deep.mp4", PixelLayout::I420, 10);
+    (void)expectPlanes("deep422.mp4", PixelLayout::I422, 10);
+    (void)expectPlanes("full444.mp4", PixelLayout::I444, 8);
+    for (const char* const hdr : {"hdr10.mp4", "hdr10-av1.mp4", "hlg.mp4", "hlg-av1.mp4"})
+        (void)expectPlanes(hdr, PixelLayout::I420, 10);
+}
+
+// Everything in one plane: the shader doesn't take it, whoever decoded it.
+TEST_F(LinuxGpuTest, WhatTheShaderDoesntTakeIsConverted) {
+    for (const auto& [format, layout] : {std::pair{"yuyv422", PixelLayout::Yuy2}, std::pair{"bgra", PixelLayout::Bgra},
+                                         std::pair{"rgba", PixelLayout::Rgba}}) {
+        SCOPED_TRACE(format);
+        made.format = format;
+        const auto p = firstPicture(source("plain.mp4"));
+        ASSERT_TRUE(p);
+        EXPECT_EQ(p->from, layout);
+        EXPECT_EQ(p->queued.layout, PixelLayout::Rgba);
+        EXPECT_TRUE(p->same);
+    }
+}
+
 TEST_F(LinuxGpuTest, WithoutPicturesTheSoundPlays) {
     const auto decoder = platformDecoder().value();
     ASSERT_TRUE(decoder->open(source("plain.mp4")).has_value());
@@ -369,16 +447,14 @@ TEST_F(LinuxGpuTest, WithoutPicturesTheSoundPlays) {
 TEST_F(LinuxGpuTest, RealGpu) {
     const auto real = [this] {
         said.clear();
-        gpuSeam() = {.decided = told()};
-        if (getenv("IMLUI_TEST_GPU_NODE")) gpuSeam().createDevice = &openTheNode;
+        gpuSeam() = test::realGpu();
+        gpuSeam().decided = told();
     };
     const char* const wanted = getenv("IMLUI_TEST_GPU");
     std::vector<std::string> names{"plain.mp4",  "bframes.mp4",   "cut.mp4",  "wide.mp4",    "turned.mp4",
                                    "tracks.mp4", "vp9.mp4",       "deep.mp4", "deep422.mp4", "full444.mp4",
                                    "hdr10.mp4",  "hdr10-av1.mp4", "hlg.mp4",  "hlg-av1.mp4"};
-    if (const char* const folder = getenv("IMLUI_TEST_GPU_CLIPS"))
-        for (const auto& entry : std::filesystem::directory_iterator{folder})
-            names.push_back(entry.path().string());
+    names.append_range(test::clipsOfTheUsers());
     for (const std::string& name : names) {
         SCOPED_TRACE(name);
         real();
