@@ -483,6 +483,7 @@ public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
+    bool seekable() const override { return !m_refuses; }
     bool chooseSound(std::size_t track) override;
     double loadedUntil() override;
     void dropPictures() override;
@@ -565,6 +566,7 @@ private:
     double m_length = 0;
     bool m_isUrl = false;
     bool m_allRead = false;
+    bool m_refuses = false; ///< a seek said that it can't
     int m_restarts = 0; ///< since the last item
     Rotation m_rotation = Rotation::None;
     Decoding m_decoding = Decoding::Unknown; ///< the last picture's
@@ -1099,7 +1101,10 @@ bool AndroidDecoder::seek(double seconds) {
             if (stream->format) chosen = chosen && AMediaExtractor_selectTrack(extractor, stream->track) == AMEDIA_OK;
         return chosen;
     };
-    if (!go(seconds)) return false;
+    if (!go(seconds)) {
+        m_refuses = seconds > 0; // nothing else tells that a source can't
+        return false;
+    }
     // The sound's lead, unless it would take the pictures to the key frame before the one they are at.
     const double at = static_cast<double>(AMediaExtractor_getSampleTime(extractor)) / microseconds;
     const double lead = std::max(0.0, seconds - soundLead);

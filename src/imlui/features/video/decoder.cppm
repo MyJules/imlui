@@ -80,9 +80,13 @@ public:
     /// them in another order holds one of each and gives the earlier.
     [[nodiscard]] virtual std::expected<MediaItem, std::string> next() = 0;
     /// Goes to `seconds` or before it, each stream where it can (a picture's key frame, a sound's packet): the player
-    /// skips up to it. False when the source can't; true where there is nothing to give (a silent video after
-    /// dropPictures()).
+    /// skips up to it. True where there is nothing to give (a silent video after dropPictures()). False with
+    /// seekable() false afterwards: the source can't, nothing changed, and next() goes on where it was. False
+    /// otherwise: an error, and it can't go on.
     [[nodiscard]] virtual bool seek(double seconds) = 0;
+    /// False when the source can only be played on (a live stream, a server that gives no parts of a file), as far as
+    /// it is known: it may be found out by a seek(), and change on the way.
+    [[nodiscard]] virtual bool seekable() const { return true; }
     /// Has another of MediaInfo::soundTracks be the sound, from the next seek() on, which comes before the next next().
     /// False when there is no decoder for it: the one before stays, and nothing else changed.
     [[nodiscard]] virtual bool chooseSound(std::size_t track) = 0;

@@ -540,6 +540,7 @@ public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
+    bool seekable() const override;
     bool chooseSound(std::size_t track) override;
     double loadedUntil() override;
     void dropPictures() override {
@@ -1339,6 +1340,11 @@ std::expected<MediaItem, std::string> WindowsDecoder::sound(const Sample& sample
     return chunk;
 }
 
+bool WindowsDecoder::seekable() const {
+    DWORD can = 0;
+    return !m_source || FAILED(m_source->GetCharacteristics(&can)) || (can & MFMEDIASOURCE_CAN_SEEK) != 0;
+}
+
 bool WindowsDecoder::seek(double seconds) {
     if (cancelled() || !m_reader) return false;
     if (m_video.dropped && m_audio.dropped)
@@ -1350,7 +1356,7 @@ bool WindowsDecoder::seek(double seconds) {
     const double moved =
         std::max(m_video.dropped ? m_audio.moved : m_video.moved, m_audio.dropped ? m_video.moved : m_audio.moved);
     to.hVal.QuadPart = std::llround(std::max(0.0, seconds - moved) * ticksPerSecond);
-    if (FAILED(m_reader->SetCurrentPosition(noGuid, to))) return false;
+    if (!seekable() || FAILED(m_reader->SetCurrentPosition(noGuid, to))) return false;
     for (Stream* stream : {&m_video, &m_audio}) {
         stream->waiting.reset();
         stream->over = stream->dropped;

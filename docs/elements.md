@@ -3392,6 +3392,16 @@ another way (the system's keys, a browser's Escape, `window.fullscreen = false`)
 more (its page was left); one video at a time has it. The app's own keys are out of reach meanwhile, as under a dialog. A
 browser lets a page go full screen only on its user's click or key, so there set it from one.
 
+**A source that can't seek** (a live stream, on Linux and in a browser also a file on a server that doesn't answer in
+ranges) plays on when `position` is set: `position` goes back to where the video is, and the log says so, once. The same
+holds for `audioTrack` (not in a browser, which needs no seek for it), and `loop` ends such a video as if it weren't set.
+At its end `play()` opens the source again.
+
+**HLS** (an `.m3u8` address) plays **on Linux**, through FFmpeg: in one quality from start to end, whose sounds alone
+`audioTracks` lists, and slow to open; and **in a current Chrome**, by the browser itself, which adapts the quality.
+**Windows and Android refuse it** when it is opened (`onError`: not a video the system can read), and Firefox doesn't
+play it. **DASH** (`.mpd`) plays on Linux only, and poorly. For every platform give a file, an MP4.
+
 **A file may have several sounds**: languages, a commentary. `audioTracks` lists them once the video is known, and
 `audioTrack` is the one that is heard: the file's default, until it is set to another's `index`. Set while the video
 plays, the pictures go on and the other sound follows after what is already waiting of the first (0.3 s at most); from
@@ -3473,8 +3483,8 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `controls` | bool | `false` | Draws the transport below the picture. After an error its play button tries again, and its slider is disabled. |
 | `alt` | string | `""` | What a [terminal](terminal.md#what-doesnt-show) shows in place of the picture. |
 | `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), with an error, and in a browser that doesn't let it play (above). Under a function binding an ended or failed video stays stopped until the function has returned `false` and then `true` again (a failed one also until its `source` changes). |
-| `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. |
-| `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known. |
+| `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. On a source that can't seek it goes back to where the video is (above). |
+| `duration` | number | `0` | *Read-only.* Seconds; `0` until it is known, and for a live stream. |
 | `videoWidth`, `videoHeight` | number | `0` | *Read-only.* The size to show the video at, in pixels, upright: the stored picture's, with one side stretched where its pixels aren't square, as in a browser. `0` until known, and for sound alone. |
 | `subtitleText` | string | `""` | *Read-only.* The text of `subtitles` at `position`, its lines parted by `"\n"`, without markup; also while they aren't shown. |
 | `audioTracks` | table | `{}` | *Read-only.* The sounds in the file, in its order, each `{ index, language, label, channels }`: `index` from 1; `language` a short tag (`"de"`, `"pt-BR"`), `""` when the file doesn't say; `label` its title, `""` without one; `channels` 1 for mono, 2 for stereo, 6 for 5.1, `0` when it isn't known (in a browser). Empty until the video is known, and without sound. |

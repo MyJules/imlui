@@ -52,7 +52,9 @@ public:
     /// Which of info().soundTracks is heard; nullopt: the file's default. One that isn't there or can't be decoded
     /// changes nothing.
     virtual void setSoundTrack(std::optional<std::size_t> track) = 0;
-    /// Goes to `seconds`, held to the video's length, and shows the picture there, also while paused.
+    /// Goes to `seconds`, held to the video's length, and shows the picture there, also while paused. A source that
+    /// can't (a live stream) stays where it is, as position() then says; the log tells it once. A Player's sound track
+    /// stays as well then.
     virtual void seek(double seconds) = 0;
 
     /// In each tick of the app, rendered or not.
@@ -78,6 +80,8 @@ public:
     [[nodiscard]] virtual const MediaInfo& info() const = 0;
     /// Whether it played to its end since the last call: it is paused there then.
     [[nodiscard]] virtual bool takeEnded() = 0;
+    /// Whether it is at its end and its source can't go back: only opened again it plays again.
+    [[nodiscard]] virtual bool mustReopen() const = 0;
     /// Whether something else than setPlaying() paused it since the last call (a browser that refuses to play, or its
     /// user's media keys). No error: setPlaying(true) tries again.
     [[nodiscard]] virtual bool takeStopped() = 0;

@@ -77,6 +77,7 @@ struct CodecContext;
 struct Codec;
 struct CodecParameters;
 struct AvStream;
+struct AvProgram;
 struct AvPacket;
 struct AvFrame;
 struct Dictionary;
@@ -140,11 +141,14 @@ constexpr int sideDataInParameters = 61;
 
 // What no version has moved (tools/ffmpeg/offsets.c checks it).
 namespace format_context {
-constexpr std::size_t io = 32, streamCount = 44, streams = 48;
+constexpr std::size_t demuxer = 8, io = 32, flags = 40, streamCount = 44, streams = 48;
 constexpr std::size_t durationAfterStart = 8;
 } // namespace format_context
 namespace io_context {
-constexpr std::size_t buffer = 8;
+constexpr std::size_t buffer = 8, seekable = 144;
+}
+namespace av_program {
+constexpr std::size_t streams = 16, streamCount = 24;
 }
 namespace av_stream { // from its time base on
 constexpr std::size_t duration = 16, disposition = 32, discard = 36, metadata = 48, frameRate = 56;
@@ -182,6 +186,7 @@ constexpr int discardNothing = 0;
 constexpr int discardAll = 48;
 constexpr int keyFrame = 1;
 constexpr int seekBackward = 1;
+constexpr int formatUnseekable = 2; ///< of AVFormatContext's flags
 constexpr int askForSize = 0x10000;
 constexpr int forceSeek = 0x20000;
 constexpr int logInfo = 32;
@@ -220,6 +225,7 @@ struct FFmpeg {
     void (*closeInput)(FormatContext**) = nullptr;
     int (*findStreamInfo)(FormatContext*, Dictionary**) = nullptr;
     int (*findBestStream)(FormatContext*, int, int, int, const Codec**, int) = nullptr;
+    AvProgram* (*programOf)(FormatContext*, AvProgram*, int) = nullptr;
     int (*readFrame)(FormatContext*, AvPacket*) = nullptr;
     int (*seekFrame)(FormatContext*, int, std::int64_t, int) = nullptr;
     IoContext* (*allocIo)(std::uint8_t*, int, int, void*, ReadPacket, ReadPacket, SeekPacket) = nullptr;
@@ -299,6 +305,7 @@ std::optional<FFmpeg> loadFFmpeg(const Layout& layout) {
     find(format, "avformat_close_input", f.closeInput);
     find(format, "avformat_find_stream_info", f.findStreamInfo);
     find(format, "av_find_best_stream", f.findBestStream);
+    find(format, "av_find_program_from_stream", f.programOf);
     find(format, "av_read_frame", f.readFrame);
     find(format, "av_seek_frame", f.seekFrame);
     find(format, "avio_alloc_context", f.allocIo);
@@ -573,6 +580,7 @@ public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
+    bool seekable() const override;
     bool chooseSound(std::size_t track) override;
     double loadedUntil() override;
     void dropPictures() override;
@@ -613,7 +621,10 @@ private:
     /// The file's best stream of a kind; nullopt when it has none.
     [[nodiscard]] std::optional<int> best(int type) const;
     [[nodiscard]] Stream streamOf(int index) const;
-    /// The file's tracks of sound; nothing when it has none.
+    /// Whether a stream may go with `chosen`: they share a program, or it is in none. A program is a broadcast's channel,
+    /// or one of the qualities a stream (HLS) comes in.
+    [[nodiscard]] bool goesWith(int index, int chosen) const;
+    /// The file's tracks of sound that go with its pictures; nothing when it has none.
     void listSounds(MediaInfo& info);
     [[nodiscard]] static std::expected<void, std::string> startCodec(Stream& stream, unsigned threads);
     /// The same with a decoder on the GPU, whose pictures are in m_gpuFormat.
@@ -670,6 +681,7 @@ private:
     double m_interval = MediaInfo{}.frameInterval;
     bool m_isUrl = false;
     bool m_allRead = false;
+    bool m_refuses = false; ///< a seek said that it can't
     Rotation m_rotation = Rotation::None;
     float m_peak = usualPeak; ///< of HDR pictures: said with some of them, for those after it too
 
@@ -756,6 +768,18 @@ LinuxDecoder::Stream LinuxDecoder::streamOf(int index) const {
     return stream;
 }
 
+bool LinuxDecoder::goesWith(int index, int chosen) const {
+    bool inNone = true;
+    for (AvProgram* program = nullptr; (program = av.programOf(m_format.get(), program, index)) != nullptr;) {
+        inNone = false;
+        const auto* const streams = field<const unsigned*>(program, av_program::streams);
+        if (std::ranges::contains(std::span{streams, field<unsigned>(program, av_program::streamCount)},
+                                  static_cast<unsigned>(chosen)))
+            return true;
+    }
+    return inNone;
+}
+
 void LinuxDecoder::listSounds(MediaInfo& info) {
     const std::optional<int> preferred = best(audioStream);
     if (!preferred) return;
@@ -764,6 +788,8 @@ void LinuxDecoder::listSounds(MediaInfo& info) {
         const AvStream* const stream = streamAt(i);
         const auto* const parameters = field<const void*>(stream, av.at.parameters);
         if (field<int>(parameters, codec_parameters::kind) != audioStream) continue;
+        // The preferred one is the pictures' program's, unless that has none: then it is the only one.
+        if (i != *preferred && !goesWith(i, *preferred)) continue;
         if (i == *preferred) info.soundTrack = m_sounds.size();
         m_sounds.push_back(i);
         info.soundTracks.push_back({.language = textOf(stream, "language"),
@@ -1293,7 +1319,10 @@ void LinuxDecoder::dropPictures() {
 bool LinuxDecoder::go(const Stream& by, double seconds) {
     if (by.timeBase.numerator <= 0) return false;
     const double ticks = (seconds + m_start) * by.timeBase.denominator / by.timeBase.numerator;
-    if (av.seekFrame(m_format.get(), by.index, std::llround(ticks), seekBackward) < 0) return false;
+    if (const int result = av.seekFrame(m_format.get(), by.index, std::llround(ticks), seekBackward); result < 0) {
+        m_refuses = result == -ENOSYS;
+        return false;
+    }
     m_readUntil = never;
     m_allRead = false;
     m_soundFrom = m_lastPicture = m_skipTo = never;
@@ -1326,8 +1355,20 @@ std::expected<double, std::string> LinuxDecoder::firstKeyFrame(double until) {
     return never;
 }
 
+bool LinuxDecoder::seekable() const {
+    if (m_refuses) return false;
+    const FormatContext* const format = m_format.get();
+    if (!format) return true;
+    if ((field<int>(format, format_context::flags) & formatUnseekable) != 0) return false;
+    // A list of other addresses (HLS, DASH) needs nothing more of its own connection.
+    const std::string_view demuxer = field<const char*>(field<const void*>(format, format_context::demuxer), 0);
+    if (demuxer.starts_with("hls") || demuxer.starts_with("dash")) return true;
+    const auto* const io = field<const void*>(format, format_context::io);
+    return !io || field<int>(io, io_context::seekable) != 0;
+}
+
 bool LinuxDecoder::seek(double seconds) {
-    if (m_cancelled) return false;
+    if (m_cancelled || !seekable()) return false;
     const Stream& by = m_video.stream ? m_video : m_audio;
     if (!by.stream) return true; // a silent video whose pictures aren't wanted
     if (seconds <= 0) return go(by, -beforeStart) || go(by, 0);
