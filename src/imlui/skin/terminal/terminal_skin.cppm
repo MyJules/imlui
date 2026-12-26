@@ -751,7 +751,7 @@ bool TerminalSkin::beginMenu(const char* label, float minWidth) const {
                                 ImGuiCol_NavCursor};
     for (const ImGuiCol c : hidden)
         ImGui::PushStyleColor(c, tui::none.vec4());
-    const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+    const bool open = widgets::beginSubmenu(label, at.x + w);
     ImGui::PopStyleColor(static_cast<int>(hidden.size()));
     tui::popMenuStyle();
     if (open) windows::note(); // the submenu's window, the element's

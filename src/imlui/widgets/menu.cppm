@@ -37,6 +37,14 @@ void noteMenuCheck();
 void pushMenuBox(float minWidth);
 void popMenuBox();
 
+/// ImGui::BeginMenu(`label`) for a submenu's row (not a menu bar's title), its item ending at the screen x `right`, the
+/// row's end. ImGui's own ends at the menu window's current edge, and an element's group is as wide as its last item:
+/// the row would hold the menu at any width it once had (at a larger zoom, or another menu's: ImGui reuses the windows
+/// by depth), its submenu opening at that far edge.
+bool beginSubmenu(const char* label, float right);
+/// The width ImGui gives a submenu's row of `label` (its label and mark columns), for a skin that lets ImGui draw it.
+[[nodiscard]] float submenuRowWidth(const char* label);
+
 } // namespace imlui::widgets
 
 module :private;
@@ -84,6 +92,22 @@ void popMenuBox() {
         }
     }
     layout::popBox();
+}
+
+bool beginSubmenu(const char* label, float right) {
+    ImGuiWindow* parent = ImGui::GetCurrentWindow();
+    const float workRight = parent->WorkRect.Max.x;
+    parent->WorkRect.Max.x = std::min(workRight, right);
+    const bool open = ImGui::BeginMenu(imguiLabel(label).c_str());
+    parent->WorkRect.Max.x = workRight;
+    return open;
+}
+
+float submenuRowWidth(const char* label) {
+    // As ImGui's BeginMenu declares its columns; declaring them twice changes nothing.
+    const float text = ImGui::CalcTextSize(imguiLabel(label).c_str(), nullptr, true).x;
+    const float mark = std::trunc(ImGui::GetFontSize() * 1.2f);
+    return ImGui::GetCurrentWindow()->DC.MenuColumns.DeclColumns(0.0f, text, 0.0f, mark);
 }
 
 } // namespace imlui::widgets

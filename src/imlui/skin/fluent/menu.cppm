@@ -135,7 +135,7 @@ float labelStart(const Look& look, bool lead, bool checks) {
 }
 
 /// A submenu row's ImGui BeginMenu (`label`), an invisible item over [p.x + x0, p.x + w] x [p.y, p.y + h] with the
-/// flyout style. ImGui's BeginMenu item is a selectable a line of text high, spanning to the menu's right edge; the
+/// flyout style. ImGui's BeginMenu item is a selectable a line of text high, spanning to the row's right edge; the
 /// item spacing, pushed for it, grows its rect by half of it above and below, so with the cursor half of it lower the
 /// item covers the row. Leaves the parent's cursor at the next row.
 bool beginMenuItemOver(const Look& look, const char* label, ImVec2 p, float x0, float w, float h) {
@@ -149,7 +149,7 @@ bool beginMenuItemOver(const Look& look, const char* label, ImVec2 p, float x0, 
     for (const ImGuiCol hidden :
          {ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
         ImGui::PushStyleColor(hidden, none);
-    const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+    const bool open = widgets::beginSubmenu(label, p.x + w);
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleColor(5);
     ImGui::PopStyleVar();
