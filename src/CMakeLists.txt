@@ -89,6 +89,10 @@ imlui_set_hardening(imlui_glob)
 
 # ------------------------------------------------------------------ library (modules)
 add_library(imlui_core STATIC)
+# Direct3D 12's vertices for a picture's shader.
+imlui_add_shader(imlui/image/shaders/picture_vertex.slang MODULE imlui.image.picture_vertex_code
+                 NAMESPACE imlui::picture_vertex_code OUTPUT imlui/image/picture_vertex_code.cppm
+                 STAGE vertex FORMS dxil)
 file(GLOB_RECURSE modules CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cppm)
 list(REMOVE_ITEM modules ${CMAKE_CURRENT_SOURCE_DIR}/wrap/lua.cppm
                          ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm

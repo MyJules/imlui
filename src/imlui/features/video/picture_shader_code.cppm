@@ -1,4 +1,4 @@
-// Made from shaders/picture.slang by the target imlui_shaders, not to be edited: 91e893aa38cd16ae89881f6eaba4c7c4d3845ad4126edd0ded8691be6049c627
+// Made from shaders/picture.slang by the target imlui_shaders, not to be edited: d7714dbe27456635038cde5b4a2310d3bc02f23c48454e3ec11b75a6c97dc9cd
 export module imlui.features.video.picture_shader_code;
 
 import std;

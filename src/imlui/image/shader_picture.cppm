@@ -26,6 +26,9 @@ struct PictureShader {
     std::string_view name;               ///< for messages
     std::span<const std::uint8_t> spirv; ///< Vulkan's
     std::span<const std::uint8_t> dxil;  ///< Direct3D 12's
+    /// imlui.image.picture_vertex_code's, with `dxil`: Direct3D 12 takes no pipeline of it and ImGui's DXBC. Here, not in
+    /// the renderer, so only a program with such a shader has them.
+    std::span<const std::uint8_t> dxilVertices;
     std::span<const std::uint8_t> glsl;  ///< OpenGL's, without #version and precision
     int textures = 1;
 };

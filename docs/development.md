@@ -1676,7 +1676,7 @@ ctest --test-dir build/clang-debug -R "VideoShaderTest|shaders.current"
 | Source | Module | Forms |
 |---|---|---|
 | `src/imlui/features/video/shaders/picture.slang` | `features/video/picture_shader_code.cppm` | SPIR-V, DXIL, GLSL |
-| `src/imlui/features/gui/shaders/picture_vertex.slang` | `features/gui/picture_vertex_code.cppm` | DXIL |
+| `src/imlui/image/shaders/picture_vertex.slang` | `image/picture_vertex_code.cppm` | DXIL |
 | `src/imlui/image/shaders/shader_picture.slang` | none: what a picture's shader imports (planes, tint, uv) | |
 
 **What makes them** (`cmake/ImluiShaders.cmake`; `imlui_add_shader` in the feature's `CMakeLists.txt`):
@@ -1696,7 +1696,7 @@ ctest --test-dir build/clang-debug -R "VideoShaderTest|shaders.current"
   differ; CI's Linux job runs it. The test `shaders.current` needs no compiler: a module's first line has a digest of
   its source, the imported modules and the tools' versions, so a source changed alone fails the headless tests.
 - **DXIL, not DXBC**: DXBC's compiler exists for Windows alone. Direct3D 12 takes no pipeline of both, and ImGui's own
-  shaders are DXBC, so a picture's shader comes with vertices in DXIL. ImGui's pipeline stays as it is. A driver without
+  shaders are DXBC, so a picture's shader comes with vertices in DXIL (`dxilVertices`, the same for each). ImGui's pipeline stays as it is. A driver without
   shader model 6 gets no such picture, and the video is converted on the CPU.
 
 **A new shader for a picture**: a `.slang` file with `import shader_picture;`, a block of constants and a function `main`,

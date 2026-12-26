@@ -217,6 +217,7 @@ TEST(VideoPlanes, TheShaderHasItsForms) {
     EXPECT_TRUE(startsWith(pictureShader.glsl, "uniform "));
 #if defined(_WIN32)
     EXPECT_TRUE(startsWith(pictureShader.dxil, "DXBC")) << "the container's name, DXIL's too";
+    EXPECT_TRUE(startsWith(pictureShader.dxilVertices, "DXBC"));
 #endif
     EXPECT_TRUE(imlui::shaderCode({}).empty());
     EXPECT_TRUE(imlui::shaderCode(pictureShader.spirv.first(20)).empty());

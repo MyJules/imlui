@@ -7,6 +7,7 @@ import std;
 import imlui.features.video.frame;
 import imlui.features.video.picture_shader_code;
 import imlui.features.video.planes;
+import imlui.image.picture_vertex_code;
 import imlui.image.shader_picture;
 
 export namespace imlui::video {
@@ -117,8 +118,10 @@ constinit const PictureShader pictureShader{.name = "video",
                                             .spirv = picture_shader_code::spirv,
 #if defined(_WIN32)
                                             .dxil = picture_shader_code::dxil,
+                                            .dxilVertices = picture_vertex_code::dxil,
 #else
                                             .dxil = {},
+                                            .dxilVertices = {},
 #endif
                                             .glsl = picture_shader_code::glsl,
                                             .textures = picture_shader_code::textures};

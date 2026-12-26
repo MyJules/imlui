@@ -1,10 +1,10 @@
-// Made from shaders/picture_vertex.slang by the target imlui_shaders, not to be edited: 73ba032bfc112400a974c15c3f9b90c53dbed71d02b5964f424b8030d8692f95
-export module imlui.platform.picture_vertex_code;
+// Made from shaders/picture_vertex.slang by the target imlui_shaders, not to be edited: d0e5465c6af278afa6c3184d08c31b376d5d39f09c40441789dc21452bd72b93
+export module imlui.image.picture_vertex_code;
 
 import std;
 
 // clang-format off
-export namespace imlui::platform::picture_vertex_code {
+export namespace imlui::picture_vertex_code {
 
 inline constexpr std::uint8_t dxil[] = {
     40,181,47,253,96,164,8,21,55,0,202,95,76,23,68,48,96,218,1,64,96,136,199,5,93,128,224,42,174,108,1,10,115,196,97,
@@ -66,5 +66,5 @@ inline constexpr std::uint8_t dxil[] = {
     137,78,233,20,
 };
 
-} // namespace imlui::platform::picture_vertex_code
+} // namespace imlui::picture_vertex_code
 // clang-format on

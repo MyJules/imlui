@@ -4,7 +4,7 @@
 // for every window it draws. A callback binds the shader's pipeline, the constants and the planes after the first; the
 // first is the draw command's texture, which the backend binds itself. The buffers, the viewport and the vertices'
 // constants are ImGui's, which a change of the pipeline leaves as they are. So is the vertex shader on Vulkan; on
-// Direct3D 12 it is shaders/picture_vertex.slang, which does the same in DXIL.
+// Direct3D 12 it is the PictureShader's, which does the same in DXIL.
 module;
 
 #include <SDL3/SDL_gpu.h>
@@ -18,7 +18,6 @@ import std;
 import imlui.diag.cache_registry;
 import imlui.image.shader_picture;
 import imlui.log;
-import imlui.platform.picture_vertex_code;
 
 export namespace imlui::platform {
 
@@ -296,9 +295,7 @@ SDL_GPUGraphicsPipeline* GpuShaderPictures::pipelineOf(const PictureShader& shad
                                                                    : std::span<const std::uint8_t>{});
     if (code.empty()) return nullptr; // Metal
     std::vector<std::uint8_t> vertices12;
-#if defined(_WIN32)
-    if (direct3D12) vertices12 = shaderCode(picture_vertex_code::dxil);
-#endif
+    if (direct3D12) vertices12 = shaderCode(shader.dxilVertices);
     SDL_GPUShaderCreateInfo info{};
     info.entrypoint = "main";
     info.format = vulkan ? SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPU_SHADERFORMAT_DXIL;
