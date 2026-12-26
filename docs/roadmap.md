@@ -232,6 +232,23 @@ Found by using `Video` and the audio feature from an app (2026-12-25), what is l
 - Smaller: no mouse-idle event or cursor hiding for an app's own full screen (`Video`'s has both); no title or artist
   tags.
 
+Found by an app made for a desktop and a phone (2026-12-26), reported, not looked into:
+
+- **A `contextMenu` on a `Box` with layers never opens** over a later layer (a right click does nothing, a long press
+  ends as a click): `Renderer::contextMenu` asks `IsItemHovered`, and later layers are child windows.
+- **An anchored menu stops at 8 rows and a finger can't scroll it**, so on a phone the rows after them can't be reached.
+- **`onAudioDevicesChanged` polls on Android** (a probe every 2 s in the log, an input device too), where the docs say
+  it doesn't.
+- **`pickSaveFile` ignores `name` on Android**: the file is called "(invalid)".
+- **A file from Android's picker** has no readable name, and its leave ends with the run.
+- **A menu bar's titles** are 16 dp times `fontScale`, with no token or prop; a `MenuBar` doesn't follow `visible`.
+- **Subtitles can't be raised** above an app's own full-screen controls.
+- **A UI test can't right-click**, nor find the items of a `contextMenu`.
+- **Not in Lua**: the mouse wheel as a signal, hiding the pointer, `onDoubleClicked`, a window always on top.
+- **On the API 29 emulator with SwiftShader no renderer starts** (no Vulkan, then `EGL_BAD_CONFIG`), and the app exits.
+- **"graphics device was lost"** is logged each time an Android app comes back from the background; it recovers.
+- **`http://` addresses** don't play on Android without the manifest's leave for cleartext; `https://` does.
+
 Seen while fixing the rest of that list (2026-12-25), not changed; where it says "read", it comes from the code and
 wasn't run:
 
