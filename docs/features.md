@@ -425,6 +425,12 @@ error, that video isn't supported there yet (sound alone, below, plays).
   the one combination to count on.
   Windows has more (MOV, WMV, and HEVC, VP9 or AV1 where their Store extension is installed), Android too (WebM with VP9
   and Opus, HEVC, what else the device has), FFmpeg nearly everything, and browsers WebM; a file it has no decoder for is an `onError`.
+- **On Windows the GPU decodes** what it has a decoder for (H.264 on nearly every PC; HEVC, VP9 and AV1 where Windows and
+  the GPU both do), and software the rest, by itself, also when the GPU is lost while a video plays. There is nothing to
+  set; the log says which it is and why. The first video takes a little longer to open, for the GPU's device (0.1 to 0.2 s
+  on a fast PC). The pictures still go through memory, where imlui converts their colors, which for HDR in 4K takes more
+  time than the decoding. The environment variable `IMLUI_VIDEO_DECODING=software` keeps the GPU out, to tell whether a
+  problem is its driver's.
 - **On Linux the GPU decodes the pictures**, through FFmpeg: VA-API (the driver of an Intel or AMD GPU, for some
   distributions a package of its own), or NVIDIA's own decoder. Whatever is missing or fails, software takes over by
   itself, in the middle of a video too; no setting, and no `onError`. The log says which it is and why

@@ -403,6 +403,12 @@ imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material f
                         LINKS imlui_test_support)
 target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
                                                  FILES features/video/fake_video.cppm)
+# What is Windows' own: its decoder on the GPU, and devices for it that fail.
+if(WIN32)
+    target_sources(imlui_feature_video_tests PRIVATE features/video/gpu_decoder_test.cpp
+                   PRIVATE FILE_SET CXX_MODULES FILES features/video/gpu_device.cppm)
+    target_link_libraries(imlui_feature_video_tests PRIVATE d3d11 d3d12 dxguid)
+endif()
 target_compile_definitions(imlui_feature_video_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
 if(LINUX) # its decoder on the GPU, a made-up one and this machine's

@@ -3884,8 +3884,8 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
-| `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
-| `imlui.features.video.platform` | `platformDecoder()`: the system's, or why there is none. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `linux.cpp` (the system's FFmpeg), `other.cpp` (not supported yet); none on the web |
+| `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `decoding` (`Gpu`, `Software`, or `Unknown` where the platform doesn't tell), `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
+| `imlui.features.video.platform` | `platformDecoder(DecoderOptions)`: the system's, or why there is none. `gpu = false`: in software alone, on Windows. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `linux.cpp` (the system's FFmpeg), `other.cpp` (not supported yet); none on the web |
 | `imlui.features.video.sound_decoder` | `withOwnSound(platform's decoder)`: a `Decoder` that opens with the platform's, and what that refuses with the audio feature's decoders when its first bytes are a sound's. The platform's comes first: it reads a file as it plays, and an Ogg may hold a video |
 | `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 (8 bits, or P010) or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
 | `imlui.features.video.language` | `languageTag(stored)`: the language a file names (`"ger"`, `"deu"`) as a short tag (`"de"`), by Unicode's table |
@@ -4001,7 +4001,21 @@ window ticks without rendering. The hold asks for one more tick when it may be o
   thread of the system's pool, as that may take its time (a new thread each time left a few KB of Media Foundation's in
   the process). The source is shut down after the reader is released, never while it reads: a
   shutdown drops the events and wakes nobody, and the read, or the reader's release, could hang for good.
-- **Its decoders run in software**: no Direct3D device is given to the reader, as every frame has to reach the CPU.
+- **It decodes on the GPU where it can.** The reader gets a Direct3D 11 device, with which Windows' own decoders use the
+  GPU's. It is one for all open videos, apart from the renderer's, made when the first opens (`d3d11.dll` is loaded then)
+  and gone with the last. The pictures come back to memory through a staging texture that is kept for the next ones, so
+  what follows the decoder is the same either way. `IMF2DBuffer::Lock2D` does the same with a new texture each time: 600
+  pictures of 1920 x 1080 took 3.2 s with it, 0.45 s so.
+- **Software takes over by itself**, where the GPU isn't there, is only Windows' basic driver (WARP), doesn't take the
+  video (its codec, its size), fails, or is lost while the video plays (a driver's update). A new reader without the
+  device goes on with the same media source, from where the pictures and the sound given end, so nothing comes twice or
+  is missing, and an error is one only when software has it too. That video stays in software; the next one that opens
+  tries the GPU again. The log says for each video what decodes it, and why it isn't the GPU (`video: 'a.mp4' is decoded
+  in software: ...`); in C++ `Decoder::decoding()` does.
+- **Two failures of the GPU's show no error**, so they are looked for: a decoder that takes the device and then decodes in
+  software, seen by its textures, which are no decoder's; and a lost device, with which the reader goes on, leaves
+  pictures out and ends early (the device is asked after each picture). After an error the reader isn't read again until a
+  seek: it may never answer.
 - **An MP4's edit list is left out by Media Foundation**: a sample comes at the time it is stored with. A video with
   B-frames has its first picture up to two later (67 ms at 30 a second), AAC its first sound 21 to 23 ms, a cut starts at
   its key frame, a stream that is to begin late doesn't. `imlui.features.video.mp4_edits` reads when the first sample of each

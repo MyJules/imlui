@@ -576,6 +576,10 @@ public:
     bool chooseSound(std::size_t track) override;
     double loadedUntil() override;
     void dropPictures() override;
+    /// The GPU once a picture of its came; software once no way of the GPU's is left.
+    [[nodiscard]] Decoding decoding() const override {
+        return m_gpuProven ? Decoding::Gpu : m_way.empty() ? Decoding::Software : Decoding::Unknown;
+    }
     void cancel() override { m_cancelled = true; }
 
 private:
@@ -1340,6 +1344,8 @@ bool LinuxDecoder::seek(double seconds) {
 
 } // namespace
 
-std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder() { return std::make_unique<LinuxDecoder>(); }
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions /*options*/) {
+    return std::make_unique<LinuxDecoder>();
+}
 
 } // namespace imlui::video

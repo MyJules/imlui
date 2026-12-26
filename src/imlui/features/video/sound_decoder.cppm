@@ -114,6 +114,7 @@ public:
     bool chooseSound(std::size_t track) override { return m_opened->chooseSound(track); }
     double loadedUntil() override { return m_opened->loadedUntil(); }
     void dropPictures() override { m_opened->dropPictures(); }
+    Decoding decoding() const override { return m_opened ? m_opened->decoding() : Decoding::Unknown; }
     /// Both, whichever open() is at.
     void cancel() override {
         m_sound.cancel();

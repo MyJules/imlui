@@ -12,7 +12,20 @@
 // come only after a seek.
 //
 // mfplat.dll and mfreadwrite.dll are loaded at the first video, not linked: Windows N has neither until its user
-// installs the Media Feature Pack, and an app with videos must start there.
+// installs the Media Feature Pack, and an app with videos must start there. d3d11.dll is loaded the same way.
+//
+// The GPU decodes where it can: the reader gets a Direct3D 11 device (GpuDevice, one for all open videos, apart from
+// the renderer's) and has the system's decoders use it. Their pictures are textures of the decoder's, copied to memory
+// through a staging texture kept for the next ones (GpuPicture). IMF2DBuffer::Lock2D would do as well, but makes a
+// staging texture for each picture: 600 of 1920x1080 took 3.2 s so and 0.45 s this way (RTX 5070 Ti).
+//
+// Software is the fallback, by itself (leaveGpu()): a new reader without the device on the same media source, sent to
+// where the pictures and the sound given so far end. Three things don't show as an error of the reader's:
+// - a decoder that takes the device and then decodes in software (VP9 smaller than the GPU takes): its pictures are
+//   textures, but no decoder's, and would go to the GPU and back for nothing;
+// - a device that is lost: the reader goes on with pictures nobody drew, leaves some out and ends early, so the device
+//   is asked after each one (seen on Windows 11 26300);
+// - Windows' own driver without a GPU (WARP): told by its adapter's flag.
 //
 // Once started, Media Foundation and COM's multithreaded apartment stay for the program's life. Ended with a video's
 // thread, the apartment took the system's network components with it, and the next URL crashed in
@@ -29,6 +42,8 @@ module;
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <d3d11_4.h>
+#include <dxgi1_2.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -64,6 +79,9 @@ struct MediaFoundation {
     decltype(&::MFCreateMediaType) createMediaType = nullptr;
     decltype(&::MFCreateMFByteStreamOnStream) createByteStream = nullptr;
     decltype(&::MFCreateSourceReaderFromMediaSource) createReader = nullptr;
+    // For the GPU alone.
+    decltype(&::MFCreateAttributes) createAttributes = nullptr;
+    decltype(&::MFCreateDXGIDeviceManager) createDeviceManager = nullptr;
 
     [[nodiscard]] bool complete() const {
         return startup && createSourceResolver && createMediaType && createByteStream && createReader;
@@ -85,6 +103,8 @@ const MediaFoundation& mediaFoundation() {
         find(platform, "MFCreateMediaType", mf.createMediaType);
         find(platform, "MFCreateMFByteStreamOnStream", mf.createByteStream);
         find(reader, "MFCreateSourceReaderFromMediaSource", mf.createReader);
+        find(platform, "MFCreateAttributes", mf.createAttributes);
+        find(platform, "MFCreateDXGIDeviceManager", mf.createDeviceManager);
         return mf;
     }();
     return loaded;
@@ -114,6 +134,14 @@ std::string because(std::string_view what, HRESULT hr) {
     return std::format("{} (0x{:08X})", what, static_cast<unsigned long>(hr));
 }
 
+std::string narrow(std::wstring_view text) {
+    const int size = static_cast<int>(text.size());
+    const int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), size, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(std::max(0, length)), '\0');
+    if (length > 0) WideCharToMultiByte(CP_UTF8, 0, text.data(), size, out.data(), length, nullptr, nullptr);
+    return out;
+}
+
 std::wstring wide(std::string_view text) {
     const int size = static_cast<int>(text.size());
     const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), size, nullptr, 0);
@@ -127,15 +155,153 @@ std::string streamText(IMFSourceReader& reader, DWORD stream, const GUID& key) {
     std::string text;
     PROPVARIANT value;
     PropVariantInit(&value);
-    if (SUCCEEDED(reader.GetPresentationAttribute(stream, key, &value)) && value.vt == VT_LPWSTR && value.pwszVal) {
-        const std::wstring_view found{value.pwszVal};
-        const int size = static_cast<int>(found.size());
-        const int length = WideCharToMultiByte(CP_UTF8, 0, found.data(), size, nullptr, 0, nullptr, nullptr);
-        text.resize(static_cast<std::size_t>(std::max(0, length)));
-        if (length > 0) WideCharToMultiByte(CP_UTF8, 0, found.data(), size, text.data(), length, nullptr, nullptr);
-    }
+    if (SUCCEEDED(reader.GetPresentationAttribute(stream, key, &value)) && value.vt == VT_LPWSTR && value.pwszVal)
+        text = narrow(value.pwszVal);
     PropVariantClear(&value);
     return text;
+}
+
+template <class Interface>
+ComPtr<Interface> as(IUnknown* object, REFIID iid) {
+    ComPtr<Interface> out;
+    if (object) object->QueryInterface(iid, reinterpret_cast<void**>(out.GetAddressOf()));
+    return out;
+}
+
+/// The GPU's decoders, through a Direct3D 11 device of the videos' own. Any thread: the device and its context are
+/// locked by Direct3D itself, as Media Foundation uses them on threads of its own.
+struct GpuDevice {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<IMFDXGIDeviceManager> manager; ///< what a reader takes it by
+    std::string name;
+
+    [[nodiscard]] HRESULT lost() const { return device->GetDeviceRemovedReason(); }
+};
+
+HRESULT createGpuDevice(ComPtr<ID3D11Device>& device) {
+    static const auto create = [] {
+        decltype(&::D3D11CreateDevice) found = nullptr;
+        find(LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), "D3D11CreateDevice", found);
+        return found;
+    }();
+    if (!create) return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
+    return create(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0,
+                  D3D11_SDK_VERSION, &device, nullptr, nullptr);
+}
+
+using MadeGpuDevice = std::expected<std::shared_ptr<GpuDevice>, std::string>;
+
+/// The message says why no video can be decoded with `device`.
+MadeGpuDevice videoDevice(ComPtr<ID3D11Device> device) {
+    const auto dxgi = as<IDXGIDevice>(device.Get(), IID_IDXGIDevice);
+    ComPtr<IDXGIAdapter> adapter;
+    if (dxgi) dxgi->GetAdapter(&adapter);
+    const auto described = as<IDXGIAdapter1>(adapter.Get(), IID_IDXGIAdapter1);
+    DXGI_ADAPTER_DESC1 about{};
+    if (!described || FAILED(described->GetDesc1(&about))) return std::unexpected{std::string{"an unknown GPU"}};
+    if (about.Flags & static_cast<UINT>(DXGI_ADAPTER_FLAG_SOFTWARE)) return std::unexpected{std::string{"no GPU"}};
+    const auto decoders = as<ID3D11VideoDevice>(device.Get(), IID_ID3D11VideoDevice);
+    const auto shared = as<ID3D11Multithread>(device.Get(), IID_ID3D11Multithread);
+    if (!decoders || !shared || decoders->GetVideoDecoderProfileCount() == 0)
+        return std::unexpected{std::string{"the GPU has no video decoder"}};
+    shared->SetMultithreadProtected(TRUE);
+
+    auto made = std::make_shared<GpuDevice>();
+    UINT token = 0;
+    HRESULT hr = mediaFoundation().createDeviceManager(&token, &made->manager);
+    if (SUCCEEDED(hr)) hr = made->manager->ResetDevice(device.Get(), token);
+    if (FAILED(hr)) return std::unexpected{because("Media Foundation doesn't take the GPU", hr)};
+    device->GetImmediateContext(&made->context);
+    made->device = std::move(device);
+    made->name = narrow(about.Description);
+    return made;
+}
+
+/// The one of all videos that are open; made for the first (a few tenths of a second), gone with the last.
+MadeGpuDevice sharedGpuDevice() {
+    static std::mutex mutex;
+    static std::weak_ptr<GpuDevice> open;
+    const std::scoped_lock lock{mutex};
+    if (auto there = open.lock(); there && SUCCEEDED(there->lost())) return there;
+    ComPtr<ID3D11Device> device;
+    if (const HRESULT hr = createGpuDevice(device); FAILED(hr))
+        return std::unexpected{because("no GPU with a video decoder", hr)};
+    auto made = videoDevice(std::move(device));
+    if (made) open = *made;
+    return made;
+}
+
+/// Textures the CPU reads the GPU's pictures from: as many as frames are held at once, used again.
+struct StagingTextures {
+    std::mutex mutex;
+    D3D11_TEXTURE2D_DESC like{};
+    std::vector<ComPtr<ID3D11Texture2D>> unused;
+};
+
+/// A picture of the GPU's copied to memory, mapped for as long as a Frame uses it. Frames are let go on any thread.
+class GpuPicture {
+public:
+    GpuPicture(std::shared_ptr<GpuDevice> gpu, std::shared_ptr<StagingTextures> textures)
+        : m_gpu{std::move(gpu)}, m_textures{std::move(textures)} {}
+    ~GpuPicture() {
+        if (!m_mapped.pData) return;
+        m_gpu->context->Unmap(m_texture.Get(), 0);
+        const std::scoped_lock lock{m_textures->mutex};
+        if (sameKind(m_textures->like, m_kind)) m_textures->unused.push_back(std::move(m_texture));
+    }
+    GpuPicture(const GpuPicture&) = delete;
+    GpuPicture& operator=(const GpuPicture&) = delete;
+    GpuPicture(GpuPicture&&) = delete;
+    GpuPicture& operator=(GpuPicture&&) = delete;
+
+    /// Once. It waits until the GPU has decoded the picture.
+    [[nodiscard]] HRESULT copy(IMFDXGIBuffer& from);
+
+    [[nodiscard]] const std::uint8_t* data() const { return static_cast<const std::uint8_t*>(m_mapped.pData); }
+    [[nodiscard]] std::ptrdiff_t stride() const { return static_cast<std::ptrdiff_t>(m_mapped.RowPitch); }
+    [[nodiscard]] const D3D11_TEXTURE2D_DESC& kind() const { return m_kind; }
+
+private:
+    [[nodiscard]] static bool sameKind(const D3D11_TEXTURE2D_DESC& a, const D3D11_TEXTURE2D_DESC& b) {
+        return a.Width == b.Width && a.Height == b.Height && a.Format == b.Format;
+    }
+
+    std::shared_ptr<GpuDevice> m_gpu;
+    std::shared_ptr<StagingTextures> m_textures;
+    ComPtr<ID3D11Texture2D> m_texture;
+    D3D11_TEXTURE2D_DESC m_kind{};
+    D3D11_MAPPED_SUBRESOURCE m_mapped{};
+};
+
+HRESULT GpuPicture::copy(IMFDXGIBuffer& from) {
+    ComPtr<ID3D11Texture2D> decoded;
+    UINT index = 0; // in an array of the decoder's
+    HRESULT hr = from.GetResource(IID_ID3D11Texture2D, reinterpret_cast<void**>(decoded.GetAddressOf()));
+    if (SUCCEEDED(hr)) hr = from.GetSubresourceIndex(&index);
+    if (FAILED(hr)) return hr;
+    decoded->GetDesc(&m_kind);
+    if (m_kind.Format != DXGI_FORMAT_NV12 && m_kind.Format != DXGI_FORMAT_P010) return MF_E_INVALIDMEDIATYPE;
+    m_kind.ArraySize = m_kind.MipLevels = 1;
+    m_kind.BindFlags = m_kind.MiscFlags = 0;
+    m_kind.Usage = D3D11_USAGE_STAGING;
+    m_kind.CPUAccessFlags = static_cast<UINT>(D3D11_CPU_ACCESS_READ);
+    {
+        const std::scoped_lock lock{m_textures->mutex};
+        if (!sameKind(m_textures->like, m_kind)) {
+            m_textures->like = m_kind;
+            m_textures->unused.clear();
+        }
+        if (!m_textures->unused.empty()) {
+            m_texture = std::move(m_textures->unused.back());
+            m_textures->unused.pop_back();
+        }
+    }
+    if (!m_texture) hr = m_gpu->device->CreateTexture2D(&m_kind, nullptr, &m_texture);
+    if (FAILED(hr)) return hr;
+    m_gpu->context->CopySubresourceRegion(m_texture.Get(), 0, 0, 0, 0, decoded.Get(), index, nullptr);
+    hr = m_gpu->context->Map(m_texture.Get(), 0, D3D11_MAP_READ, 0, &m_mapped);
+    return SUCCEEDED(hr) ? m_gpu->lost() : hr;
 }
 
 /// The reference count of the two COM classes below.
@@ -352,7 +518,8 @@ private:
 
 class WindowsDecoder final : public Decoder {
 public:
-    WindowsDecoder() : m_cancelEvent{CreateEventW(nullptr, TRUE, FALSE, nullptr)} {}
+    explicit WindowsDecoder(DecoderOptions options)
+        : m_options{std::move(options)}, m_cancelEvent{CreateEventW(nullptr, TRUE, FALSE, nullptr)} {}
     ~WindowsDecoder() override {
         if (m_canceller) {
             WaitForThreadpoolWorkCallbacks(m_canceller, FALSE);
@@ -378,18 +545,23 @@ public:
     void dropPictures() override {
         m_reader->SetStreamSelection(videoStream, FALSE);
         m_video = {.over = true, .dropped = true, .moved = m_video.moved};
+        m_gpu.reset();
+        m_decoding = Decoding::Unknown;
     }
+    Decoding decoding() const override { return m_decoding; }
     void cancel() override;
 
 private:
     static constexpr auto videoStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
     static constexpr auto allStreams = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS);
+    /// checkGpu(): decoded, but in software.
+    static constexpr HRESULT notOnGpu = MF_E_TOPO_CODEC_NOT_FOUND;
     static constexpr auto wholeSource = static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE);
 
     struct Sample {
         double time = 0;
         ComPtr<IMFSample> data;
-        double before = 0; ///< seconds of it that are before 0: a sound's, left out
+        double before = 0; ///< seconds at its start to leave out, a sound's: before 0, or given already
     };
     /// One of the two streams: its next sample is read ahead, so the earlier of both can be given first.
     struct Stream {
@@ -397,6 +569,9 @@ private:
         bool over = false;
         bool dropped = false; ///< for good: not there, or not wanted
         double moved = 0;     ///< seconds from Media Foundation's times to the video's
+        /// Since the last seek: the last picture's time, or where the sound ends.
+        double given = never;
+        double after = never; ///< `given` when the GPU was left: what comes again up to there is left out
     };
     /// The pictures' layout, which may change as they go.
     struct PictureType {
@@ -417,12 +592,27 @@ private:
     [[nodiscard]] std::optional<HRESULT> wait(HRESULT hr, const Finished& task) const;
     /// `out` from `offset` of a URL's bytes; false also after cancel().
     [[nodiscard]] bool readUrl(IMFByteStream& stream, std::uint64_t offset, std::span<std::uint8_t> out) const;
+    /// The reader and its streams, from the source's start; with the GPU when there is m_gpu.
+    [[nodiscard]] std::expected<MediaInfo, std::string> prepare();
+    [[nodiscard]] HRESULT createReader();
+    /// m_gpu, or why there is none.
+    void findGpu();
+    /// The reader goes with it: prepare() makes the next, in software.
+    void dropGpu(std::string why);
+    /// Goes on in software after `error`, with what comes after the last item given. The message says why it can't.
+    [[nodiscard]] std::expected<void, std::string> leaveGpu(const std::string& error);
+    /// What a read of the pictures' stream says of the GPU, `sample` being the one that came, if any.
+    [[nodiscard]] HRESULT checkGpu(IMFSample* sample, bool ended);
+    /// Whether the GPU made this picture, and not a software decoder that puts its own on the GPU.
+    [[nodiscard]] bool madeByGpu(IMFSample& sample) const;
+    void foundDecoding(Decoding decoding);
     [[nodiscard]] HRESULT chooseVideo(IMFMediaType& native);
     /// Finds the tracks of sound.
     void listSounds(MediaInfo& info);
     [[nodiscard]] HRESULT chooseAudio(DWORD index);
     [[nodiscard]] HRESULT readPictureType();
     [[nodiscard]] HRESULT readAhead(Stream& stream, DWORD index);
+    [[nodiscard]] HRESULT readSamples(Stream& stream, DWORD index);
     /// Puts a sample at its place in the video; false for one that is before its start.
     [[nodiscard]] bool place(const Stream& stream, Sample& sample) const;
     /// Has each stream start when the file's edit lists say, from its first sample on. Before the first next().
@@ -431,15 +621,26 @@ private:
     [[nodiscard]] std::optional<double> soundStart() const;
     /// Whether a stream can start there, or the file is wrong.
     [[nodiscard]] static bool sensibleStart(double start, double duration);
+    /// next(), with nothing done about a GPU that fails.
+    [[nodiscard]] std::expected<MediaItem, std::string> read();
     [[nodiscard]] std::expected<MediaItem, std::string> picture(const Sample& sample);
     [[nodiscard]] std::expected<MediaItem, std::string> sound(const Sample& sample);
 
+    DecoderOptions m_options;
+    std::string m_name; ///< the source's
     HANDLE m_cancelEvent;
     std::mutex m_sourceMutex; ///< m_source for cancel(), and m_cancelled with it
     ComPtr<IMFMediaSource> m_source;
     bool m_cancelled = false;
     PTP_WORK m_canceller = nullptr;
 
+    std::shared_ptr<GpuDevice> m_gpu; ///< nullptr: in software
+    std::shared_ptr<StagingTextures> m_staging = std::make_shared<StagingTextures>();
+    /// Of a read, until a seek: the reader isn't asked again, it may wait for ever then (seen with a decoder that
+    /// failed at its first picture).
+    HRESULT m_failure = S_OK;
+    std::string m_whySoftware; ///< for the log
+    Decoding m_decoding = Decoding::Unknown;
     ComPtr<IMFSourceReader> m_reader;
     Stream m_video;
     Stream m_audio;
@@ -451,6 +652,7 @@ private:
     double m_duration = 0;
     ComPtr<IMFByteStream> m_bytes; ///< a URL's
     double m_readUntil = never;    ///< the last sample's time, since the last seek
+    double m_place = 0;            ///< the last seek's
     Rotation m_rotation = Rotation::None;
 };
 
@@ -489,6 +691,23 @@ bool WindowsDecoder::readUrl(IMFByteStream& stream, std::uint64_t offset, std::s
         out = out.subspan(read->bytes().size());
     }
     return true;
+}
+
+bool hasPictures(IMFMediaSource& source) {
+    ComPtr<IMFPresentationDescriptor> all;
+    DWORD count = 0;
+    if (FAILED(source.CreatePresentationDescriptor(&all)) || FAILED(all->GetStreamDescriptorCount(&count))) return true;
+    for (DWORD i = 0; i < count; ++i) {
+        BOOL selected = FALSE;
+        ComPtr<IMFStreamDescriptor> stream;
+        ComPtr<IMFMediaTypeHandler> types;
+        GUID kind{};
+        if (SUCCEEDED(all->GetStreamDescriptorByIndex(i, &selected, &stream)) &&
+            SUCCEEDED(stream->GetMediaTypeHandler(&types)) && SUCCEEDED(types->GetMajorType(&kind)) &&
+            kind == MFMediaType_Video)
+            return true;
+    }
+    return false;
 }
 
 /// When a file's or a resource's streams are due.
@@ -592,10 +811,100 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
     if (FAILED(hr)) return std::unexpected{because("video isn't supported here: Media Foundation doesn't start", hr)};
     if (auto connected = connect(source); !connected) return std::unexpected{std::move(connected.error())};
 
-    const std::string what = "can't play '" + source.name + "'";
-    hr = mediaFoundation().createReader(m_source.Get(), nullptr, &m_reader);
+    m_name = source.name;
+    if (hasPictures(*m_source.Get())) findGpu();
+    auto info = prepare();
+    if (!info && m_gpu && !cancelled()) {
+        dropGpu(std::format("the GPU doesn't take it: {}", info.error()));
+        info = prepare();
+    }
+    return info;
+}
+
+void WindowsDecoder::findGpu() {
+    MadeGpuDevice made = std::unexpected{std::string{"no GPU"}};
+    if (!m_options.gpu) {
+        made = std::unexpected{std::string{"the GPU wasn't asked for"}};
+    } else if (!mediaFoundation().createAttributes || !mediaFoundation().createDeviceManager) {
+        made = std::unexpected{std::string{"this Windows has no decoders on the GPU"}};
+    } else if (m_options.gpuDevice) {
+        ComPtr<ID3D11Device> device;
+        device.Attach(static_cast<ID3D11Device*>(m_options.gpuDevice()));
+        if (device) made = videoDevice(std::move(device));
+    } else {
+        made = sharedGpuDevice();
+    }
+    if (made)
+        m_gpu = std::move(*made);
+    else
+        m_whySoftware = std::move(made.error());
+}
+
+void WindowsDecoder::dropGpu(std::string why) {
+    m_whySoftware = std::move(why);
+    m_failure = S_OK;
+    m_decoding = Decoding::Unknown;
+    m_video.waiting.reset();
+    m_audio.waiting.reset();
+    m_reader.Reset(); // before the next one: a source has one reader at a time
+    m_gpu.reset();
+    m_staging = std::make_shared<StagingTextures>();
+}
+
+std::expected<void, std::string> WindowsDecoder::leaveGpu(const std::string& error) {
+    const HRESULT lost = m_gpu->lost();
+    const auto code = [](HRESULT hr) { return static_cast<unsigned long>(hr); };
+    if (FAILED(lost))
+        dropGpu(std::format("the GPU was lost (0x{:08X})", code(lost)));
+    else if (m_failure == notOnGpu)
+        dropGpu("the GPU has no decoder for it");
+    else if (m_decoding == Decoding::Unknown)
+        dropGpu(std::format("the GPU doesn't take it: {}", error));
+    else
+        dropGpu(std::format("the GPU's decoder failed: {}", error));
+
+    const double picture = m_video.given;
+    const double soundEnd = m_audio.given;
+    const double asked = m_place;
+    const std::size_t sound = m_sound;
+    if (const auto info = prepare(); !info) {
+        m_failure = E_FAIL; // for good: there may be no reader
+        return std::unexpected{info.error()};
+    }
+    const bool otherSound = sound != m_sound && chooseSound(sound);
+    if (picture == never && soundEnd == never && asked <= 0 && !otherSound) return {};
+    double place = std::numeric_limits<double>::infinity();
+    if (!m_video.dropped) place = std::min(place, picture == never ? asked : picture);
+    if (!m_audio.dropped) place = std::min(place, soundEnd == never ? asked : soundEnd);
+    (void)seek(place); // where the source can't: from its start, as `after` says what to leave out
+    m_place = asked;
+    m_video.given = m_video.after = picture;
+    m_audio.given = soundEnd;
+    m_audio.after = soundEnd == never ? picture : soundEnd; // in the order of the times
+    return {};
+}
+
+HRESULT WindowsDecoder::createReader() {
+    ComPtr<IMFAttributes> attributes;
+    if (m_gpu) {
+        HRESULT hr = mediaFoundation().createAttributes(&attributes, 3);
+        if (SUCCEEDED(hr)) hr = attributes->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, m_gpu->manager.Get());
+        if (SUCCEEDED(hr)) hr = attributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+        // For the reader that comes after it when the GPU fails.
+        if (SUCCEEDED(hr)) hr = attributes->SetUINT32(MF_SOURCE_READER_DISCONNECT_MEDIASOURCE_ON_SHUTDOWN, TRUE);
+        if (FAILED(hr)) return hr;
+    }
+    return mediaFoundation().createReader(m_source.Get(), attributes.Get(), &m_reader);
+}
+
+std::expected<MediaInfo, std::string> WindowsDecoder::prepare() {
+    const std::string what = "can't play '" + m_name + "'";
+    HRESULT hr = createReader();
     if (FAILED(hr)) return std::unexpected{because(what, hr)};
+    if (cancelled()) return std::unexpected{std::string{"cancelled"}}; // the reader before may have taken its event
     MediaInfo info;
+    m_sounds.clear();
+    m_sound = 0;
     listSounds(info);
     if (hr = m_reader->SetStreamSelection(allStreams, FALSE); FAILED(hr)) return std::unexpected{because(what, hr)};
 
@@ -629,7 +938,7 @@ std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& so
         m_sound = info.soundTrack;
         if (FAILED(hr)) {
             if (!info.hasVideo) return std::unexpected{because(what + ", its sound", hr)};
-            log::warn("video: {}", because("'" + source.name + "' plays without its sound", hr));
+            log::warn("video: {}", because("'" + m_name + "' plays without its sound", hr));
             info.hasAudio = false;
             info.soundTracks.clear();
             m_sounds.clear();
@@ -834,6 +1143,11 @@ HRESULT WindowsDecoder::readPictureType() {
 }
 
 HRESULT WindowsDecoder::readAhead(Stream& stream, DWORD index) {
+    if (SUCCEEDED(m_failure)) m_failure = readSamples(stream, index);
+    return m_failure;
+}
+
+HRESULT WindowsDecoder::readSamples(Stream& stream, DWORD index) {
     while (!stream.waiting && !stream.over) {
         DWORD flags = 0;
         LONGLONG time = 0;
@@ -843,27 +1157,72 @@ HRESULT WindowsDecoder::readAhead(Stream& stream, DWORD index) {
         if (flags & static_cast<DWORD>(MF_SOURCE_READERF_ERROR)) return E_FAIL;
         if (index == videoStream && (flags & static_cast<DWORD>(MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)))
             if (const HRESULT changed = readPictureType(); FAILED(changed)) return changed;
+        const bool ended = (flags & static_cast<DWORD>(MF_SOURCE_READERF_ENDOFSTREAM)) != 0;
+        if (index == videoStream && m_gpu) {
+            if (const HRESULT gpu = checkGpu(data.Get(), ended); FAILED(gpu)) return gpu;
+        } else if (index == videoStream && data) {
+            foundDecoding(Decoding::Software);
+        }
         if (data) {
             Sample sample{.time = static_cast<double>(time) / ticksPerSecond, .data = std::move(data)};
             m_readUntil = std::max(m_readUntil, sample.time);
             if (place(stream, sample)) stream.waiting = std::move(sample);
         }
-        if (flags & static_cast<DWORD>(MF_SOURCE_READERF_ENDOFSTREAM)) stream.over = true;
+        if (ended) stream.over = true;
         // Neither: a gap in the stream, which the next sample's time tells as well.
     }
     return S_OK;
 }
 
+HRESULT WindowsDecoder::checkGpu(IMFSample* sample, bool ended) {
+    if (const HRESULT lost = m_gpu->lost(); FAILED(lost)) return lost;
+    if (m_decoding == Decoding::Gpu || (!sample && !ended)) return S_OK;
+    if (!sample || !madeByGpu(*sample)) return notOnGpu; // or the video ended without a picture
+    foundDecoding(Decoding::Gpu);
+    return S_OK;
+}
+
+bool WindowsDecoder::madeByGpu(IMFSample& sample) const {
+    ComPtr<IMFMediaBuffer> buffer;
+    ComPtr<ID3D11Texture2D> texture;
+    if (SUCCEEDED(sample.GetBufferByIndex(0, &buffer)))
+        if (const auto dxgi = as<IMFDXGIBuffer>(buffer.Get(), IID_IMFDXGIBuffer))
+            dxgi->GetResource(IID_ID3D11Texture2D, reinterpret_cast<void**>(texture.GetAddressOf()));
+    if (!texture) return false;
+    D3D11_TEXTURE2D_DESC about{};
+    texture->GetDesc(&about);
+    if (about.BindFlags & static_cast<UINT>(D3D11_BIND_DECODER)) return true;
+    // A GPU maker's own decoder may give another kind of texture.
+    ComPtr<IMFTransform> transform;
+    ComPtr<IMFAttributes> attributes;
+    UINT32 length = 0;
+    return SUCCEEDED(m_reader->GetServiceForStream(videoStream, noGuid, IID_IMFTransform,
+                                                   reinterpret_cast<void**>(transform.GetAddressOf()))) &&
+           SUCCEEDED(transform->GetAttributes(&attributes)) && attributes &&
+           SUCCEEDED(attributes->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length));
+}
+
+void WindowsDecoder::foundDecoding(Decoding decoding) {
+    if (std::exchange(m_decoding, decoding) == decoding) return;
+    if (decoding == Decoding::Gpu)
+        log::info("video: '{}' is decoded on the GPU ({})", m_name, m_gpu->name);
+    else
+        log::info("video: '{}' is decoded in software: {}", m_name, m_whySoftware);
+}
+
 bool WindowsDecoder::place(const Stream& stream, Sample& sample) const {
     sample.time += stream.moved;
-    if (sample.time >= 0 || stream.moved == 0) return true;
+    if (&stream == &m_video && sample.time <= stream.after) return false;
+    double from = stream.moved == 0 ? never : 0;
+    if (&stream == &m_audio) from = std::max(from, stream.after);
+    if (sample.time >= from) return true;
     double length = m_pictures.interval;
     LONGLONG ticks = 0;
     if (&stream == &m_audio && SUCCEEDED(sample.data->GetSampleDuration(&ticks)))
         length = static_cast<double>(ticks) / ticksPerSecond;
     constexpr double rounding = 0.001;
-    if (sample.time + length <= rounding) return false;
-    sample.before = -std::exchange(sample.time, 0);
+    if (sample.time + length <= from + rounding) return false;
+    sample.before = from - std::exchange(sample.time, from);
     return true;
 }
 
@@ -895,14 +1254,28 @@ void WindowsDecoder::correctTimes(double duration) {
 }
 
 std::expected<MediaItem, std::string> WindowsDecoder::next() {
+    auto item = read();
+    if (item || !m_gpu || cancelled()) return item;
+    // Whatever it was: when it wasn't the GPU, software comes to the same.
+    if (const auto left = leaveGpu(item.error()); !left) return std::unexpected{left.error()};
+    return read();
+}
+
+std::expected<MediaItem, std::string> WindowsDecoder::read() {
     if (cancelled()) return std::unexpected{std::string{"cancelled"}};
     HRESULT hr = readAhead(m_video, videoStream);
     if (SUCCEEDED(hr) && !m_audio.over) hr = readAhead(m_audio, m_sounds[m_sound]);
     if (FAILED(hr)) return std::unexpected{because("it broke off", hr)};
     if (!m_video.waiting && !m_audio.waiting) return MediaEnd{};
     const bool video = m_video.waiting && (!m_audio.waiting || m_video.waiting->time < m_audio.waiting->time);
-    const Sample sample = *std::exchange((video ? m_video : m_audio).waiting, std::nullopt);
-    return video ? picture(sample) : sound(sample);
+    Stream& stream = video ? m_video : m_audio;
+    const Sample sample = *std::exchange(stream.waiting, std::nullopt);
+    auto item = video ? picture(sample) : sound(sample);
+    if (!item) return item;
+    stream.given = sample.time;
+    if (const auto* chunk = std::get_if<SoundChunk>(&*item))
+        stream.given += static_cast<double>(chunk->samples.size()) / audio::mixChannels / audio::mixRate;
+    return item;
 }
 
 std::expected<MediaItem, std::string> WindowsDecoder::picture(const Sample& sample) {
@@ -913,22 +1286,39 @@ std::expected<MediaItem, std::string> WindowsDecoder::picture(const Sample& samp
         hr = count == 1 ? sample.data->GetBufferByIndex(0, &buffer) : sample.data->ConvertToContiguousBuffer(&buffer);
     if (FAILED(hr)) return std::unexpected{because("a picture of the video can't be read", hr)};
     const PictureType& p = m_pictures;
+    const auto frame = [&](const std::uint8_t* luma, std::ptrdiff_t stride, int rows, std::shared_ptr<void> memory) {
+        const std::uint8_t* const chroma = luma + stride * rows;
+        const std::ptrdiff_t left = p.deep ? p.left * 2 : p.left;
+        return Frame{.time = sample.time,
+                     .width = p.width,
+                     .height = p.height,
+                     .layout = PixelLayout::Nv12,
+                     .bits = p.deep ? 16 : 8, // the high 10 of them
+                     .planes = {{{.data = luma + stride * p.top + left, .stride = stride},
+                                 {.data = chroma + stride * (p.top / 2) + left, .stride = stride}}},
+                     .color = p.color,
+                     .rotation = m_rotation,
+                     .keepAlive = std::move(memory)};
+    };
+    if (m_gpu) {
+        const auto dxgi = as<IMFDXGIBuffer>(buffer.Get(), IID_IMFDXGIBuffer);
+        auto copied = std::make_shared<GpuPicture>(m_gpu, m_staging);
+        hr = dxgi ? copied->copy(*dxgi.Get()) : E_NOINTERFACE;
+        const D3D11_TEXTURE2D_DESC& kind = copied->kind();
+        if (SUCCEEDED(hr) &&
+            ((kind.Format == DXGI_FORMAT_P010) != p.deep || //
+             std::cmp_less(kind.Width, p.left + p.width) || std::cmp_less(kind.Height, p.top + p.height)))
+            hr = MF_E_INVALIDMEDIATYPE;
+        if (FAILED(hr)) return std::unexpected{because("a picture of the video can't be read", hr)};
+        const std::uint8_t* const data = copied->data();
+        const std::ptrdiff_t stride = copied->stride();
+        return frame(data, stride, static_cast<int>(kind.Height), std::move(copied));
+    }
     auto locked = std::make_shared<LockedPicture>(std::move(buffer), p.stride);
     if (!locked->data()) return std::unexpected{std::string{"a picture of the video can't be read"}};
+    const std::uint8_t* const data = locked->data();
     const std::ptrdiff_t stride = locked->stride();
-    const std::uint8_t* const luma = locked->data();
-    const std::uint8_t* const chroma = luma + stride * p.codedHeight;
-    const std::ptrdiff_t left = p.deep ? p.left * 2 : p.left;
-    return Frame{.time = sample.time,
-                 .width = p.width,
-                 .height = p.height,
-                 .layout = PixelLayout::Nv12,
-                 .bits = p.deep ? 16 : 8, // the high 10 of them
-                 .planes = {{{.data = luma + stride * p.top + left, .stride = stride},
-                             {.data = chroma + stride * (p.top / 2) + left, .stride = stride}}},
-                 .color = p.color,
-                 .rotation = m_rotation,
-                 .keepAlive = std::move(locked)};
+    return frame(data, stride, p.codedHeight, std::move(locked));
 }
 
 std::expected<MediaItem, std::string> WindowsDecoder::sound(const Sample& sample) {
@@ -950,7 +1340,7 @@ std::expected<MediaItem, std::string> WindowsDecoder::sound(const Sample& sample
 }
 
 bool WindowsDecoder::seek(double seconds) {
-    if (cancelled()) return false;
+    if (cancelled() || !m_reader) return false;
     if (m_video.dropped && m_audio.dropped)
         return true; // a silent video whose pictures aren't wanted: the reader refuses
     PROPVARIANT to;
@@ -964,18 +1354,21 @@ bool WindowsDecoder::seek(double seconds) {
     for (Stream* stream : {&m_video, &m_audio}) {
         stream->waiting.reset();
         stream->over = stream->dropped;
+        stream->given = stream->after = never;
     }
     m_readUntil = never;
+    m_place = seconds;
+    m_failure = S_OK;
     return true;
 }
 
 } // namespace
 
-std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder() {
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions options) {
     if (!mediaFoundation().complete())
         return std::unexpected{std::string{"video isn't supported here: this Windows has no Media Foundation (an N "
                                            "edition needs the Media Feature Pack)"}};
-    return std::make_unique<WindowsDecoder>();
+    return std::make_unique<WindowsDecoder>(std::move(options));
 }
 
 } // namespace imlui::video

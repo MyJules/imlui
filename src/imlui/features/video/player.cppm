@@ -218,6 +218,17 @@ DecoderFactory& decoderFactory() {
 
 void askFrameForPlayer() { requestFrame(); }
 
+/// The platform's decoder, on the GPU where it can and there are `pictures` to show. IMLUI_VIDEO_DECODING=software:
+/// never there, to tell whether a problem is the GPU's.
+std::expected<std::unique_ptr<Decoder>, std::string> systemDecoder(bool pictures) {
+    // MSVC's CRT deprecates getenv in favor of _dupenv_s; nothing changes the environment.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    const char* const asked = std::getenv("IMLUI_VIDEO_DECODING");
+#pragma clang diagnostic pop
+    return platformDecoder({.gpu = pictures && (!asked || std::string_view{asked} != "software")});
+}
+
 } // namespace
 
 /// What the main thread and the decode thread share; the last to let go destroys it.
@@ -769,7 +780,7 @@ Player::Player(MediaSource source, const Options& options)
     m_shared->loop = options.loop;
     m_shared->rate = m_rate;
     m_shared->wantedTrack = m_wantedTrack = options.soundTrack;
-    m_shared->decoder = withOwnSound(decoderFactory() ? decoderFactory()() : platformDecoder());
+    m_shared->decoder = withOwnSound(decoderFactory() ? decoderFactory()() : systemDecoder(options.pictures));
     start(std::max(0.0, options.start));
     runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared}, .shared = m_shared});
 }
