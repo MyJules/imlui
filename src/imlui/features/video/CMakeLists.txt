@@ -32,6 +32,7 @@ endif()
 # FFmpeg is loaded when a video opens (a system may lack it): nothing of it is linked.
 if(LINUX)
     target_link_libraries(imlui_feature_video_core PRIVATE ${CMAKE_DL_LIBS})
+    target_sources(imlui_feature_video_core PUBLIC FILE_SET CXX_MODULES FILES platform/linux_gpu.cppm)
 endif()
 # The browser's side (web/*.lib.js), linked into a page whose program links the feature.
 if(EMSCRIPTEN)

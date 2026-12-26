@@ -1,6 +1,10 @@
 // imlui.features.video.platform on Linux: the system's FFmpeg, whichever version it has. libavformat takes the file
-// apart (or the address: its own http and https), a libavcodec decoder for each of the two streams, in software, on the
-// player's decode thread.
+// apart (or the address: its own http and https), a libavcodec decoder for each of the two streams, on the player's
+// decode thread.
+//
+// The pictures are decoded on the GPU, by VA-API or on NVIDIA's by its own, and copied back to memory. Whatever fails
+// there, from the device to a picture in the middle, the next way is tried and at the end software: the packets since
+// the last key frame are kept for it, so nothing is read again and no picture is missing.
 //
 // The libraries are loaded when a video opens, not linked, and nothing of FFmpeg's is needed to build: an app with
 // videos starts on a system without them, where its videos say what to install. The functions are called by their
@@ -21,6 +25,7 @@ module;
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdio.h> // SEEK_SET and its like
+#include <unistd.h>
 
 module imlui.features.video.platform;
 
@@ -30,6 +35,7 @@ import imlui.features.audio.converter;
 import imlui.features.audio.mixer;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.linux_gpu;
 import imlui.log;
 
 namespace imlui::video {
@@ -59,6 +65,10 @@ constexpr unsigned mostThreads = 8;
 /// Seconds a picture lasts, from which on one thread decodes them: each holds a picture back.
 constexpr double slowPictures = 0.2;
 constexpr int mostSide = 32768;
+/// The packets a GPU's decoder may take before its first picture.
+constexpr std::size_t mostBeforeAPicture = 100;
+/// The bytes of packets kept for another decoder, at most: with more since a key frame, it starts at the next one.
+constexpr std::size_t mostKept = std::size_t{32} << 20U;
 
 // FFmpeg's structs, seen by their pointers only.
 struct FormatContext;
@@ -70,6 +80,7 @@ struct AvStream;
 struct AvPacket;
 struct AvFrame;
 struct Dictionary;
+struct Buffer;
 
 struct Rational {
     int numerator;
@@ -91,28 +102,35 @@ struct Layout {
     std::size_t parameters, timeBase;                       ///< AVStream's codecpar, time_base
     std::size_t pixelFormat, storedChannels;                ///< AVCodecParameters' format, count of channels
     std::size_t bestTime, sampleRate, channels, colorRange; ///< AVFrame's
+    std::size_t gpu;                                        ///< AVCodecContext's hw_device_ctx
 };
 // clang-format off
 /// The newest first: the one taken when there are several.
 constexpr std::array<Layout, 6> layouts{{
     // FFmpeg 9
     {.major = 63, .util = 61, .start = 96, .interrupt = 216, .parameters = 16, .timeBase = 32, .pixelFormat = 44,
-     .storedChannels = 132, .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280},
+     .storedChannels = 132, .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280,
+     .gpu = 560},
     // FFmpeg 8
     {.major = 62, .util = 60, .start = 96, .interrupt = 216, .parameters = 16, .timeBase = 32, .pixelFormat = 44,
-     .storedChannels = 132, .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280},
+     .storedChannels = 132, .bestTime = 304, .sampleRate = 180, .channels = 388, .colorRange = 280,
+     .gpu = 560},
     // FFmpeg 7
     {.major = 61, .util = 59, .start = 96, .interrupt = 216, .parameters = 16, .timeBase = 32, .pixelFormat = 44,
-     .storedChannels = 132, .bestTime = 320, .sampleRate = 192, .channels = 412, .colorRange = 296},
+     .storedChannels = 132, .bestTime = 320, .sampleRate = 192, .channels = 412, .colorRange = 296,
+     .gpu = 560},
     // FFmpeg 6
     {.major = 60, .util = 58, .start = 64, .interrupt = 200, .parameters = 16, .timeBase = 32, .pixelFormat = 28,
-     .storedChannels = 112, .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320},
+     .storedChannels = 112, .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320,
+     .gpu = 864},
     // FFmpeg 5
     {.major = 59, .util = 57, .start = 64, .interrupt = 200, .parameters = 208, .timeBase = 16, .pixelFormat = 28,
-     .storedChannels = 112, .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320},
+     .storedChannels = 112, .bestTime = 344, .sampleRate = 208, .channels = 380, .colorRange = 320,
+     .gpu = 872},
     // FFmpeg 4
     {.major = 58, .util = 56, .start = 1088, .interrupt = 1224, .parameters = 208, .timeBase = 24, .pixelFormat = 28,
-     .storedChannels = 112, .bestTime = 408, .sampleRate = 272, .channels = 444, .colorRange = 384},
+     .storedChannels = 112, .bestTime = 408, .sampleRate = 272, .channels = 444, .colorRange = 384,
+     .gpu = 1032},
 }};
 // clang-format on
 /// The majors after the table's that are looked for, to say that one is there.
@@ -136,7 +154,7 @@ constexpr std::size_t kind = 0, codec = 4, sideData = 32, sideDataCount = 40;
 constexpr std::size_t widthAfterFormat = 28, heightAfterFormat = 32;
 } // namespace codec_parameters
 namespace av_packet {
-constexpr std::size_t time = 8, decodeTime = 16, stream = 36, flags = 40;
+constexpr std::size_t time = 8, decodeTime = 16, size = 32, stream = 36, flags = 40;
 }
 namespace av_frame {
 constexpr std::size_t data = 0, strides = 64, allData = 96, width = 104, height = 108, samples = 112, format = 116;
@@ -169,6 +187,8 @@ constexpr int forceSeek = 0x20000;
 constexpr int logInfo = 32;
 constexpr int logQuiet = -8;
 constexpr int fullRange = 2;
+constexpr int byDevice = 1;   ///< AVCodecHWConfig's methods: a codec gets the device alone
+constexpr int toThePixel = 1; ///< av_frame_apply_cropping's flags
 
 /// A tag of four characters as an error.
 constexpr int tagged(int a, char b, char c, char d) { return -(a | b << 8 | c << 16 | d << 24); }
@@ -220,6 +240,8 @@ struct FFmpeg {
     AvPacket* (*allocPacket)() = nullptr;
     void (*freePacket)(AvPacket**) = nullptr;
     const void* (*findSideData)(const void*, int, int) = nullptr; ///< from sideDataInParameters on
+    const Codec* (*findNamedDecoder)(const char*) = nullptr;
+    const HwConfig* (*codecConfig)(const Codec*, int) = nullptr;
 
     unsigned (*utilVersion)() = nullptr;
     AvFrame* (*allocFrame)() = nullptr;
@@ -238,6 +260,11 @@ struct FFmpeg {
     double (*rotation)(const std::int32_t*) = nullptr;
     int (*logLevel)() = nullptr;
     void (*setLogLevel)(int) = nullptr;
+    int (*deviceType)(const char*) = nullptr;
+    int (*createDevice)(Buffer**, int, const char*, Dictionary*, int) = nullptr;
+    int (*transfer)(AvFrame*, const AvFrame*, int) = nullptr;
+    int (*copyProperties)(AvFrame*, const AvFrame*) = nullptr;
+    int (*crop)(AvFrame*, int) = nullptr;
 };
 
 void* openLibrary(std::string_view name, int major) {
@@ -289,6 +316,8 @@ std::optional<FFmpeg> loadFFmpeg(const Layout& layout) {
     find(codec, "avcodec_flush_buffers", f.flushCodec);
     find(codec, "av_packet_alloc", f.allocPacket);
     find(codec, "av_packet_free", f.freePacket);
+    find(codec, "avcodec_find_decoder_by_name", f.findNamedDecoder);
+    find(codec, "avcodec_get_hw_config", f.codecConfig);
     if (layout.major >= sideDataInParameters)
         find(codec, "av_packet_side_data_get", f.findSideData);
     else
@@ -310,6 +339,11 @@ std::optional<FFmpeg> loadFFmpeg(const Layout& layout) {
     find(util, "av_display_rotation_get", f.rotation);
     find(util, "av_log_get_level", f.logLevel);
     find(util, "av_log_set_level", f.setLogLevel);
+    find(util, "av_hwdevice_find_type_by_name", f.deviceType);
+    find(util, "av_hwdevice_ctx_create", f.createDevice);
+    find(util, "av_hwframe_transfer_data", f.transfer);
+    find(util, "av_frame_copy_props", f.copyProperties);
+    find(util, "av_frame_apply_cropping", f.crop);
     if (!complete) return std::nullopt;
 
     const auto major = [](unsigned version) { return static_cast<int>(version >> 16U); };
@@ -500,6 +534,40 @@ void interleave(const std::uint8_t* const* planes, std::size_t channels, std::si
         }
 }
 
+/// A GPU's decoder as FFmpeg reaches it.
+struct GpuWay {
+    const char* type;   ///< of FFmpeg's device
+    std::string name{}; ///< which one; "": FFmpeg's choice
+};
+
+std::string nameOf(const GpuWay& way) { return way.name.empty() ? way.type : way.type + (" on " + way.name); }
+
+/// In the order they are tried: VA-API on each GPU (one of two may have no driver for it, or not the codec), by the X
+/// server where none may be opened (`problem`: why not), then NVIDIA's, whose driver has no VA-API.
+std::vector<GpuWay> gpuWays(std::string& problem) {
+    constexpr int firstNode = 128;
+    constexpr int mostNodes = 8;
+    std::vector<GpuWay> ways;
+    for (int i = firstNode; i < firstNode + mostNodes; ++i)
+        if (std::string node = std::format("/dev/dri/renderD{}", i); access(node.c_str(), R_OK | W_OK) == 0)
+            ways.push_back({.type = "vaapi", .name = std::move(node)});
+        else if (errno == EACCES)
+            problem = "no permission for " + node;
+    if (ways.empty()) ways.push_back({.type = "vaapi"});
+    ways.push_back({.type = "cuda"});
+    return ways;
+}
+
+/// The format of the pictures `codec` leaves on a device of this type; nullopt when it can't.
+std::optional<int> gpuFormat(const Codec* codec, int type) {
+    const auto config = [codec](int i) {
+        return gpuSeam().codecConfig ? gpuSeam().codecConfig(codec, i) : av.codecConfig(codec, i);
+    };
+    for (int i = 0; const HwConfig* const found = config(i); ++i)
+        if (found->deviceType == type && (found->methods & byDevice) != 0) return found->pixelFormat;
+    return std::nullopt;
+}
+
 class LinuxDecoder final : public Decoder {
 public:
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
@@ -543,12 +611,30 @@ private:
     [[nodiscard]] Stream streamOf(int index) const;
     /// The file's tracks of sound; nothing when it has none.
     void listSounds(MediaInfo& info);
-    [[nodiscard]] std::expected<void, std::string> startCodec(Stream& stream, unsigned threads) const;
+    [[nodiscard]] static std::expected<void, std::string> startCodec(Stream& stream, unsigned threads);
+    /// The same with a decoder on the GPU, whose pictures are in m_gpuFormat.
+    [[nodiscard]] std::expected<void, std::string> startGpu(const GpuWay& way);
+    /// A decoder for the pictures: the next of m_ways that starts, else software. The message when that doesn't either.
+    [[nodiscard]] std::expected<void, std::string> startPictures();
+    /// Has another decoder make the pictures, after the last one given.
+    [[nodiscard]] std::expected<void, std::string> leaveGpu(const std::string& why);
+    /// The pictures' decoder is the GPU's, and what happened is a reason to leave it.
+    [[nodiscard]] bool gpuFailed(int result);
+    /// A picture of the GPU's in memory.
+    [[nodiscard]] std::expected<Owned<AvFrame>, std::string> broughtBack(const AvFrame* frame) const;
+    /// Keeps a packet the GPU's decoder got.
+    void keep(Owned<AvPacket> packet);
+    /// A picture came: lets go of the packets before the key frame it needs.
+    void letGo(double time);
+    void decided(bool gpu, const std::string& how);
+    [[nodiscard]] double timeOfPacket(const Stream& stream, const AvPacket* packet) const;
     [[nodiscard]] static std::expected<void, std::string> checkPictures(const Stream& stream);
     [[nodiscard]] static Rotation rotationOf(const Stream& stream);
     /// Decodes the stream's next item from what is read; false when that takes more packets.
     [[nodiscard]] std::expected<bool, std::string> advance(Stream& stream);
     [[nodiscard]] std::expected<void, std::string> readPacket();
+    /// What the pictures' decoder gave, wherever that is.
+    [[nodiscard]] std::expected<void, std::string> pictureOf(Owned<AvFrame> frame);
     [[nodiscard]] std::expected<void, std::string> picture(Owned<AvFrame> frame);
     [[nodiscard]] ColorSpec colorOf(const AvFrame* frame, int height);
     [[nodiscard]] std::expected<void, std::string> sound(const AvFrame* frame);
@@ -582,6 +668,18 @@ private:
     bool m_allRead = false;
     Rotation m_rotation = Rotation::None;
     float m_peak = usualPeak; ///< of HDR pictures: said with some of them, for those after it too
+
+    // The pictures' decoder on the GPU.
+    std::vector<GpuWay> m_ways;         ///< those left to try, the last first
+    std::string m_way;                  ///< the one in use; "" in software
+    int m_gpuFormat = -1;               ///< its pictures'
+    bool m_gpuProven = false;           ///< a picture of it came
+    std::string m_whySoftware;          ///< what was wrong with each way tried
+    std::deque<Owned<AvPacket>> m_kept; ///< what it got since a key frame, for the decoder after it
+    std::size_t m_keptBytes = 0;
+    bool m_untilKeyFrame = false; ///< m_kept was too much: pictures start again at the next one
+    double m_lastPicture = never; ///< since the last seek
+    double m_skipTo = never;      ///< what isn't after it was given by the decoder before
 
     // The sound's conversion, and where on its stream's clock it is.
     std::unique_ptr<audio::StreamConverter> m_converter;
@@ -670,27 +768,154 @@ void LinuxDecoder::listSounds(MediaInfo& info) {
     }
 }
 
-std::expected<void, std::string> LinuxDecoder::startCodec(Stream& stream, unsigned threads) const {
-    const auto* const parameters = field<const CodecParameters*>(stream.stream, av.at.parameters);
-    const int id = field<int>(parameters, codec_parameters::codec);
-    const Codec* const codec = av.findDecoder(id);
-    if (!codec)
-        return std::unexpected{std::format("this system's FFmpeg has no decoder for it ({})", av.codecName(id))};
-    Owned<CodecContext> context{av.allocCodec(codec)};
+/// Opens `codec` for a stream, on `device` when there is one, which it takes. FFmpeg's error, or 0.
+int openCodec(Owned<CodecContext>& context, const Codec* codec, const AvStream* stream, Rational timeBase,
+              unsigned threads, Buffer* device = nullptr) {
+    const auto* const parameters = field<const CodecParameters*>(stream, av.at.parameters);
+    context.reset(av.allocCodec(codec));
+    // FFmpeg then has the codec's pictures made there, where it can.
+    if (context && device) setField(context.get(), av.at.gpu, device);
     int result = context ? av.takeParameters(context.get(), parameters) : -ENOMEM;
     if (result >= 0) {
         (void)av.setInteger(context.get(), "threads", threads, 0);
         (void)av.setText(context.get(), "flags", "+unaligned", 0); // a crop to the pixel
         // What an encoder put before a sound's start is left out by its time.
-        (void)av.setRational(context.get(), "pkt_timebase", stream.timeBase, 0);
+        (void)av.setRational(context.get(), "pkt_timebase", timeBase, 0);
         result = av.openCodec(context.get(), codec, nullptr);
     }
-    if (result < 0)
+    return std::min(result, 0);
+}
+
+int codecOf(const AvStream* stream) {
+    return field<int>(field<const void*>(stream, av.at.parameters), codec_parameters::codec);
+}
+
+std::expected<void, std::string> LinuxDecoder::startCodec(Stream& stream, unsigned threads) {
+    const int id = codecOf(stream.stream);
+    const Codec* const codec = av.findDecoder(id);
+    if (!codec)
+        return std::unexpected{std::format("this system's FFmpeg has no decoder for it ({})", av.codecName(id))};
+    Owned<CodecContext> context;
+    if (const int result = openCodec(context, codec, stream.stream, stream.timeBase, threads); result < 0)
         return std::unexpected{
             std::format("FFmpeg's decoder doesn't take it ({}): {}", av.codecName(id), describe(result, false))};
     stream.codec = std::move(context);
     stream.over = false;
     return {};
+}
+
+std::expected<void, std::string> LinuxDecoder::startGpu(const GpuWay& way) {
+    // By its name: the first decoder of a codec may be a library that has software only (AV1's).
+    const char* const name = av.codecName(codecOf(m_video.stream));
+    const Codec* const codec = av.findNamedDecoder(name);
+    const int type = av.deviceType(way.type);
+    const auto format = codec ? gpuFormat(codec, type) : std::nullopt;
+    if (!format) return std::unexpected{std::format("this system's FFmpeg can't do that with {}", name)};
+    Buffer* device = nullptr;
+    const char* const which = way.name.empty() ? nullptr : way.name.c_str();
+    const int made = gpuSeam().createDevice
+                         ? gpuSeam().createDevice(reinterpret_cast<void**>(&device), type, which, nullptr, 0)
+                         : av.createDevice(&device, type, which, nullptr, 0);
+    if (made < 0) return std::unexpected{"no such device, or no driver: " + describe(made, false)};
+    Owned<CodecContext> context;
+    // One thread: more only hold pictures back.
+    if (const int result = openCodec(context, codec, m_video.stream, m_video.timeBase, 1, device); result < 0)
+        return std::unexpected{describe(result, false)};
+    m_video.codec = std::move(context);
+    m_video.over = false;
+    m_gpuFormat = *format;
+    return {};
+}
+
+void LinuxDecoder::decided(bool gpu, const std::string& how) {
+    log::info("video: its pictures are decoded {}{}", gpu ? "on the GPU, by " : "in software: ", how);
+    if (gpuSeam().decided) gpuSeam().decided(gpu, how);
+}
+
+std::expected<void, std::string> LinuxDecoder::startPictures() {
+    m_gpuProven = false;
+    while (!m_ways.empty() && !m_cancelled) {
+        const GpuWay way = std::move(m_ways.back());
+        m_ways.pop_back();
+        const auto started = startGpu(way);
+        m_way = nameOf(way);
+        if (started) return {};
+        m_whySoftware += std::format("{}{}: {}", m_whySoftware.empty() ? "" : "; ", m_way, started.error());
+    }
+    m_way.clear();
+    if (m_cancelled) return std::unexpected{std::string{"cancelled"}};
+    decided(false, m_whySoftware);
+    return startCodec(
+        m_video, m_interval > slowPictures ? 1U : std::clamp(std::thread::hardware_concurrency(), 1U, mostThreads));
+}
+
+std::expected<void, std::string> LinuxDecoder::leaveGpu(const std::string& why) {
+    m_whySoftware += std::format("{}{}: {}", m_whySoftware.empty() ? "" : "; ", m_way, why);
+    // One that worked and stopped has a reason the others are likely to share (the driver was reset).
+    if (m_gpuProven) m_ways.clear();
+    m_video.codec.reset();
+    m_untilKeyFrame = m_kept.empty() && m_lastPicture != never;
+    std::ranges::move(m_video.packets, std::back_inserter(m_kept));
+    m_video.packets = std::exchange(m_kept, {});
+    m_keptBytes = 0;
+    m_video.endSent = false;
+    m_video.spoiled = 0;
+    m_skipTo = m_lastPicture;
+    return startPictures();
+}
+
+bool LinuxDecoder::gpuFailed(int result) {
+    if (m_way.empty()) return false;
+    if (result == endOfFile) return !m_gpuProven;
+    // A damaged packet is no reason once it works, but many are: software gets more out of them.
+    return result != invalidData || !m_gpuProven || m_video.spoiled >= mostSpoiled;
+}
+
+std::expected<Owned<AvFrame>, std::string> LinuxDecoder::broughtBack(const AvFrame* frame) const {
+    // FFmpeg goes on in software by itself, on this one thread.
+    if (field<int>(frame, av_frame::format) != m_gpuFormat)
+        return std::unexpected{std::string{"it doesn't decode this kind of picture"}};
+    Owned<AvFrame> copy{av.allocFrame()};
+    int result = -ENOMEM;
+    if (copy)
+        result = gpuSeam().transfer ? gpuSeam().transfer(copy.get(), frame, 0) : av.transfer(copy.get(), frame, 0);
+    if (result >= 0) result = av.copyProperties(copy.get(), frame);
+    if (result >= 0) result = av.crop(copy.get(), toThePixel);
+    if (result < 0) return std::unexpected{"its picture can't be had: " + describe(result, false)};
+    if (auto known = pictureFormat(field<int>(copy.get(), av_frame::format)); !known)
+        return std::unexpected{std::move(known.error())};
+    return copy;
+}
+
+double LinuxDecoder::timeOfPacket(const Stream& stream, const AvPacket* packet) const {
+    auto time = field<std::int64_t>(packet, av_packet::time);
+    if (time == noTime) time = field<std::int64_t>(packet, av_packet::decodeTime);
+    return time == noTime ? never : secondsOf(stream, time);
+}
+
+void LinuxDecoder::keep(Owned<AvPacket> packet) {
+    const bool key = (field<int>(packet.get(), av_packet::flags) & keyFrame) != 0;
+    // Without the key frame before them the others are of no use; a file may not mark its first ones.
+    if (m_kept.empty() && !key && m_lastPicture != never) return;
+    // Nor without a time: which of their pictures were given couldn't be told.
+    if (m_gpuProven && timeOfPacket(m_video, packet.get()) == never) return;
+    m_keptBytes += static_cast<std::size_t>(std::max(0, field<int>(packet.get(), av_packet::size)));
+    m_kept.push_back(std::move(packet));
+    if (m_keptBytes <= mostKept || !m_gpuProven) return;
+    m_kept.clear();
+    m_keptBytes = 0;
+}
+
+void LinuxDecoder::letGo(double time) {
+    const auto needed = std::ranges::find_if(m_kept | std::views::reverse, [&](const Owned<AvPacket>& packet) {
+        return (field<int>(packet.get(), av_packet::flags) & keyFrame) != 0 &&
+               timeOfPacket(m_video, packet.get()) <= time;
+    });
+    if (needed == std::ranges::rend(m_kept)) return;
+    const auto from = std::prev(needed.base());
+    for (auto packet = m_kept.begin(); packet != from; ++packet)
+        m_keptBytes -= static_cast<std::size_t>(std::max(0, field<int>(packet->get(), av_packet::size)));
+    m_kept.erase(m_kept.begin(), from);
 }
 
 std::expected<void, std::string> LinuxDecoder::checkPictures(const Stream& stream) {
@@ -745,10 +970,14 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
         if (rate.numerator > 0 && rate.denominator > 0)
             m_interval = info.frameInterval = static_cast<double>(rate.denominator) / rate.numerator;
         info.rotation = m_rotation = rotationOf(m_video);
-        const unsigned threads =
-            m_interval > slowPictures ? 1U : std::clamp(std::thread::hardware_concurrency(), 1U, mostThreads);
+        if (gpuSeam().softwareOnly) {
+            m_whySoftware = "asked for";
+        } else {
+            m_ways = gpuWays(m_whySoftware);
+            std::ranges::reverse(m_ways);
+        }
         auto started = checkPictures(m_video);
-        if (started) started = startCodec(m_video, threads);
+        if (started) started = startPictures();
         if (!started) return std::unexpected{what + ", its pictures: " + started.error()};
     }
     if (info.hasAudio) {
@@ -829,10 +1058,7 @@ std::expected<void, std::string> LinuxDecoder::readPacket() {
     if (index != m_video.index && index != m_audio.index) return {};
     Stream& stream = index == m_video.index ? m_video : m_audio;
     if (stream.endSent || stream.over) return {};
-    auto time = field<std::int64_t>(packet.get(), av_packet::time);
-    if (time == noTime) time = field<std::int64_t>(packet.get(), av_packet::decodeTime);
-    if (time != noTime) {
-        const double seconds = secondsOf(stream, time);
+    if (const double seconds = timeOfPacket(stream, packet.get()); seconds != never) {
         m_readUntil = std::max(m_readUntil, seconds);
         stream.read = std::max(stream.read, seconds);
     }
@@ -847,18 +1073,27 @@ std::expected<bool, std::string> LinuxDecoder::advance(Stream& stream) {
         int result = frame ? av.receiveFrame(stream.codec.get(), frame.get()) : -ENOMEM;
         if (result >= 0) {
             stream.spoiled = 0;
-            if (auto made = &stream == &m_video ? picture(std::move(frame)) : sound(frame.get()); !made)
+            if (auto made = &stream == &m_video ? pictureOf(std::move(frame)) : sound(frame.get()); !made)
                 return std::unexpected{std::move(made.error())};
             continue;
         }
-        if (result == endOfFile) {
+        const bool onGpu = &stream == &m_video && !m_way.empty();
+        if (result == endOfFile && !(onGpu && gpuFailed(result))) {
             stream.over = true;
             break;
         }
         if (result == again) {
-            if (!stream.packets.empty()) {
-                result = av.sendPacket(stream.codec.get(), stream.packets.front().get());
+            if (onGpu && !m_gpuProven && (m_kept.size() >= mostBeforeAPicture || m_keptBytes > mostKept)) {
+                result = endOfFile; // it takes everything and gives nothing
+            } else if (!stream.packets.empty()) {
+                Owned<AvPacket> packet = std::move(stream.packets.front());
                 stream.packets.pop_front();
+                if (&stream == &m_video && m_untilKeyFrame) {
+                    if ((field<int>(packet.get(), av_packet::flags) & keyFrame) == 0) continue;
+                    m_untilKeyFrame = false;
+                }
+                result = av.sendPacket(stream.codec.get(), packet.get());
+                if (onGpu) keep(std::move(packet));
             } else if (!stream.endSent && allRead(stream)) {
                 stream.endSent = true;
                 result = av.sendPacket(stream.codec.get(), nullptr);
@@ -866,6 +1101,11 @@ std::expected<bool, std::string> LinuxDecoder::advance(Stream& stream) {
                 return false;
             }
             if (result >= 0) continue;
+        }
+        if (onGpu && gpuFailed(result)) {
+            auto left = leaveGpu(result == endOfFile ? "it gives no picture" : describe(result, false));
+            if (!left) return std::unexpected{std::move(left.error())};
+            continue;
         }
         if (result != invalidData || ++stream.spoiled > mostSpoiled)
             return std::unexpected{"FFmpeg's decoder failed: " +
@@ -900,6 +1140,22 @@ ColorSpec LinuxDecoder::colorOf(const AvFrame* frame, int height) {
     if (screen > 0 || pixel > 0) m_peak = hdrPeak(pixel, screen);
     color.peak = m_peak;
     return color;
+}
+
+std::expected<void, std::string> LinuxDecoder::pictureOf(Owned<AvFrame> frame) {
+    if (!m_way.empty()) {
+        auto copy = broughtBack(frame.get());
+        if (!copy) return leaveGpu(copy.error());
+        frame = std::move(*copy);
+        if (!m_gpuProven) decided(true, m_way);
+        m_gpuProven = true;
+    }
+    const double time = timeOf(m_video, frame.get(), m_interval);
+    if (time <= m_skipTo) return {};
+    m_skipTo = never;
+    m_lastPicture = time;
+    if (!m_way.empty()) letGo(time);
+    return picture(std::move(frame));
 }
 
 std::expected<void, std::string> LinuxDecoder::picture(Owned<AvFrame> frame) {
@@ -1026,6 +1282,8 @@ void LinuxDecoder::dropPictures() {
     if (!m_video.stream) return;
     setField(m_video.stream, av.at.timeBase + av_stream::discard, discardAll);
     m_video = Stream{};
+    m_way.clear();
+    m_kept.clear();
 }
 
 bool LinuxDecoder::go(const Stream& by, double seconds) {
@@ -1034,7 +1292,10 @@ bool LinuxDecoder::go(const Stream& by, double seconds) {
     if (av.seekFrame(m_format.get(), by.index, std::llround(ticks), seekBackward) < 0) return false;
     m_readUntil = never;
     m_allRead = false;
-    m_soundFrom = never;
+    m_soundFrom = m_lastPicture = m_skipTo = never;
+    m_kept.clear();
+    m_keptBytes = 0;
+    m_untilKeyFrame = false;
     for (Stream* stream : {&m_video, &m_audio}) {
         if (!stream->stream) continue;
         av.flushCodec(stream->codec.get());

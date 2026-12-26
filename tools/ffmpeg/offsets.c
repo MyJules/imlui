@@ -20,6 +20,7 @@ SAME(AVFormatContext, streams, 48);
 SAME(AVIOContext, buffer, 8);
 SAME(AVPacket, pts, 8);
 SAME(AVPacket, dts, 16);
+SAME(AVPacket, size, 32);
 SAME(AVPacket, stream_index, 36);
 SAME(AVPacket, flags, 40);
 SAME(AVFrame, data, 0);
@@ -37,6 +38,9 @@ SAME(AVChannelLayout, nb_channels, 4);
 #endif
 SAME(AVFrameSideData, data, 8);
 SAME(AVDictionaryEntry, value, 8);
+SAME(AVCodecHWConfig, pix_fmt, 0);
+SAME(AVCodecHWConfig, methods, 4);
+SAME(AVCodecHWConfig, device_type, 8);
 SAME(AVMasteringDisplayMetadata, max_luminance, 72);
 SAME(AVMasteringDisplayMetadata, has_luminance, 84);
 SAME(AVContentLightMetadata, MaxCLL, 0);
@@ -57,6 +61,10 @@ _Static_assert(AV_PKT_DATA_DISPLAYMATRIX == 5 && AV_DISPOSITION_ATTACHED_PIC == 
                    AVDISCARD_DEFAULT == 0 && AVSEEK_FLAG_BACKWARD == 1 && AV_PKT_FLAG_KEY == 1 &&
                    AVSEEK_SIZE == 0x10000 && AVSEEK_FORCE == 0x20000,
                "flags");
+
+_Static_assert(AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX == 1 && AV_FRAME_CROP_UNALIGNED == 1 && AV_PIX_FMT_NONE == -1 &&
+                   AV_HWDEVICE_TYPE_NONE == 0,
+               "decoding on the GPU");
 
 // Next to one another in every version: one of them is in the row.
 #define AFTER(type, field, other, bytes)                                                                               \
@@ -88,10 +96,11 @@ int main(void) {
 #endif
     printf("{.major = %d, .util = %d, .start = %zu, .interrupt = %zu, .parameters = %zu, .timeBase = %zu, "
            ".pixelFormat = %zu, .storedChannels = %zu, .bestTime = %zu, .sampleRate = %zu, .channels = %zu, "
-           ".colorRange = %zu},\n",
+           ".colorRange = %zu, .gpu = %zu},\n",
            LIBAVFORMAT_VERSION_MAJOR, LIBAVUTIL_VERSION_MAJOR, offsetof(AVFormatContext, start_time),
            offsetof(AVFormatContext, interrupt_callback), offsetof(AVStream, codecpar), offsetof(AVStream, time_base),
            offsetof(AVCodecParameters, format), storedChannels, offsetof(AVFrame, best_effort_timestamp),
-           offsetof(AVFrame, sample_rate), channels, offsetof(AVFrame, color_range));
+           offsetof(AVFrame, sample_rate), channels, offsetof(AVFrame, color_range),
+           offsetof(AVCodecContext, hw_device_ctx));
     return 0;
 }

@@ -4052,12 +4052,14 @@ nothing.
 - **In software when the device's decoder can't**: a device has a few hardware decoders for all its apps (the emulator's
   run out at three or four). With none left, or one that fails twice or gives nothing, Android's own (`c2.android.*`,
   `OMX.google.*` on Android 10) takes over, for this video; that one failing too is an error. The log says so
-  (`video: in software`).
+  (`video: in software`), and names the codec of the pictures
+  (`video: its pictures are decoded by c2.android.avc.decoder`; `c2.android.` and `OMX.google.` are the software ones).
+  A device's decoder whose pictures have a layout imlui can't read makes way for it too.
 - **In the background** the app's audio device stops, so a video's clock does, its ring fills and the decode thread
   waits.
 
 **Linux' decoder** (`platform/linux.cpp`): the system's FFmpeg, `libavformat` to take the file apart (files, bytes, its
-own http and https) and a `libavcodec` decoder for each stream, in software.
+own http and https) and a `libavcodec` decoder for each stream, the pictures' on the GPU where that works.
 
 - **Loaded, not linked, and no header of it**: `dlopen` when a video opens, on the decode thread (a distribution's build
   brings some fifty libraries along, the better part of a second from a cold disk). Without them an open fails with what to
@@ -4067,10 +4069,29 @@ own http and https) and a `libavcodec` decoder for each stream, in software.
   move them within one. The newest installed is taken, a major that isn't in the table is refused, and a library whose
   version isn't its file name's too. **A new major** needs a row: `tools/ffmpeg/offsets.c`, compiled with its headers,
   prints it, and doesn't compile when something moved that the decoder has as a constant.
+- **Pictures are decoded on the GPU by default, software is the backup** it falls to by itself. FFmpeg gets a device
+  (`av_hwdevice_ctx_create`) with the codec, decodes there, and each picture is copied back to memory
+  (`av_hwframe_transfer_data`: NV12, or P010 for 10 bits), from where on all is as in software.
+  - **The ways, in order**: VA-API on each `/dev/dri/renderD*` the user may open (of two GPUs one may have no driver for
+    it, or not the codec), without any the one FFmpeg finds itself (through the X server); then FFmpeg's `cuda`, as
+    NVIDIA's own driver has no VA-API. Not VDPAU, which is on its way out, nor Vulkan's video, which only new FFmpegs
+    and drivers have.
+  - **What moves on to the next way**: FFmpeg built without it, no device or driver, no permission, a picture in
+    another format than the device's (FFmpeg goes on in software by itself when the GPU has no decoder for a profile
+    or a size, on one thread), an error, a picture that can't be copied or has a format imlui can't show, 100 packets or
+    a whole file without a picture. After the last way: software, on up to 8 threads. Once a picture came, a failure
+    (a driver that was reset) goes to software at once, for the rest of the video; packets the file has damaged are left
+    out as in software, up to 100 in a row.
+  - **Nothing is missing and nothing is read again**: the packets since the key frame the last picture needs are kept
+    (up to 32 MB; with more, the pictures go on at the next key frame), given to the next decoder, and what was shown
+    before is left out.
+  - **Which it is, and why software**, is in the log at `info`: `video: its pictures are decoded on the GPU, by vaapi on
+    /dev/dri/renderD128`. A test has each step fail through `imlui.features.video.linux_gpu`, a module of the Linux
+    build alone.
 - **The order of the times** as on Android: the packets the other stream isn't ready for wait in a queue, a stream
   shorter than the other gets its end once the file is read past it, one with a gap of more than 10 s is silent.
-- **Pictures** aren't copied: a `Frame` holds the decoder's `AVFrame`. Planar YUV 4:2:0, 4:2:2 and 4:4:4 in 8, 10 and
-  12 bits, NV12, P010, YUY2, BGRA and RGBA, known by their names, as the numbers move with FFmpeg's versions; anything
+- **Pictures** aren't copied but for the GPU's: a `Frame` holds the decoder's `AVFrame`. Planar YUV 4:2:0, 4:2:2 and
+  4:4:4 in 8, 10 and 12 bits, NV12, P010, YUY2, BGRA and RGBA, known by their names, as the numbers move with FFmpeg's versions; anything
   else (gray, planar RGB) is an error at the open, and so is Dolby Vision without a picture for other screens. Up to 8 threads decode a video's pictures, one
   when they last longer than 0.2 s, as each thread holds a picture back.
 - **Sound** is interleaved and goes through `imlui.features.audio.converter`, its time counted, so libswresample isn't

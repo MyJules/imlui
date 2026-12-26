@@ -425,6 +425,11 @@ error, that video isn't supported there yet (sound alone, below, plays).
   the one combination to count on.
   Windows has more (MOV, WMV, and HEVC, VP9 or AV1 where their Store extension is installed), Android too (WebM with VP9
   and Opus, HEVC, what else the device has), FFmpeg nearly everything, and browsers WebM; a file it has no decoder for is an `onError`.
+- **On Linux the GPU decodes the pictures**, through FFmpeg: VA-API (the driver of an Intel or AMD GPU, for some
+  distributions a package of its own), or NVIDIA's own decoder. Whatever is missing or fails, software takes over by
+  itself, in the middle of a video too; no setting, and no `onError`. The log says which it is and why
+  ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)). The pictures
+  are still copied back to memory to be drawn.
 - **HDR and 10 bits a color** (what many phones record) are shown on Windows, Android and Linux as on a screen without
   HDR: HDR10 and HLG are brought into its brightness, BT.2020's colors into its own ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
   Paper white comes out a little darker than the brightest there is, so highlights still show. A screen's own HDR isn't

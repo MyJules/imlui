@@ -178,7 +178,6 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    Tried in WSL2 with FFmpeg 4.4, 5.1, 6.1, 7.1, 8.0, 8.1 and 9.1: files, resources, a local HTTP server that stalls,
    drops connections and never answers; MP4, MKV, WebM, MPEG-TS, HEVC, VP9 and AV1. Not tried: a real Linux desktop and its
    sound output, https to a real server, ARM, Fedora's `ffmpeg-free`. Left:
-   - **Decoding on the GPU** (VA-API), as on Windows.
    - **A row in the table of offsets for each new major of FFmpeg**, about one a year (`tools/ffmpeg/offsets.c` prints
      it): until then an app refuses that version.
    - **Looking up a server's name** can't be cancelled: closing such a video doesn't wait, its thread ends when the
@@ -219,10 +218,20 @@ checked before the next:
      italics (the themes' fonts have none), WebVTT's places and styles. *Decided* 2026-12-26: `subtitles` stays files
      only (imlui has no HTTP of its own), not a URL for now.
 3. **Decoding on the GPU** (*decided* 2026-12-25: the GPU's decoder is the default, the software one is the backup
-   it falls to by itself): Windows (Media Foundation over a Direct3D device) and Linux (VA-API) decode in software
-   today; Android asks for the device's decoder first already, and the browser chooses its own. First the decoding
-   itself, the pictures still copied to memory; pictures that stay on the GPU up to the screen are a second step,
-   looked into per renderer before it is built.
+   it falls to by itself). First the decoding itself, the pictures still copied to memory; pictures that stay on the
+   GPU up to the screen are a second step, looked into per renderer before it is built.
+   - **Windows** (Media Foundation over a Direct3D device) decodes in software today.
+   - **Linux**: done ([changelog](changelog.md)), VA-API and NVIDIA's own decoder. Run on real GPUs, but in WSL2
+     only: NVIDIA's through its Linux library, VA-API on an NVIDIA and an AMD one through Mesa's driver over Direct3D 12
+     (where the AMD one gave wrong pictures for a 10-bit AV1 clip, in FFmpeg's own program too). Not tried: a real Linux
+     desktop with Intel's or Mesa's own VA-API drivers, VA-API through the X server ([how to](development.md#building-on-linux)).
+   - **Android** asks for the device's decoder first already, and the browser chooses its own. Open on Android: a
+     device whose decoder takes a 10-bit video but doesn't give 10 bits into memory gets Android's software decoder,
+     when that gives them, before its own with 8 bits: the better colors rather than the GPU. Tried on the
+     API 36 emulator, not on a phone.
+   - **Without the copy, on Linux** (looked into, not built): OpenGL, the default there, can draw a VA-API picture as it is
+     (DRM PRIME to an `EGLImage`) when the window's context is EGL's, as on Wayland; SDL makes a GLX one on X11
+     unless told otherwise. SDL_GPU can't: its public API takes no texture, memory or handle from outside.
 4. **Streaming**, looked into first and then decided: what of HLS and DASH the systems already play.
 
 Found by using `Video` and the audio feature from an app (2026-12-25), what is left:
