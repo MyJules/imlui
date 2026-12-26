@@ -6,6 +6,10 @@ imlui_feature(video DEPENDS audio
               DESCRIPTION "the Video element: files, the app's resources and URLs, with the system's decoders (Windows, Android, Linux with FFmpeg, a browser's)"
               NAMES Video)
 
+# What converts a picture's colors on the GPU.
+imlui_add_shader(shaders/picture.slang MODULE imlui.features.video.picture_shader_code
+                 NAMESPACE imlui::video::picture_shader_code OUTPUT picture_shader_code.cppm)
+
 # What plays a video (playback.cppm), with the modules: imlui's player with the platform's decoder (platform.cppm), or in
 # a browser the browser. There the player's modules are compiled too, but nothing imports them, so no page has them: it
 # has no threads, and they would need some.

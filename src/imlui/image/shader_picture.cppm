@@ -14,20 +14,23 @@ import std;
 
 import imgui;
 import imlui.runtime.context_key;
+import zstd;
 
 export namespace imlui {
 
-/// A fragment shader in the forms the renderers take; an empty one leaves that renderer out. It gets the vertex's tint
-/// and uv, up to ShaderPicture::mostPlanes textures (as many as it says) and four-float constants, by the names and
-/// places features/video/shaders/picture.frag has them; tools/shaders/build.ps1 makes the forms from one source. It
-/// lives as long as the program: the renderers know it by its address.
+/// A fragment shader in the forms the renderers take, each one zstd frame; an empty one leaves that renderer out. It
+/// gets the vertex's tint and uv, up to ShaderPicture::mostPlanes textures (as many as it says) and four-float
+/// constants, as shaders/shader_picture.slang declares them; imlui_add_shader (cmake/ImluiShaders.cmake) makes the
+/// forms from one source in Slang. It lives as long as the program: the renderers know it by its address.
 struct PictureShader {
-    std::string_view name; ///< for messages
-    std::span<const std::uint8_t> spirv;
-    std::span<const std::uint8_t> dxbc;
-    std::string_view glsl; ///< without #version and precision
+    std::string_view name;               ///< for messages
+    std::span<const std::uint8_t> spirv; ///< Vulkan's
+    std::span<const std::uint8_t> dxil;  ///< Direct3D 12's
+    std::span<const std::uint8_t> glsl;  ///< OpenGL's, without #version and precision
     int textures = 1;
 };
+/// The form out of its frame; empty when it isn't one.
+[[nodiscard]] std::vector<std::uint8_t> shaderCode(std::span<const std::uint8_t> form);
 
 /// A plane's texture: its size, and what a pixel of it has.
 struct PlaneFormat {
@@ -106,6 +109,13 @@ std::vector<ContextShaderPictures> contextShaderPictures;
 std::uint64_t shaderPicturesStarted = 0;
 
 } // namespace
+
+std::vector<std::uint8_t> shaderCode(std::span<const std::uint8_t> form) {
+    const auto frame = std::as_bytes(form);
+    std::vector<std::uint8_t> code(zstd::contentSize(frame).value_or(0));
+    if (!code.empty() && !zstd::decompress(frame, std::as_writable_bytes(std::span{code}))) code.clear();
+    return code;
+}
 
 void ShaderPicture::end(ImDrawList& list) {
     // Null with a test's renderer, which has no state.

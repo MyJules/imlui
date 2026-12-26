@@ -355,7 +355,8 @@ const OpenGLShaderPictures::Program* OpenGLShaderPictures::programOf(const Pictu
         gl.deleteShader(part); // with the program
     };
     add(GL_VERTEX_SHADER, planeVertexShader);
-    add(GL_FRAGMENT_SHADER, shader.glsl);
+    const std::vector<std::uint8_t> glsl = shaderCode(shader.glsl);
+    add(GL_FRAGMENT_SHADER, {reinterpret_cast<const char*>(glsl.data()), glsl.size()});
     gl.bindAttribLocation(name, 0, "position");
     gl.bindAttribLocation(name, 1, "at");
     gl.bindAttribLocation(name, 2, "color");

@@ -2,8 +2,9 @@
 //
 // ImGui's backend gives a draw callback the device alone, so the renderer says what it records into (recordsInto()),
 // for every window it draws. A callback binds the shader's pipeline, the constants and the planes after the first; the
-// first is the draw command's texture, which the backend binds itself. The vertex shader is ImGui's own, as are the
-// buffers, the viewport and its constants, which a change of the pipeline leaves as they are.
+// first is the draw command's texture, which the backend binds itself. The buffers, the viewport and the vertices'
+// constants are ImGui's, which a change of the pipeline leaves as they are. So is the vertex shader on Vulkan; on
+// Direct3D 12 it is shaders/picture_vertex.slang, which does the same in DXIL.
 module;
 
 #include <SDL3/SDL_gpu.h>
@@ -17,6 +18,7 @@ import std;
 import imlui.diag.cache_registry;
 import imlui.image.shader_picture;
 import imlui.log;
+import imlui.platform.picture_vertex_code;
 
 export namespace imlui::platform {
 
@@ -286,16 +288,23 @@ SDL_GPUGraphicsPipeline* GpuShaderPictures::pipelineOf(const PictureShader& shad
 
     const std::string_view driver = SDL_GetGPUDeviceDriver(state.device);
     const bool vulkan = driver == "vulkan";
-    const std::span<const std::uint8_t> code = vulkan                   ? shader.spirv
-                                               : driver == "direct3d12" ? shader.dxbc
-                                                                        : std::span<const std::uint8_t>{};
+    // Direct3D 12's device takes DXIL whatever its creation named, but for a driver without shader model 6.
+    const bool direct3D12 =
+        driver == "direct3d12" && (SDL_GetGPUShaderFormats(state.device) & SDL_GPU_SHADERFORMAT_DXIL) != 0;
+    const std::vector<std::uint8_t> code = shaderCode(vulkan       ? shader.spirv
+                                                      : direct3D12 ? shader.dxil
+                                                                   : std::span<const std::uint8_t>{});
     if (code.empty()) return nullptr; // Metal
+    std::vector<std::uint8_t> vertices12;
+#if defined(_WIN32)
+    if (direct3D12) vertices12 = shaderCode(picture_vertex_code::dxil);
+#endif
     SDL_GPUShaderCreateInfo info{};
     info.entrypoint = "main";
-    info.format = vulkan ? SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPU_SHADERFORMAT_DXBC;
+    info.format = vulkan ? SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPU_SHADERFORMAT_DXIL;
     info.stage = SDL_GPU_SHADERSTAGE_VERTEX;
-    info.code = vulkan ? spirv_vertex : dxbc_vertex;
-    info.code_size = vulkan ? sizeof spirv_vertex : sizeof dxbc_vertex;
+    info.code = vulkan ? spirv_vertex : vertices12.data();
+    info.code_size = vulkan ? sizeof spirv_vertex : vertices12.size();
     info.num_uniform_buffers = 1;
     SDL_GPUShader* const vertex = SDL_CreateGPUShader(state.device, &info);
     info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;

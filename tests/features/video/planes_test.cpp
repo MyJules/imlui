@@ -6,11 +6,13 @@
 import std;
 
 import imgui;
+import imlui.features.video.color;
 import imlui.features.video.convert;
 import imlui.features.video.frame;
 import imlui.features.video.planes;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
+import imlui.image.shader_picture;
 import imlui.runtime.main_thread;
 import imlui.runtime.frame_request;
 import imlui.test.fake_shader;
@@ -202,4 +204,20 @@ TEST(VideoPlanes, NoLargerThanTheDeviceTakes) {
     EXPECT_EQ(s.red(), 90);
     EXPECT_NE(s.presenter.error(), "");
     EXPECT_NE(s.presenter.shader(), nullptr);
+}
+
+// Its compiled forms come out of their frames, and what is no frame gives nothing.
+TEST(VideoPlanes, TheShaderHasItsForms) {
+    const auto startsWith = [](std::span<const std::uint8_t> form, std::string_view start) {
+        const std::vector<std::uint8_t> code = imlui::shaderCode(form);
+        return code.size() > start.size() && std::ranges::equal(start, code | std::views::take(start.size()), {}, {},
+                                                                [](std::uint8_t b) { return static_cast<char>(b); });
+    };
+    EXPECT_TRUE(startsWith(pictureShader.spirv, std::string_view{"\x03\x02\x23\x07", 4}));
+    EXPECT_TRUE(startsWith(pictureShader.glsl, "uniform "));
+#if defined(_WIN32)
+    EXPECT_TRUE(startsWith(pictureShader.dxil, "DXBC")) << "the container's name, DXIL's too";
+#endif
+    EXPECT_TRUE(imlui::shaderCode({}).empty());
+    EXPECT_TRUE(imlui::shaderCode(pictureShader.spirv.first(20)).empty());
 }
