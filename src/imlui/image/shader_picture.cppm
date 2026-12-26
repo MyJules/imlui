@@ -108,7 +108,8 @@ std::uint64_t shaderPicturesStarted = 0;
 } // namespace
 
 void ShaderPicture::end(ImDrawList& list) {
-    list.AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
+    // Null with a test's renderer, which has no state.
+    if (const auto reset = ImGui::GetPlatformIO().DrawCallback_ResetRenderState) list.AddCallback(reset, nullptr);
 }
 
 ShaderPictures* shaderPictures() {

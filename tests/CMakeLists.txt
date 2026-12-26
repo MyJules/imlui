@@ -397,12 +397,12 @@ imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material f
                         SOURCES features/video/convert_test.cpp features/video/codec_picture_test.cpp
                                 features/video/mp4_edits_test.cpp features/video/subtitles_test.cpp
                                 features/video/picture_test.cpp
-                                features/video/playback_test.cpp
+                                features/video/playback_test.cpp features/video/planes_test.cpp
                                 features/video/player_test.cpp features/video/video_test.cpp
                                 features/video/decoder_test.cpp features/video/sound_decoder_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
-                                                 FILES features/video/fake_video.cppm)
+                                                 FILES features/video/fake_video.cppm features/video/fake_shader.cppm)
 # What is Windows' own: its decoder on the GPU, and devices for it that fail.
 if(WIN32)
     target_sources(imlui_feature_video_tests PRIVATE features/video/gpu_decoder_test.cpp
@@ -414,6 +414,17 @@ target_compile_definitions(imlui_feature_video_tests PRIVATE
 if(LINUX) # its decoder on the GPU, a made-up one and this machine's
     target_sources(imlui_feature_video_tests PRIVATE features/video/linux_gpu_test.cpp)
 endif()
+# Its pictures through the shader, on each renderer: a program of its own, as it opens windows.
+add_executable(imlui_video_shader_tests features/video/shader_test.cpp)
+target_link_libraries(imlui_video_shader_tests PRIVATE imlui ext::gtest_main)
+imlui_set_features(imlui_video_shader_tests video)
+imlui_set_skins(imlui_video_shader_tests material)
+imlui_set_warnings(imlui_video_shader_tests)
+imlui_set_hardening(imlui_video_shader_tests)
+target_compile_definitions(imlui_video_shader_tests PRIVATE
+                           IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
+gtest_discover_tests(imlui_video_shader_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
+                     PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 # Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine: shaped alone, in rich text (its
 # Markdown too) and in the editors.
 add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp
@@ -566,7 +577,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests
                    imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
-                   imlui_feature_video_tests imlui_audio_wav_only_tests imlui_core_only_tests)
+                   imlui_feature_video_tests imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
