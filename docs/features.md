@@ -436,6 +436,8 @@ error, that video isn't supported there yet (sound alone, below, plays).
   itself, in the middle of a video too; no setting, and no `onError`. The log says which it is and why
   ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)). The pictures
   are still copied back to memory to be drawn.
+- **On Android** the device's decoder is asked first, Android's own in software is the backup. The colors are converted on
+  the GPU by a shader, HDR's too, on Vulkan as on OpenGL ES, or by the processor where the renderer can't.
 - **Which it is, a script reads too**: [`decoding`](elements.md#video), `"gpu"`, `"software"` or `"unknown"`, on
   Windows, Linux and Android. A browser doesn't tell.
 - **HDR and 10 bits a color** (what many phones record) are shown on Windows, Android and Linux as on a screen without

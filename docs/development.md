@@ -859,7 +859,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   OpenGL, Vulkan and Direct3D 12 and compares the window's pixels with the CPU's conversion: every layout, depth, matrix
   and transfer, odd sizes, the clips of `data/`; then a clip rect, a popup, a torn-off window, a lost device. A
   renderer that doesn't start is skipped. The windows are hidden, but Vulkan's (it has no picture for a hidden one),
-  which doesn't take the focus. `features/video/planes_test.cpp` has the fallback, without a GPU (`fake_shader.cppm`).
+  which doesn't take the focus. No Android build runs it by itself: linked into an app's `main` with the clips on the device it does (its
+  torn-off window aside, which Android hasn't). `features/video/planes_test.cpp` has the fallback, without a GPU (`fake_shader.cppm`), and the half floats.
 - `gpu_texture_uploads_test.cpp` (label `gl`: it makes an SDL_GPU device without a window, through
   `imlui.test.gpu_device`, and skips without one) checks `GpuTextureUploader`, the SDL_GPU renderer's batched texture
   uploads: a few new textures in one submission from a staging buffer their size, 331 new 96 x 96 ones in as many
