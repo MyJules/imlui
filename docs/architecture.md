@@ -706,7 +706,8 @@ so its `draw()` only keeps the draw data and creates, updates and destroys the t
 A frame's texture uploads go in a batch (`imlui.platform.gpu_texture_uploads`, `GpuTextureUploader`, one per attached
 device) through one staging buffer it keeps: the batch's size rounded up to a power of two, at least 256 KiB and at
 most 1 MiB (`maxStagingBytes`). A batch that fits is one command buffer with one copy pass; a larger one takes several,
-each written only once the GPU is done with the one before (its fence), and a texture larger than the buffer goes in
+each written only once the GPU is done with the one before (its fence, which is never released before it signaled: SDL
+would give it to the next submission, on Vulkan while it is still in flight), and a texture larger than the buffer goes in
 bands of rows. Rows are laid out as Direct3D 12 copies them without a buffer of SDL's own (256-byte rows, 512-byte
 offsets). `imgui_impl_sdlgpu3` submits a command buffer for each texture, from one transfer buffer mapped with
 cycling, so an app showing hundreds of new images while the GPU was busy had hundreds of command buffers and buffer

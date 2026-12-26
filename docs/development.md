@@ -866,7 +866,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   submissions as the 1 MiB buffer takes, a texture larger than it in bands of rows, odd sizes, partial updates by
   `Updates` and by `UpdateRect`, `WantDestroy` only after an unused frame, a 1920 x 1080 texture updated in one submission each
   time and its buffer released with it, large updates sharing a submission, their buffer's bound, and a texture the device can't make failing
-  the batch, each texture's pixels read back from the GPU. `GpuTextureUploadsWindowTest` draws 331 new images in a frame of a hidden window on SDL_GPU with the GPU kept
+  the batch, each texture's pixels read back from the GPU. `GpuTextureUploadsGrowthTest` has new images in frames in a row, on Vulkan and Direct3D 12, while the
+  staging buffer grows. `GpuTextureUploadsWindowTest` draws 331 new images in a frame of a hidden window on SDL_GPU with the GPU kept
   busy, lets them go, and prints the private bytes before, with them and after (what SDL and the driver keep);
   it also plays 1920 x 1080 frames through a `StreamTexture` four times and prints the same.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent

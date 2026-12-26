@@ -15,8 +15,9 @@ export namespace imlui::test {
 
 class GpuDevice {
 public:
-    /// The driver SDL picks (Direct3D 12 first on Windows); none when the machine has no GPU SDL_GPU can drive.
-    GpuDevice();
+    /// `driver` as SDL names it ("vulkan"), or the one SDL picks (Direct3D 12 first on Windows); none when the machine
+    /// has no GPU it can drive.
+    explicit GpuDevice(const char* driver = nullptr);
     ~GpuDevice();
     GpuDevice(const GpuDevice&) = delete;
     GpuDevice& operator=(const GpuDevice&) = delete;
@@ -40,7 +41,7 @@ module :private;
 
 namespace imlui::test {
 
-GpuDevice::GpuDevice() {
+GpuDevice::GpuDevice(const char* driver) {
     // SDL_GPU's drivers ask for the video subsystem, window or not.
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         m_error = SDL_GetError();
@@ -48,7 +49,7 @@ GpuDevice::GpuDevice() {
     }
     m_video = true;
     m_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC | SDL_GPU_SHADERFORMAT_MSL,
-                                   false, nullptr);
+                                   false, driver);
     if (!m_device) m_error = SDL_GetError();
 }
 

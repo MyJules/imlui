@@ -100,7 +100,9 @@ struct GpuShaderPictures::State {
         for (SDL_GPUTexture* texture : p.textures)
             SDL_ReleaseGPUTexture(device, texture);
         if (p.staging) SDL_ReleaseGPUTransferBuffer(device, p.staging);
-        if (p.fence) SDL_ReleaseGPUFence(device, p.fence);
+        if (!p.fence) return;
+        SDL_WaitForGPUFences(device, true, &p.fence, 1); // released earlier, SDL gives it to the next submission
+        SDL_ReleaseGPUFence(device, p.fence);
     }
 };
 
