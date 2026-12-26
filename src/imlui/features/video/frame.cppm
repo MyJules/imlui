@@ -69,11 +69,15 @@ struct Frame {
     std::shared_ptr<void> keepAlive{};
 };
 
-/// A frame converted for the screen, with its pixels: RGBA, `width` x `height`, rows without padding.
-struct RgbaFrame {
+/// A frame with its pixels, rows without padding: converted for the screen (Rgba), or for a shader to do so, one of the
+/// layouts with planes of their own for U and V, the planes one after the other (imlui.features.video.planes).
+struct StoredFrame {
     double time = 0;
     int width = 0;
     int height = 0;
+    PixelLayout layout = PixelLayout::Rgba;
+    int bits = 8;      ///< Frame::bits
+    ColorSpec color{}; ///< nothing to an RGB one
     Rotation rotation = Rotation::None;
     std::vector<std::uint8_t> pixels{};
 };

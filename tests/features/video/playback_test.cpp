@@ -29,14 +29,14 @@ constexpr double sourceRate = 30.0;
 constexpr double noFrame = std::numeric_limits<double>::infinity();
 
 /// A converted frame whose red says which it is.
-RgbaFrame numbered(int number, double time) {
-    RgbaFrame frame{.time = time, .width = videoWidth, .height = videoHeight};
+StoredFrame numbered(int number, double time) {
+    StoredFrame frame{.time = time, .width = videoWidth, .height = videoHeight};
     for (int i = 0; i < videoWidth * videoHeight; ++i)
         frame.pixels.append_range(std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(number), 0, 0, 255});
     return frame;
 }
 
-RgbaFrame numbered(int number) { return numbered(number, number / sourceRate); }
+StoredFrame numbered(int number) { return numbered(number, number / sourceRate); }
 
 /// A frame still in its producer's memory, gray: `luma` in full range.
 Frame grayNv12(std::uint8_t luma, double time) {
@@ -57,7 +57,7 @@ Frame grayNv12(std::uint8_t luma, double time) {
 }
 
 int numberOf(const std::optional<QueuedFrame>& frame) {
-    return frame ? int{std::get<RgbaFrame>(*frame).pixels[0]} : -1;
+    return frame ? int{std::get<StoredFrame>(*frame).pixels[0]} : -1;
 }
 
 /// A video's element in short: a presenter drawn at (0, 0) in each frame that renders it, its source's clock the app's
@@ -204,7 +204,7 @@ TEST(VideoQueue, ConvertsIntoTheBuffersGivenBack) {
     ASSERT_EQ(queue.pushConverted(grayNv12(77, 0), 1), Push::Queued);
     auto taken = queue.take(0);
     ASSERT_TRUE(taken.has_value());
-    const auto& frame = std::get<RgbaFrame>(*taken);
+    const auto& frame = std::get<StoredFrame>(*taken);
     EXPECT_EQ(frame.pixels.data(), memory);
     EXPECT_EQ(frame.pixels[0], 77);
     EXPECT_EQ(frame.pixels[3], 255);
@@ -380,7 +380,7 @@ TEST(VideoPresenter, SaysWhyAFrameDoesntShow) {
     ASSERT_EQ(s.queue->push(numbered(5, 0), 1), Push::Queued);
     s.loop(0.01);
     constexpr int tooWide = StreamTexture::guaranteedTextureSize + 1;
-    RgbaFrame wide{.time = 0.02, .width = tooWide, .height = 1};
+    StoredFrame wide{.time = 0.02, .width = tooWide, .height = 1};
     wide.pixels.resize(rgbaBytes(tooWide, 1));
     ASSERT_EQ(s.queue->push(std::move(wide), 1), Push::Queued);
     s.loop(0.05);

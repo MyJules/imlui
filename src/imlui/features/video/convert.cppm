@@ -17,7 +17,9 @@ export module imlui.features.video.convert;
 
 import std;
 
+import imlui.features.video.color;
 import imlui.features.video.frame;
+import imlui.features.video.planes;
 
 export namespace imlui::video {
 
@@ -40,22 +42,6 @@ constexpr std::int32_t toFixed(double value) {
     return static_cast<std::int32_t>(value * (1 << fixedBits) + (value < 0 ? -0.5 : 0.5));
 }
 
-/// The weights of red, green and blue in the luma: what tells the matrices apart.
-struct LumaWeights {
-    double red;
-    double green;
-    double blue;
-};
-
-constexpr LumaWeights lumaWeights(ColorMatrix matrix) {
-    switch (matrix) {
-    case ColorMatrix::Bt601: return {.red = 0.299, .green = 0.587, .blue = 0.114};
-    case ColorMatrix::Bt709: break;
-    case ColorMatrix::Bt2020: return {.red = 0.2627, .green = 0.6780, .blue = 0.0593};
-    }
-    return {.red = 0.2126, .green = 0.7152, .blue = 0.0722};
-}
-
 /// The factors of a YUV pixel's parts in its RGB, 16.16.
 struct YuvFactors {
     std::int32_t yOffset = 0;
@@ -69,18 +55,14 @@ struct YuvFactors {
 
 /// For samples of `bits` (8 to 12, so that nothing overflows), to an RGB of 0 to `white`.
 constexpr YuvFactors yuvFactors(ColorSpec color, int bits, int white) {
-    const auto [red, green, blue] = lumaWeights(color.matrix);
-    const int step = 1 << (bits - 8); // of one in 8 bits
-    const double full = (1 << bits) - 1;
-    const double y = white / (color.fullRange ? full : 219.0 * step);
-    const double c = white / (color.fullRange ? full : 224.0 * step);
-    return {.yOffset = color.fullRange ? 0 : 16 * step,
-            .center = 128 * step,
-            .y = toFixed(y),
-            .redV = toFixed(c * 2.0 * (1.0 - red)),
-            .greenU = toFixed(c * -2.0 * (1.0 - blue) * blue / green),
-            .greenV = toFixed(c * -2.0 * (1.0 - red) * red / green),
-            .blueU = toFixed(c * 2.0 * (1.0 - blue))};
+    const YuvShares s = yuvShares(color, bits);
+    return {.yOffset = static_cast<std::int32_t>(s.yOffset),
+            .center = static_cast<std::int32_t>(s.center),
+            .y = toFixed(white * s.y),
+            .redV = toFixed(white * s.redV),
+            .greenU = toFixed(white * s.greenU),
+            .greenV = toFixed(white * s.greenV),
+            .blueU = toFixed(white * s.blueU)};
 }
 
 constexpr std::uint32_t toWhole(std::int32_t fixed, std::int32_t white) {
@@ -114,29 +96,7 @@ void convertYuvRow(const Sample* y, const Sample* u, const Sample* v, std::size_
 /// The numbers of a curve's input: 12 bits.
 constexpr std::int32_t curveWhite = 4095;
 constexpr std::size_t curveSize = 4096;
-/// The light of the screen's white, nits, and of the brightest of HLG's standard screen.
-constexpr double screenWhite = 203;
-constexpr double hlgPeak = 1000;
 constexpr double screenGamma = 2.2;
-
-/// SMPTE ST 2084: the light of a number of 0 to 1, nits, and back.
-namespace pq {
-constexpr double most = 10000;
-constexpr double m1 = 2610.0 / 16384;
-constexpr double m2 = 2523.0 / 4096 * 128;
-constexpr double c1 = 3424.0 / 4096;
-constexpr double c2 = 2413.0 / 4096 * 32;
-constexpr double c3 = 2392.0 / 4096 * 32;
-
-double toLight(double number) {
-    const double p = std::pow(number, 1 / m2);
-    return most * std::pow(std::max(0.0, p - c1) / (c2 - c3 * p), 1 / m1);
-}
-double toNumber(double nits) {
-    const double p = std::pow(nits / most, m1);
-    return std::pow((c1 + c2 * p) / (1 + c3 * p), m2);
-}
-} // namespace pq
 
 /// ITU-R BT.2100's HLG: the scene's light of a number, both 0 to 1.
 double hlgToScene(double number) {
@@ -146,13 +106,9 @@ double hlgToScene(double number) {
     return number <= 0.5 ? number * number / 3 : (std::exp((number - c) / a) + b) / 12;
 }
 
-/// ITU-R BT.2390's tone mapping (its EETF, black left at 0): the light a screen of `screenWhite` shows for `nits` of a
-/// video whose brightest is `peak`.
-double toneMapped(double nits, double peak) {
-    if (peak <= screenWhite) return nits;
-    const double whole = pq::toNumber(peak);
-    const double most = pq::toNumber(screenWhite) / whole;
-    const double knee = 1.5 * most - 0.5;
+/// The light a screen of `screenWhite` shows for `nits` of a video.
+double toneMapped(double nits, const ToneCurve& curve) {
+    const auto [whole, most, knee] = curve;
     const double e = std::min(1.0, pq::toNumber(nits) / whole);
     if (e <= knee) return nits;
     const double t = (e - knee) / (1 - knee);
@@ -177,6 +133,7 @@ double lightAt(std::size_t index) {
 struct LightCurves {
     explicit LightCurves(ColorSpec spec) : color{spec} {
         const auto peak = static_cast<double>(spec.peak);
+        const ToneCurve curve{spec.transfer == Transfer::Hlg ? hlgPeak : peak};
         for (std::size_t i = 0; i < curveSize; ++i) {
             const double number = static_cast<double>(i) / static_cast<double>(curveSize - 1);
             const double light = lightAt(i);
@@ -188,13 +145,13 @@ struct LightCurves {
             case Transfer::Pq:
                 linear[i] = static_cast<float>(pq::toLight(number) / peak);
                 gain[i] = static_cast<float>(i == 0 ? peak / screenWhite
-                                                    : toneMapped(light * peak, peak) / screenWhite / light);
+                                                    : toneMapped(light * peak, curve) / screenWhite / light);
                 break;
             case Transfer::Hlg: {
                 constexpr double systemGamma = 1.2;
                 linear[i] = static_cast<float>(hlgToScene(number));
                 const double nits = hlgPeak * std::pow(light, systemGamma);
-                gain[i] = static_cast<float>(i == 0 ? 0 : toneMapped(nits, hlgPeak) / screenWhite / light);
+                gain[i] = static_cast<float>(i == 0 ? 0 : toneMapped(nits, curve) / screenWhite / light);
                 break;
             }
             }
@@ -217,8 +174,6 @@ std::shared_ptr<const LightCurves> lightCurves(ColorSpec color) {
     if (!last || last->color != color) last = std::make_shared<const LightCurves>(color);
     return last;
 }
-
-bool needsLight(ColorSpec color) { return color.transfer != Transfer::Sdr || color.matrix == ColorMatrix::Bt2020; }
 
 /// A row's colors, a plane each.
 struct LightRow {
@@ -282,45 +237,6 @@ void copyRgbRow(const std::uint8_t* in, std::size_t width, bool swapped, std::ui
 }
 
 const std::uint8_t* planeRow(const Plane& plane, int row) { return plane.data + plane.stride * row; }
-
-/// The pixels a U and a V are for.
-struct ChromaBlock {
-    int across;
-    int down;
-};
-constexpr ChromaBlock chromaBlock(PixelLayout layout) {
-    switch (layout) {
-    case PixelLayout::Nv12:
-    case PixelLayout::I420: return {.across = 2, .down = 2};
-    case PixelLayout::I422:
-    case PixelLayout::Yuy2: return {.across = 2, .down = 1};
-    case PixelLayout::I444:
-    case PixelLayout::Bgra:
-    case PixelLayout::Rgba: break;
-    }
-    return {.across = 1, .down = 1};
-}
-
-/// The planes the layout has are there, their rows at least as long as the visible ones.
-bool hasPlanes(const Frame& frame) {
-    const std::ptrdiff_t width = frame.width;
-    const std::ptrdiff_t pairs = (width + 1) / 2;
-    const std::ptrdiff_t sample = frame.bits > 8 ? 2 : 1;
-    const auto holds = [&](std::size_t plane, std::ptrdiff_t bytes) {
-        return frame.planes[plane].data && std::abs(frame.planes[plane].stride) >= bytes;
-    };
-    if (frame.bits < 8 || frame.bits > 16) return false;
-    switch (frame.layout) {
-    case PixelLayout::Nv12: return holds(0, width * sample) && holds(1, pairs * 2 * sample);
-    case PixelLayout::I420:
-    case PixelLayout::I422: return holds(0, width * sample) && holds(1, pairs * sample) && holds(2, pairs * sample);
-    case PixelLayout::I444: return holds(0, width * sample) && holds(1, width * sample) && holds(2, width * sample);
-    case PixelLayout::Yuy2: return sample == 1 && holds(0, pairs * 4);
-    case PixelLayout::Bgra:
-    case PixelLayout::Rgba: return sample == 1 && holds(0, width * 4);
-    }
-    return false;
-}
 
 /// Samples of one byte, as they are.
 struct ByteSamples {

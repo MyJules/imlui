@@ -27,6 +27,8 @@ struct ShownPicture {
     int shownWidth = 0;
     int shownHeight = 0;
     Rotation rotation = Rotation::None;
+    /// Makes `pixels`, which are empty then, on the thread that wants them: they aren't in RGBA yet.
+    std::function<std::vector<std::uint8_t>()> convert{};
 };
 
 struct Picture {
@@ -128,6 +130,7 @@ Between between(float at, int size) {
 } // namespace
 
 Picture makePicture(ShownPicture shown) {
+    if (shown.convert) shown.pixels = shown.convert();
     if (shown.shownWidth <= 0 || shown.shownHeight <= 0 || shown.pixels.empty() ||
         shown.pixels.size() != rgbaBytes(shown.width, shown.height))
         throw std::runtime_error{"a picture without its pixels"};

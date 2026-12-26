@@ -30,6 +30,7 @@ import imlui.features.video.subtitle_view;
 import imlui.features.video.subtitles;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
+import imlui.image.shader_picture;
 import imlui.lua.errors;
 import imlui.lua.resources;
 import imlui.resources;
@@ -969,8 +970,10 @@ void Video::drawPicture(const imlui::Frame& frame, ImVec2 pos, ImVec2 size, Fill
     placeImage(pos, size, {static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)}, frame.dp(1.0f),
                fillMode, videoQuads);
     const float radius = videoQuads.size() == 1 ? rounding : 0.0f;
+    if (picture.shader) picture.shader->begin(*dl, picture.constants);
     for (const ImageQuad& q : videoQuads)
         drawTurned(dl, picture.texture, q, picture.rotation, color.u32(), radius);
+    if (picture.shader) ShaderPicture::end(*dl);
 }
 
 void Video::renderControls(const imlui::Frame& frame, float width) {
