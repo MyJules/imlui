@@ -59,6 +59,11 @@ function(fetch_tool name version url sha256)
     file(WRITE "${folder}/.version" "${version} ${sha256}")
 endfunction()
 
+cmake_host_system_information(RESULT processor QUERY OS_PLATFORM)
+if(NOT CMAKE_HOST_SYSTEM_NAME MATCHES "^(Windows|Linux)$" OR NOT processor MATCHES "^(AMD64|x86_64)$")
+    message(FATAL_ERROR "The shader compilers are fetched for Windows and Linux on x86-64 alone")
+endif()
+
 file(MAKE_DIRECTORY "${DIR}")
 set(github https://github.com)
 set(slang ${github}/shader-slang/slang/releases/download/v${IMLUI_SLANG_VERSION}/slang-${IMLUI_SLANG_VERSION})
@@ -73,7 +78,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
                c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113)
     fetch_tool(glslang ${IMLUI_GLSLANG_VERSION} ${glslang}-windows-x86_64-release.zip
                33ac52645145fe2f31f4d7bd451d9b5b8843a38d43efb8945aab49cc9fe28ae1 bin/glslang.exe)
-elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+else()
     fetch_tool(slang ${IMLUI_SLANG_VERSION} ${slang}-linux-x86_64.tar.gz
                3f44ec49175057f46ec4391d632c0ee32088e44c84b621694f744684cf39bafc
                bin/slangc lib/libslang-compiler.so* lib/libslang-glslang* lib/libslang-rt.so* LICENSE)
@@ -81,8 +86,6 @@ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
                71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005)
     fetch_tool(glslang ${IMLUI_GLSLANG_VERSION} ${glslang}-linux-x86_64-release.tar.gz
                d0b5b4e5c49555481787cbe609dc1852e5b3c2c077d2ff2c1c1286f2d8697b9c bin/glslang)
-else()
-    message(FATAL_ERROR "The shader compilers are fetched for Windows and Linux on x86-64 alone")
 endif()
 fetch_tool(spirv-cross ${IMLUI_SPIRV_CROSS_VERSION}
            ${github}/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-${IMLUI_SPIRV_CROSS_VERSION}.tar.gz

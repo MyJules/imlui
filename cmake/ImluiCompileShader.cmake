@@ -34,11 +34,11 @@ endif()
 
 function(run_tool)
     execute_process(COMMAND ${ARGV} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
-    if(NOT result EQUAL 0)
-        message(FATAL_ERROR "${SOURCE}: ${output}")
-    endif()
     if(NOT output STREQUAL "")
-        message("${output}")
+        message("${output}") # alone: with FATAL_ERROR, CMake would wrap the lines
+    endif()
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "${SOURCE} doesn't compile")
     endif()
 endfunction()
 

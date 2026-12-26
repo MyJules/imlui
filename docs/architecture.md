@@ -748,16 +748,18 @@ is its only user.
   the first plane.
 - Both are ImGui draw callbacks, so what is between them keeps its place in the draw order, its clip rect, its vertices
   (round corners, a turn) and its tint. The vertices are ImGui's and so is the blending; `end` is ImGui's own reset.
-- **SDL_GPU** (`imlui.platform.gpu_shader_pictures`): a pipeline of ImGui's vertex shader and this fragment shader. ImGui
-  tells a callback the device alone, not what it records into, so `GpuBackend` says it before each draw
+- **SDL_GPU** (`imlui.platform.gpu_shader_pictures`): a pipeline of this fragment shader and ImGui's vertices: its own
+  vertex shader on Vulkan, `shaders/picture_vertex.slang` on Direct3D 12, as ImGui's is DXBC and a pipeline is of one
+  kind. ImGui tells a callback the device alone, not what it records into, so `GpuBackend` says it before each draw
   (`recordsInto`). That is why it draws the secondary windows itself: `ImGui_ImplSDLGPU3_RenderWindow` keeps its render
   pass to itself.
 - **OpenGL** (`imlui.platform.opengl_shader_pictures`): a program with a vertex shader of its own, as ImGui doesn't give
   its own out. OpenGL ES 3.0 has no 16-bit textures that filter, so there `make` gives null for more than 8 bits.
 - **Where there is none**, the owner converts on the CPU into a `StreamTexture`: a terminal, a test without a window,
   Metal (the shader isn't compiled for it), a browser (which gives a video's picture in RGB already).
-- **The shaders are compiled ahead**, and the owner has them: SPIR-V for Vulkan, DXBC for Direct3D 12, GLSL for OpenGL
-  ([how they are made](development.md#the-videos-shader)). No program has a shader compiler for them.
+- **The shaders are compiled ahead**, and the owner has them: SPIR-V for Vulkan, DXIL for Direct3D 12, GLSL for OpenGL,
+  made from one source in Slang, each compressed with zstd until a renderer needs it
+  ([how they are made](development.md#shaders)). No program has a shader compiler for them.
 - They go with the device. `alive()` is false after a loss, and the owner, which keeps the pixels, makes another.
 
 **A lost device.** A driver update, a GPU reset or an unplugged GPU takes the device away under a running app; Android may
@@ -3305,6 +3307,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. With `imlui.platform.opengl_shader_pictures` the only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads` and `imlui.platform.gpu_shader_pictures`, the only modules with `SDL_gpu.h` |
 | `imlui.platform.gpu_shader_pictures`, `imlui.platform.opengl_shader_pictures` | `GpuShaderPictures`, `OpenGLShaderPictures`: `imlui.image.shader_picture` on SDL_GPU (Direct3D 12 and Vulkan) and on OpenGL (see [Renderers](#renderers)) |
+| `imlui.platform.picture_vertex_code` | `shaders/picture_vertex.slang`, compiled: ImGui's vertices in DXIL, for a picture's shader on Direct3D 12 |
 | `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`, `largeStagingBytes()`, `maxLargeStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps, a video's frames through one of their own (see [Renderers](#renderers)) |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too); `touchMousePressed(event)`, before the backend, queues the mouse back at the next touch press (SDL sends no motion to the spot the last touch lifted from, so a tap there would press nowhere). See [Pen and touch](lua-api.md#pen-and-touch) |
 | `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`; high contrast (and a Windows contrast theme's colors) and reduced motion; `watchSystemAppearance(window)`, which reports their changes. See [System colors](#system-colors) |
@@ -3910,7 +3913,7 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.planes` | The planes a layout has (`planeFormats`), and a frame kept with them: `copyPlanes`, `planesOf` |
 | `imlui.features.video.color` | The numbers of the conversion, for the CPU and the shader alike: the matrices, PQ's curve, `ToneCurve`; `pictureShader` and its `shaderConstants(frame)` |
-| `imlui.features.video.picture_shader_code` | `shaders/picture.frag`, compiled: made by `tools/shaders/build.ps1`, not by hand |
+| `imlui.features.video.picture_shader_code` | `shaders/picture.slang`, compiled: made by the target [`imlui_shaders`](development.md#shaders), not by hand |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames, each at its time, in a [`StreamTexture`](#images) or [through the shader](#renderers) |
 | `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `seekable` (false: a `seek` changes nothing), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `decoding` (`Gpu`, `Software`, or `Unknown` where the platform doesn't tell), `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
@@ -3943,7 +3946,7 @@ unconverted (`push(Frame)`) is converted by `present`, on the main thread: for a
 **The colors, on the GPU.** Where the platform's decoder allows it (`MediaInfo::planes`: Windows) and the renderer has
 [pictures through a shader](#renderers), nothing is converted on the CPU. The decode thread copies the planes as they are
 into the queue's buffer (1.5 bytes a pixel, 3 with more than 8 bits, where RGBA is 4; the decoder has its own buffer
-back at once), the presenter uploads them, and `shaders/picture.frag` converts while the picture is drawn.
+back at once), the presenter uploads them, and `shaders/picture.slang` converts while the picture is drawn.
 
 - It is `convert.cppm`'s work step by step, [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video)'s curves
   included, with the numbers of `imlui.features.video.color`. The curves are computed where the CPU has tables. The same
@@ -4526,6 +4529,9 @@ never includes their headers directly. Only the wrapper modules above do, in the
   can't carry the app's copy.
 
 See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-imlui-to-your-project).
+
+Not vendored, and in no program: the shader compilers (Slang, DXC, SPIRV-Cross, glslang), which the target
+`imlui_shaders` fetches for who [changes a shader](development.md#shaders).
 
 - **Dear ImGui 1.93.1, docking branch** (`v1.93.1-docking`, the core files and both backends unchanged from that tag;
   docking and multi-viewports are compiled in, each turned on by a root prop: `docking`, `viewports`), plus

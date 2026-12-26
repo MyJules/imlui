@@ -112,7 +112,7 @@ std::uint64_t shaderPicturesStarted = 0;
 
 std::vector<std::uint8_t> shaderCode(std::span<const std::uint8_t> form) {
     const auto frame = std::as_bytes(form);
-    std::vector<std::uint8_t> code(zstd::contentSize(frame).value_or(0));
+    std::vector<std::uint8_t> code(static_cast<std::size_t>(zstd::contentSize(frame).value_or(0)));
     if (!code.empty() && !zstd::decompress(frame, std::as_writable_bytes(std::span{code}))) code.clear();
     return code;
 }
