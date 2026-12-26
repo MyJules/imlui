@@ -81,6 +81,7 @@ public:
     [[nodiscard]] double position() const override;
     [[nodiscard]] std::size_t soundTrack() const override { return m_wantedTrack.value_or(m_soundTrack); }
     [[nodiscard]] double loadedUntil() const override;
+    [[nodiscard]] Decoding decoding() const override { return m_decoding; }
     [[nodiscard]] double duration() const { return m_info.duration; }
     [[nodiscard]] const MediaInfo& info() const override { return m_info; }
     [[nodiscard]] FramePresenter& picture() { return m_presenter; }
@@ -130,6 +131,7 @@ private:
     std::size_t m_soundTrack = 0;
     std::optional<std::size_t> m_wantedTrack; ///< until the thread did it, or can't
     double m_loaded = 0;
+    Decoding m_decoding = Decoding::Unknown;
 
     std::uint64_t m_generation = 0;
     double m_target = 0;                 ///< where the generation starts
@@ -266,6 +268,7 @@ struct Player::Shared {
     std::vector<Round> rounds;
     std::size_t soundTrack = 0;
     double loaded = 0; ///< Decoder::loadedUntil(), of a URL
+    Decoding decoding = Decoding::Unknown; ///< what made the last picture
 
     std::atomic<bool> finished = false; ///< the thread is about to return
 };
@@ -324,6 +327,8 @@ private:
     bool switchTrack();
     /// Asks the decoder how far a URL has loaded, now and then.
     void lookAtLoaded();
+    /// Tells what made the picture that came, when it isn't what made the one before.
+    void lookAtDecoding();
     /// Has the decoder go to a place in the video, held to it.
     bool seekTo(double place);
     /// How long a wait lasts that nothing but the main thread ends.
@@ -354,6 +359,7 @@ private:
     double m_seenPicture = -infinite; ///< the time of the last one the decoder gave: none before it is taken again
     bool m_loading = false;           ///< a URL, not there to its end as far as is known
     double m_nextLook = 0;            ///< lookAtLoaded()'s
+    Decoding m_decoding = Decoding::Unknown; ///< lookAtDecoding()'s last
 };
 
 bool Feeder::open() {
@@ -437,6 +443,16 @@ void Feeder::lookAtLoaded() {
     if (tell) post(&askFrameForPlayer);
 }
 
+void Feeder::lookAtDecoding() {
+    const Decoding decoding = m_decoder.decoding();
+    if (std::exchange(m_decoding, decoding) == decoding) return;
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        m_shared->decoding = decoding;
+    }
+    post(&askFrameForPlayer);
+}
+
 bool Feeder::seekTo(double place) {
     if (m_info.duration > 0) place = std::min(place, m_info.duration - beforeEnd);
     m_nextLook = 0;
@@ -513,6 +529,7 @@ bool Feeder::feed() {
 }
 
 bool Feeder::takeFrame(Frame frame) {
+    lookAtDecoding();
     frame.time += m_offset;
     if (frame.time <= m_seenPicture) return true; // again, after switchTrack()
     m_seenPicture = frame.time;
@@ -849,6 +866,7 @@ void Player::takeFeed() {
     m_soundTrack = m_shared->soundTrack;
     m_wantedTrack = m_shared->wantedTrack;
     m_loaded = m_shared->loaded;
+    m_decoding = m_shared->decoding;
     if (m_feedEnd && m_info.duration <= 0) m_info.duration = placeAt(*m_feedEnd);
     m_shared->clock = clock();
     if (m_shared->clock >= m_shared->wakeAt) m_shared->changed.notify_all();
