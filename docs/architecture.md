@@ -221,7 +221,9 @@ main viewport, which everything that places itself already used:
 1. `platform::Window::safeArea()` holds the insets in window coordinates (ImGui's units) from `SDL_GetWindowSafeArea`
    (on Android: the insets SDL's Java side reports: the system bars', the cutout's and the system gestures', which
    `ImluiActivity` filters out, see [Getting started](getting-started.md#android)), read again on
-   `SDL_EVENT_WINDOW_SAFE_AREA_CHANGED` and every resize (a rotation), which wake the loop. All 0 on a desktop.
+   `SDL_EVENT_WINDOW_SAFE_AREA_CHANGED` and every resize (a rotation), which wake the loop. A frame rendered inside the
+   event poll for a new size keeps the insets it had: SDL has that size's safe area only after the size event. All 0 on
+   a desktop.
 2. Before each frame the Engine hands them to `imlui.runtime.safe_area` (`setPlatformSafeArea`), and right after
    `ImGui::NewFrame()` `applySafeArea()` adds them to the main viewport's work insets (`ImGuiViewportP::WorkInsetMin` /
    `WorkInsetMax`, on top of what ImGui locked for the frame) and updates `WorkPos` / `WorkSize`. With no insets it
@@ -549,7 +551,7 @@ threads destroying one Vulkan swapchain). Those events reach the loop through th
 scale and the refresh rate up to date for them.
 
 **Frames after a size change.** Some layouts place children using sizes from the last frame (a `Row`'s widths, a
-stack's `align`, the TopAppBar's actions). Right after a resize they would be one frame late. So when the framebuffer
+stack's `align`, the TopAppBar's actions, a `Box`'s later layers). Right after a resize they would be one frame late. So when the framebuffer
 size or `dpiScale()` changed and the frame was stale (`layout::staleCount()` moved), `renderFrame()` renders it
 again before presenting, up to `Engine::resizePasses` passes. Only the first pass takes input, so a click runs its
 handler once. (Details: `src/imlui/app/engine.cppm`.)

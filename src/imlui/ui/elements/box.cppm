@@ -41,6 +41,7 @@ import imlui.types.type_builder;
 import imlui.runtime.draw_transform;
 import imlui.runtime.item_size;
 import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
 import imlui.runtime.owned_windows;
 import imlui.ui.elements.stack_props;
 import imlui.ui.renderer;
@@ -186,7 +187,10 @@ void Box::render(Frame& frame) {
             if (!c.isVisual()) return;
             const BoxPlacement p = placementOf(frame, c.node());
             const float areaW = std::max(0.0f, boxW - p.left - p.right);
-            if (const std::optional<ImVec2> s = c.expectedSize(areaW)) boxH = std::max(boxH, s->y + p.top + p.bottom);
+            if (const std::optional<ImVec2> s = c.expectedSize(areaW)) {
+                boxH = std::max(boxH, s->y + p.top + p.bottom);
+                layout::assumeHeight(c.id(), s->y);
+            }
         });
     }
 
@@ -230,6 +234,10 @@ void Box::render(Frame& frame) {
             return;
         }
         const ImVec2 f = anchorFactors(p.anchor);
+        // Its anchor and a later layer's window and extent go by that size: another frame when it renders at another
+        // (a fill in a box that got lower would reach out of it, and push what comes after the box away).
+        if (!inlineLayer || f.x > 0.0f) layout::assumeWidth(c.id(), size->x);
+        if (!inlineLayer || f.y > 0.0f) layout::assumeHeight(c.id(), size->y);
         const ImVec2 pos{areaX + std::floor(std::max(0.0f, areaW - size->x) * f.x),
                          areaY + std::floor(std::max(0.0f, areaH - size->y) * f.y)};
         ImGui::SetCursorScreenPos(pos);

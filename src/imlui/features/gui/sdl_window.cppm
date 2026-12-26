@@ -827,9 +827,17 @@ void SdlWindow::watchMainEvent(const SDL_Event& event) {
     switch (event.type) {
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         // A resize step sends both: the new size, then an expose at that size, rendered only once.
+        // With the insets as they are: SDL has the new size's safe area only after this event, and against the old one's
+        // what the window grew by would be an inset.
         m_hadEvents = true;
-        updateSafeArea(); // the frame rendered here lays out in the new size's safe area
         refreshDuringEvents(true);
+        break;
+    case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+        // Follows every new size; a frame of its own only when the insets changed with it (a rotation).
+        if (updateSafeArea()) {
+            m_hadEvents = true;
+            refreshDuringEvents(true);
+        }
         break;
     case SDL_EVENT_WINDOW_EXPOSED: refreshDuringEvents(false); break;
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
