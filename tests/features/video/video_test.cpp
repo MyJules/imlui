@@ -346,6 +346,40 @@ TEST_F(LuaVideoTest, TellsHowMuchHasLoaded) {
     ASSERT_TRUE(until("v.bufferedPosition == v.duration"));
 }
 
+TEST_F(LuaVideoTest, TellsWhatDecodesIt) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    video->decoding = Decoding::Gpu;
+    run(R"(changes = {}
+           v = Video { "clip.mp4", onDecodingChanged = function(self, d) changes[#changes + 1] = d end }
+           seen = state { what = "" }
+           root = Column { v, Text { text = function() seen.what = v.decoding; return v.decoding end } })");
+    check("v.decoding == 'unknown'"); // at once
+    ASSERT_TRUE(until("v.decoding == 'gpu'")); // paused, by its first picture
+    check("v.status == 'ready' and v.playing == false");
+    run("v:play()");
+    ASSERT_TRUE(until("v.position > 0.3"));
+    check("#changes == 1");
+    video->decoding = Decoding::Software; // the GPU failed on the way
+    ASSERT_TRUE(until("v.decoding == 'software' and seen.what == 'software'")); // a binding follows
+    check("v.status == 'ready' and v.playing and #changes == 2");
+    run("v.position = 0.1");
+    ASSERT_TRUE(until("v.position > 0.2"));
+    check("v.decoding == 'software' and #changes == 2");
+    // Another source is another decoder's.
+    run("v.source = ''");
+    frame();
+    check("v.decoding == 'unknown' and #changes == 3");
+}
+
+TEST_F(LuaVideoTest, WithoutPicturesNothingDecodesThem) {
+    video->decoding = Decoding::Software;
+    video->hasVideo = false;
+    run(R"(v = Video { "clip.mp4", autoplay = true, onEnded = function() ended = ended + 1 end }
+           root = Column { v })");
+    ASSERT_TRUE(until("ended == 1"));
+    check("v.decoding == 'unknown'");
+}
+
 TEST(VideoLanguage, IsAShortTag) {
     for (const auto& [stored, tag] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
              {"deu", "de"}, {"ger", "de"}, {"de", "de"}, {"ENG", "en"}, {"eng-US", "en-US"}, {"pt_BR", "pt-BR"},

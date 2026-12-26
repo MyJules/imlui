@@ -73,7 +73,7 @@ using AudioTrackChoice = std::variant<DefaultTrack, int>;
 ///          fullscreen = false (over the window, and the window over the screen),
 ///          audioTrack = "default" (or an index in `audioTracks`: written as soon as they are known)
 /// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight,
-///          subtitleText (the current cues'), audioTracks, bufferedPosition
+///          subtitleText (the current cues'), audioTracks, bufferedPosition, decoding ("unknown", "gpu", "software")
 /// Raw:     width, height (dp), __base (the creating script), __terminal
 /// Signals: onEnded(self), onError(self, message)
 class Video final : public Element {
@@ -133,6 +133,7 @@ public:
     [[nodiscard]] Status status() const { return m_status; }
     [[nodiscard]] const std::vector<AudioTrack>& audioTracks() const { return m_audioTracks; }
     [[nodiscard]] double bufferedPosition() const { return m_bufferedPosition; }
+    [[nodiscard]] Decoding decoding() const { return m_decoding; }
 
     void play() { setPlayingFromHere(true); }
     void pause() { setPlayingFromHere(false); }
@@ -211,6 +212,7 @@ private:
     AudioTrackChoice m_audioTrack = DefaultTrack::Default;
     std::vector<AudioTrack> m_audioTracks;
     double m_bufferedPosition = 0.0;
+    Decoding m_decoding = Decoding::Unknown;
 
     std::unique_ptr<Playback> m_playback;
     bool m_ticked = false;
@@ -247,6 +249,18 @@ struct imlui::EnumNames<imlui::video::Video::Status> {
         {imlui::video::Video::Status::Ready, "ready"},
         {imlui::video::Video::Status::Buffering, "buffering"},
         {imlui::video::Video::Status::Error, "error"},
+    };
+};
+
+template <>
+struct imlui::EnumNames<imlui::video::Decoding> {
+    static constexpr std::string_view name = "VideoDecoding";
+    static constexpr std::string_view doc =
+        "What decodes a Video's pictures: gpu, software, or unknown (no picture yet, or the system doesn't tell).";
+    static constexpr std::pair<imlui::video::Decoding, std::string_view> values[] = {
+        {imlui::video::Decoding::Unknown, "unknown"},
+        {imlui::video::Decoding::Gpu, "gpu"},
+        {imlui::video::Decoding::Software, "software"},
     };
 };
 
@@ -469,6 +483,10 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("bufferedPosition", &Video::bufferedPosition)
         .doc("Read-only: up to where the video is loaded from `position` on, in seconds, for a seek bar: a URL's as it "
              "comes, also while paused; the `duration` of a file or a resource. `0` until it is known.")
+        .property("decoding", &Video::decoding)
+        .doc("Read-only: what decodes the pictures, `\"gpu\"` or `\"software\"`, to show it. `\"unknown\"` until the "
+             "first one is there, for sound alone, in a terminal, and where the system doesn't tell (a browser). It "
+             "changes while the video plays when the GPU fails and software takes over.")
         .property("status", &Video::status)
         .doc(
             "Read-only: `\"empty\"` (no source), `\"loading\"`, `\"ready\"`, `\"buffering\"` (playing, but nothing has "
@@ -553,6 +571,7 @@ void Video::load() {
     set(&Video::m_videoHeight, 0, "videoHeight");
     set(&Video::m_audioTracks, {}, "audioTracks");
     set(&Video::m_bufferedPosition, 0.0, "bufferedPosition");
+    set(&Video::m_decoding, Decoding::Unknown, "decoding");
     if (!std::exchange(m_trackPending, false) && !isFunction("audioTrack"))
         set(&Video::m_audioTrack, AudioTrackChoice{DefaultTrack::Default}, "audioTrack");
     lua::State* state = luaState();
@@ -652,6 +671,7 @@ void Video::update(double now) {
     set(&Video::m_videoWidth, sideways ? info.height : info.width, "videoWidth");
     set(&Video::m_videoHeight, sideways ? info.width : info.height, "videoHeight");
     set(&Video::m_duration, info.duration, "duration");
+    set(&Video::m_decoding, playback.decoding(), "decoding");
     if (playback.status() == Playback::Status::Error) {
         fail(playback.error());
         return;

@@ -241,6 +241,12 @@ const checks = {
         await until('v.status == "ready" and v.bufferedPosition == v.duration');
     },
 
+    async 'what decodes it, which no browser tells'() {
+        await video(`"${site.url}/plain.mp4", playing = true`);
+        await until('v.position > 0.1');
+        assert.equal(await lua('return v.decoding'), 'unknown');
+    },
+
     async 'its sounds, which a browser as it comes doesn\'t tell'() {
         await video(`"${site.url}/tracks.mp4", audioTrack = 2`);
         await until('v.status == "ready"');

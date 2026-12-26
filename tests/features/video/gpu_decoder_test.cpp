@@ -19,6 +19,7 @@ import imlui.resources.directory_mount;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.test.gpu_device;
+import imlui.test.scoped_env;
 import imlui.testing.headless_frame;
 
 using namespace imlui;
@@ -355,42 +356,81 @@ TEST(GpuDecoder, CancelledWhileItFallsBack) {
     }
 }
 
-// The whole way: a script's Video whose GPU goes plays to its end, without an error.
-TEST(GpuDecoder, AVideoGoesOnWithoutItsGpu) {
+namespace {
+
+/// A script's Video of the clips, the sound offline.
+class GpuVideoTest : public ::testing::Test {
+protected:
+    GpuVideoTest() {
+        audio::newState();
+        audio::setOffline(true);
+        luaui::clearErrors();
+        m_frame.emplace(imlui::testing::HeadlessFrame::Options{
+            .width = 400, .height = 300, .builtins = true, .textureBackend = true, .keepTextures = true});
+        m_frame->resources().mount("app:/", std::make_shared<DirectoryMount>(clips));
+    }
+    ~GpuVideoTest() override {
+        m_frame.reset();
+        EXPECT_TRUE(luaui::errors().empty());
+        shutdownPlayers();
+        setDecoderFactory({});
+        audio::setOffline(false);
+        runPosted();
+        clearFrameRequests();
+    }
+    void play(const std::string& name) {
+        ASSERT_EQ(m_frame->run(std::format(
+                      "ended = 0; ways = {{}}; v = Video {{ '{}', playing = true, onError = function(_, m) problem = m "
+                      "end, onEnded = function() ended = ended + 1 end, onDecodingChanged = function(_, d) "
+                      "ways[#ways + 1] = d end }}; root = Column {{ v }}", name)),
+                  "");
+    }
+    [[nodiscard]] bool holds(const std::string& condition) {
+        return m_frame->run("assert(" + condition + ")").empty();
+    }
+    [[nodiscard]] bool until(const std::string& condition) {
+        for (int i = 0; i < 5000 && !holds(condition); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            (void)audio::renderOffline(480);
+            runPosted();
+            m_frame->renderFrame("root");
+        }
+        return holds(condition);
+    }
+
+private:
+    std::optional<imlui::testing::HeadlessFrame> m_frame;
+};
+
+} // namespace
+
+// The whole way: a Video whose GPU goes plays to its end, without an error, and says what decodes it.
+TEST_F(GpuVideoTest, GoesOnWithoutItsGpu) {
     test::LosableDevice gpu;
     if (!gpu.made()) GTEST_SKIP() << "no device here that can be lost";
     if (inSoftware(moving).pictures.empty()) GTEST_SKIP() << "this Windows plays no H.264";
-    audio::newState();
-    audio::setOffline(true);
-    luaui::clearErrors();
     setDecoderFactory([&gpu] { return platformDecoder({.gpuDevice = [&gpu] { return gpu.device(); }}).value(); });
-    {
-        imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
-            .width = 400, .height = 300, .builtins = true, .textureBackend = true, .keepTextures = true}};
-        h.resources().mount("app:/", std::make_shared<DirectoryMount>(clips));
-        const auto holds = [&](const std::string& condition) { return h.run("assert(" + condition + ")").empty(); };
-        const auto until = [&](const std::string& condition) {
-            for (int i = 0; i < 5000 && !holds(condition); ++i) {
-                std::this_thread::sleep_for(std::chrono::milliseconds{1});
-                (void)audio::renderOffline(480);
-                runPosted();
-                h.renderFrame("root");
-            }
-            return holds(condition);
-        };
-        EXPECT_EQ(
-            h.run("ended = 0; v = Video { 'moving.mp4', playing = true, onError = function(_, m) problem = m end, "
-                  "onEnded = function() ended = ended + 1 end }; root = Column { v }"),
-            "");
-        EXPECT_TRUE(until("v.position > 0.5"));
-        gpu.lose();
-        EXPECT_TRUE(until("ended == 1"));
-        EXPECT_TRUE(holds("problem == nil and v.status == 'ready' and v.position > 1.9"));
-    }
-    EXPECT_TRUE(luaui::errors().empty());
-    shutdownPlayers();
-    setDecoderFactory({});
-    audio::setOffline(false);
-    runPosted();
-    clearFrameRequests();
+    play(moving);
+    EXPECT_TRUE(until("v.position > 0.5"));
+    const bool onGpu = holds("v.decoding == 'gpu'"); // where such a device decodes
+    gpu.lose();
+    EXPECT_TRUE(until("ended == 1"));
+    EXPECT_TRUE(holds("problem == nil and v.status == 'ready' and v.position > 1.9"));
+    EXPECT_TRUE(holds("v.decoding == 'software'"));
+    if (onGpu) EXPECT_TRUE(holds("table.concat(ways, ' ') == 'gpu software'"));
+}
+
+TEST_F(GpuVideoTest, SaysThatTheGpuDecodesIt) {
+    if (const std::string why = noGpuHere(); !why.empty()) GTEST_SKIP() << why;
+    play(moving);
+    EXPECT_TRUE(until("ended == 1"));
+    EXPECT_TRUE(holds("table.concat(ways, ' ') == 'gpu'"));
+}
+
+TEST_F(GpuVideoTest, KeptFromTheGpuItSaysSoftware) {
+    if (inSoftware(moving).pictures.empty()) GTEST_SKIP() << "this Windows plays no H.264";
+    const test::ScopedEnv asked{"IMLUI_VIDEO_DECODING", "software"};
+    play(moving);
+    EXPECT_TRUE(until("ended == 1"));
+    EXPECT_TRUE(holds("table.concat(ways, ' ') == 'software'"));
 }

@@ -32,6 +32,7 @@ struct FakeVideo {
     std::size_t defaultTrack = 0;
     std::optional<std::size_t> undecodable{}; ///< the track that has no decoder
     std::atomic<double> loadedUntil = std::numeric_limits<double>::infinity();
+    std::atomic<video::Decoding> decoding = video::Decoding::Unknown;
     double failsAt = std::numeric_limits<double>::infinity(); ///< next() fails when it gets there
 
     std::mutex mutex{};
@@ -130,6 +131,7 @@ public:
     }
     double loadedUntil() override { return m_video->loadedUntil; }
     void dropPictures() override { m_pictures = false; }
+    [[nodiscard]] video::Decoding decoding() const override { return m_video->decoding; }
     void cancel() override {
         {
             const std::scoped_lock lock{m_video->mutex};

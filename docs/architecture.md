@@ -3891,7 +3891,7 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.language` | `languageTag(stored)`: the language a file names (`"ger"`, `"deu"`) as a short tag (`"de"`), by Unicode's table |
 | `imlui.features.video.mp4_edits` | `mp4Starts(size, read)`: when an MP4's first picture and each sound's first sample are due, by its edit lists, for Windows, whose decoder leaves them out; and which sound is the default, for Windows and Android, which don't tell. A walk over the boxes that reads a few hundred bytes and trusts no number in them |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; at another rate (`setRate`) stretched on its way out by `audio`'s `TimeStretch`; `soundSource(ring)`: it as a mixer's `Source` |
-| `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `setSoundTrack`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `capture()` → its pixels as they are stored, `status`, `error`, `position`, `loadedUntil`, `soundTrack`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
+| `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `setSoundTrack`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `capture()` → its pixels as they are stored, `status`, `error`, `position`, `loadedUntil`, `decoding`, `soundTrack`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once, where the ring's runs on to the end of what the device had taken. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
 | `imlui.features.video.subtitles` | `Subtitles::parse(bytes)`: the cues (`Cue`: start, end, parts that look the same) of an `.srt` or `.vtt`; `at(seconds)`, `nextChange(seconds)`. Knows no element and no file |
@@ -4011,7 +4011,8 @@ window ticks without rendering. The hold asks for one more tick when it may be o
   device goes on with the same media source, from where the pictures and the sound given end, so nothing comes twice or
   is missing, and an error is one only when software has it too. That video stays in software; the next one that opens
   tries the GPU again. The log says for each video what decodes it, and why it isn't the GPU (`video: 'a.mp4' is decoded
-  in software: ...`); in C++ `Decoder::decoding()` does.
+  in software: ...`); `Decoder::decoding()` tells the player, which asks it at each picture, and the element's
+  `decoding` says it to scripts.
 - **Two failures of the GPU's show no error**, so they are looked for: a decoder that takes the device and then decodes in
   software, seen by its textures, which are no decoder's; and a lost device, with which the reader goes on, leaves
   pictures out and ends early (the device is asked after each picture). After an error the reader isn't read again until a
@@ -4067,8 +4068,12 @@ nothing.
   run out at three or four). With none left, or one that fails twice or gives nothing, Android's own (`c2.android.*`,
   `OMX.google.*` on Android 10) takes over, for this video; that one failing too is an error. The log says so
   (`video: in software`), and names the codec of the pictures
-  (`video: its pictures are decoded by c2.android.avc.decoder`; `c2.android.` and `OMX.google.` are the software ones).
-  A device's decoder whose pictures have a layout imlui can't read makes way for it too.
+  (`video: its pictures are decoded by c2.android.avc.decoder (software)`). A device's
+  decoder whose pictures have a layout imlui can't read makes way for it too.
+- **Whether that codec is hardware** (`decoding`): the names `c2.android.` and `OMX.google.` are Android's own, in
+  software. Another name proves nothing, as makers ship software codecs too, so Java's `MediaCodecList` is asked for its
+  `isHardwareAccelerated`, through JNI when the codec starts. That is what the maker declared; Android doesn't test
+  it. Without an answer it is `Unknown`, never a guess.
 - **In the background** the app's audio device stops, so a video's clock does, its ring fills and the decode thread
   waits.
 

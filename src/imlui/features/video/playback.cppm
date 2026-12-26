@@ -72,6 +72,8 @@ public:
     [[nodiscard]] virtual std::size_t soundTrack() const = 0;
     /// Up to where it is loaded from position() on, seconds; the duration for what is no URL. 0 until it is opened.
     [[nodiscard]] virtual double loadedUntil() const = 0;
+    /// What made the last picture (Decoder::decoding()); Unknown until there is one, and where the browser plays it.
+    [[nodiscard]] virtual Decoding decoding() const { return Decoding::Unknown; }
     /// Empty until it is opened.
     [[nodiscard]] virtual const MediaInfo& info() const = 0;
     /// Whether it played to its end since the last call: it is paused there then.
