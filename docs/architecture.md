@@ -734,7 +734,30 @@ OpenGL ES and WebGL from a copy without the texture's other columns). A frame dr
 it's shown (a resize's extra passes) only replaces the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE`) while vsync is off or paused for a
 live resize, where OpenGL sets the swap interval. SDL is asked only for a change of mode: its Vulkan driver rebuilds
 the swapchain on every call, Metal's waits for the GPU. Multi-viewports work on both (each secondary window gets its own
-context or claim from the ImGui backend).
+context or claim from the ImGui backend; `GpuBackend` records their frames itself, for the next paragraph's sake).
+
+**A picture through a shader of its owner's** (`imlui.image.shader_picture`). A picture may come in planes that aren't
+colors yet (a video's Y, U and V). For those a renderer can take a fragment shader in place of ImGui's, for as long as
+some draw commands last. It is for imlui's own C++, not for Lua: the [video feature](#video-feature-srcimluifeaturesvideo-target-imluifeature_video)
+is its only user.
+
+- `shaderPictures()` is the renderer's part, null where there is none. `make(PictureShader, planes)` gives a
+  `ShaderPicture`, or null: up to three textures of one or two channels, 8 or 16 bits each. `update(pixels)` uploads the
+  planes, `begin(drawList, constants)` and `end(drawList)` go around the draw commands, whose texture is `texture()`,
+  the first plane.
+- Both are ImGui draw callbacks, so what is between them keeps its place in the draw order, its clip rect, its vertices
+  (round corners, a turn) and its tint. The vertices are ImGui's and so is the blending; `end` is ImGui's own reset.
+- **SDL_GPU** (`imlui.platform.gpu_shader_pictures`): a pipeline of ImGui's vertex shader and this fragment shader. ImGui
+  tells a callback the device alone, not what it records into, so `GpuBackend` says it before each draw
+  (`recordsInto`). That is why it draws the secondary windows itself: `ImGui_ImplSDLGPU3_RenderWindow` keeps its render
+  pass to itself.
+- **OpenGL** (`imlui.platform.opengl_shader_pictures`): a program with a vertex shader of its own, as ImGui doesn't give
+  its own out. OpenGL ES 3.0 has no 16-bit textures that filter, so there `make` gives null for more than 8 bits.
+- **Where there is none**, the owner converts on the CPU into a `StreamTexture`: a terminal, a test without a window,
+  Metal (the shader isn't compiled for it), a browser (which gives a video's picture in RGB already).
+- **The shaders are compiled ahead**, and the owner has them: SPIR-V for Vulkan, DXBC for Direct3D 12, GLSL for OpenGL
+  ([how they are made](development.md#the-videos-shader)). No program has a shader compiler for them.
+- They go with the device. `alive()` is false after a loss, and the owner, which keeps the pixels, makes another.
 
 **A lost device.** A driver update, a GPU reset or an unplugged GPU takes the device away under a running app; Android may
 take the GL context, and a browser the WebGL one. The window then starts its renderer again, between frames:
@@ -3278,8 +3301,9 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.windowed_fullscreen` | `WindowedFullscreen`: fullscreen on Windows as a borderless window over its monitor (`available` is false elsewhere, where `SdlWindow` uses SDL's). `enter` takes the frame off, turns off DWM's corners, border and transitions, marks the window as fullscreen for the taskbar (`ITaskbarList2`) and covers exactly the monitor's rect; a subclass keeps it so when SDL sets styles or the display changes. `leave` puts back the bounds, or maximized (`leaveMaximized`, `setSize`: what a write during fullscreen makes of it) |
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`, `maxTextureSize`, and for a lost device `lost` and `restart(window, vsync)` (see [Renderers](#renderers)); `captureNextPresent(done)`: the next frame `present()` shows, read back inside it (SDL_GPU draws the frame once more into a texture of the swapchain's format and downloads it, waiting on the frame's fence; OpenGL `glReadPixels` of the back buffer before the swap). SDL and ImGui types in its interface, so only the wrappers use it |
-| `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
-| `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads`, the only modules with `SDL_gpu.h` |
+| `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. With `imlui.platform.opengl_shader_pictures` the only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
+| `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads` and `imlui.platform.gpu_shader_pictures`, the only modules with `SDL_gpu.h` |
+| `imlui.platform.gpu_shader_pictures`, `imlui.platform.opengl_shader_pictures` | `GpuShaderPictures`, `OpenGLShaderPictures`: `imlui.image.shader_picture` on SDL_GPU (Direct3D 12 and Vulkan) and on OpenGL (see [Renderers](#renderers)) |
 | `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`, `largeStagingBytes()`, `maxLargeStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps, a video's frames through one of their own (see [Renderers](#renderers)) |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too); `touchMousePressed(event)`, before the backend, queues the mouse back at the next touch press (SDL sends no motion to the spot the last touch lifted from, so a tap there would press nowhere). See [Pen and touch](lua-api.md#pen-and-touch) |
 | `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`; high contrast (and a Windows contrast theme's colors) and reduced motion; `watchSystemAppearance(window)`, which reports their changes. See [System colors](#system-colors) |
@@ -3306,7 +3330,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `zstd` | The zstd decompressor: `zstd::contentSize(frame)`, `zstd::decompress(frame, out)`. The tools wrap the compressor themselves (`zstd.compress`, in `tools/lib/`). |
 
 The modules above that need SDL or the GPU (`sdl_window`, `window_icon`, `render_backend`, `opengl_backend`,
-`gpu_backend`, `gpu_texture_uploads`, `pointer_events`, `text_input`, `web_keyboard`, `web_page`, `drop_events`) are in
+`gpu_backend`, `gpu_texture_uploads`, `gpu_shader_pictures`, `opengl_shader_pictures`, `pointer_events`, `text_input`, `web_keyboard`, `web_page`, `drop_events`) are in
 `src/imlui/features/gui/`, the [`gui` backend](#backends), under the same names.
 
 ### Logging (`src/imlui/log.cppm`)
@@ -3686,6 +3710,7 @@ See [Registering C++ types](extending.md).
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
 | `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer, or in a shared atlas page when smaller than 128 x 128 and 16 small images are loaded (`atlas`/`setAtlas`, `atlasPageCount`, `atlasImageCount`, `Image::uvMin`/`uvMax`/`inAtlas`) (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
 | `imlui.image.stream_texture` | `StreamTexture`: a texture that takes a new frame at any time, for videos and camera previews (`setFrame`, which returns the buffer it replaces, `pixels`, `clear`, `texture`, `width`, `height`, `setMaxTextureSize`, `retiredCount`), see [Images](#images) |
+| `imlui.image.shader_picture` | `ShaderPicture` and `ShaderPictures`: a picture in planes that a shader of its owner's turns into colors while ImGui draws it, where the renderer can. Internal, see [Renderers](#renderers) |
 
 ### Diagnostics (`src/imlui/diag/`)
 
@@ -3880,10 +3905,13 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 
 | Module | Purpose |
 |---|---|
-| `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `I422`, `I444`, `Yuy2`, `Bgra`, `Rgba`; `bits` of a sample, P010 being `Nv12` with 16; up to three `planes` with strides, `color`: `ColorMatrix`, range, `Transfer` and `peak`, `rotation`, `keepAlive`, which holds the memory). `RgbaFrame`: one converted, with its pixels. `rgbaBytes`, `displaySize` (for pixels that aren't square), `hdrPeak` |
+| `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `I422`, `I444`, `Yuy2`, `Bgra`, `Rgba`; `bits` of a sample, P010 being `Nv12` with 16; up to three `planes` with strides, `color`: `ColorMatrix`, range, `Transfer` and `peak`, `rotation`, `keepAlive`, which holds the memory). `StoredFrame`: one with its pixels, converted to RGBA or with its planes as they were. `rgbaBytes`, `displaySize` (for pixels that aren't square), `hdrPeak` |
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
+| `imlui.features.video.planes` | The planes a layout has (`planeFormats`), and a frame kept with them: `copyPlanes`, `planesOf` |
+| `imlui.features.video.color` | The numbers of the conversion, for the CPU and the shader alike: the matrices, PQ's curve, `ToneCurve`; `pictureShader` and its `shaderConstants(frame)` |
+| `imlui.features.video.picture_shader_code` | `shaders/picture.frag`, compiled: made by `tools/shaders/build.ps1`, not by hand |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
-| `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
+| `imlui.features.video.presenter` | `FramePresenter`: a queue's frames, each at its time, in a [`StreamTexture`](#images) or [through the shader](#renderers) |
 | `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `decoding` (`Gpu`, `Software`, or `Unknown` where the platform doesn't tell), `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
 | `imlui.features.video.platform` | `platformDecoder(DecoderOptions)`: the system's, or why there is none. `gpu = false`: in software alone, on Windows. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `linux.cpp` (the system's FFmpeg), `other.cpp` (not supported yet); none on the web |
 | `imlui.features.video.sound_decoder` | `withOwnSound(platform's decoder)`: a `Decoder` that opens with the platform's, and what that refuses with the audio feature's decoders when its first bytes are a sound's. The platform's comes first: it reads a file as it plays, and an Ogg may hold a video |
@@ -3910,6 +3938,24 @@ newest frame whose time has come (`take`), hands its pixels to the `StreamTextur
 the queue, and asks for the app's frame at the next one's time (`requestFrameAfter`). So a video of 30 frames a second
 has the app render 30 times a second, and nothing is allocated or converted on the main thread. A frame pushed
 unconverted (`push(Frame)`) is converted by `present`, on the main thread: for a small preview.
+
+**The colors, on the GPU.** Where the platform's decoder allows it (`MediaInfo::planes`: Windows) and the renderer has
+[pictures through a shader](#renderers), nothing is converted on the CPU. The decode thread copies the planes as they are
+into the queue's buffer (1.5 bytes a pixel, 3 with more than 8 bits, where RGBA is 4; the decoder has its own buffer
+back at once), the presenter uploads them, and `shaders/picture.frag` converts while the picture is drawn.
+
+- It is `convert.cppm`'s work step by step, [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video)'s curves
+  included, with the numbers of `imlui.features.video.color`. The curves are computed where the CPU has tables. The same
+  U and V give the same color, within 1 of 255 (2 for HDR). Between them the shader interpolates, which the CPU
+  doesn't, so an edge between two colors is smoother.
+- **Falling back is automatic.** The presenter tells the queue whether it takes planes (`setTakesPlanes`). A renderer
+  that can't make the picture is asked once; what still waits with planes is converted by the presenter, and the decode
+  thread converts from then on. Another renderer (after a lost device) is asked again. A layout without planes of
+  its own for U and V (`Yuy2`, `Bgra`) is always converted on the CPU.
+- The shown planes stay in memory, for a lost device and for `capture()`, which converts them on the CPU in its
+  background task: a picture taken is the CPU's in every program.
+- **For another platform** a decoder sets `MediaInfo::planes` when its frames are planar with their real `bits`; the rest
+  is shared. Linux and Android don't yet. A browser converts by itself.
 
 - **The clock is the caller's**: `now` is the source's position in seconds (a video's sound decides it). The queue only
   compares.
@@ -3966,7 +4012,7 @@ at once, each byte looked at a fixed number of times. A cue's time is the video'
 comes and goes on time. They are drawn by `RichText` after the picture, in the same window, so full screen and the
 rounded box's clip apply, and what overlays the picture (full screen's transport) moves them up.
 
-**A picture taken.** `capture()` copies what is shown at once, on the main thread (the `StreamTexture` keeps its pixels in
+**A picture taken.** `capture()` copies what is shown at once, on the main thread (the presenter keeps its pixels in
 memory; in a browser `readPixels` of the video's texture, which can't be tainted: a video of another site only plays with
 its leave), so it is the picture that was on screen. The turn, the stretch and the encoding are a background task's. To an
 `Image` it is a resource like any: the feature brings a mount for `picture:/`, whose files are PNGs without compression
@@ -4133,7 +4179,7 @@ or BT.2020's colors goes through linear light on its way to RGBA, on the decode 
 3. From BT.2020's primaries to BT.709's; a color the screen hasn't is cut off, not brought near.
 4. To the screen's numbers by a gamma of 2.2.
 
-BT.2020 without HDR takes 1, 3 and 4. The curves are tables, made once for a video. A 1920 x 1080 picture takes about
+BT.2020 without HDR takes 1, 3 and 4. The shader (above) does the same. On the CPU the curves are tables, made once for a video. A 1920 x 1080 picture takes about
 11 ms on a desktop PC (a release build), where one without HDR takes 2.6, in 8 bits as in 10: 4K at 60 a second is too much.
 
 **In a browser** (`playback/browser.cpp`, `web/video.lib.js`) nothing of the above runs but the element: the browser
