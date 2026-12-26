@@ -1,22 +1,31 @@
 // Tests for a video's picture through the shader (features/video/shaders/picture.slang, imlui.image.shader_picture) on
 // each renderer that starts here: the same colors as the converter's on the CPU, of every layout, depth and transfer
 // and of real files; ImGui's clip rects, draw order and own shader around it; a lost device. Each opens a hidden
-// window and reads its frame back: label `gl`. planes_test.cpp has what needs no GPU.
+// window and reads its frame back: label `gl`. planes_test.cpp has what needs no GPU. On Linux linux_gpu_test.cpp's
+// IMLUI_TEST_GPU_NODE and IMLUI_TEST_GPU_CLIPS go here too.
 #include <gtest/gtest.h>
 
 import std;
 
 import imgui;
+import imlui.features.audio.service;
 import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
+import imlui.features.video.picture;
 import imlui.features.video.planes;
 import imlui.features.video.platform;
+import imlui.features.video.playback;
+import imlui.features.video.player;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
 import imlui.image.shader_picture;
 import imlui.platform.sdl_window;
 import imlui.runtime.main_thread;
+#if defined(__linux__) && !defined(__ANDROID__)
+import imlui.features.video.linux_gpu;
+import imlui.test.linux_ffmpeg;
+#endif
 
 using namespace imlui::video;
 using imlui::ShaderPicture;
@@ -85,14 +94,14 @@ std::vector<std::uint8_t> onCpu(const Frame& frame) {
     return rgba;
 }
 
-/// A 4:2:0 frame (Nv12, I420) with a U and a V for each pixel, between those it has as a linear filter takes them, in
-/// 16 bits.
+/// A frame with a U and a V for each pixel, between those it has as a linear filter takes them, in 16 bits.
 Cells withEveryChroma(const Frame& frame) {
     Cells made;
     made.frame = frame;
     made.frame.layout = PixelLayout::I444;
     made.frame.bits = 16;
     const int step = frame.bits > 8 ? 2 : 1;
+    const ChromaBlock block = chromaBlock(frame.layout);
     const auto sampleOf = [&](std::size_t plane, int column, int row) {
         const std::uint8_t* const at = frame.planes[plane].data + frame.planes[plane].stride * row + column * step;
         return (step == 2 ? at[0] | at[1] << 8 : at[0]) << (16 - frame.bits);
@@ -103,14 +112,15 @@ Cells withEveryChroma(const Frame& frame) {
                                       : sampleOf(static_cast<std::size_t>(1 + part), column, row));
     };
     const auto between = [&](int x, int y, int part) {
-        const auto sides = [](int at, int size) {
-            const float place =
-                std::clamp((static_cast<float>(at) + 0.5F) / 2 - 0.5F, 0.0F, static_cast<float>(size - 1));
+        const auto sides = [](int at, int pixels, int covered) {
+            const int size = (pixels + covered - 1) / covered;
+            const float place = std::clamp((static_cast<float>(at) + 0.5F) / static_cast<float>(covered) - 0.5F, 0.0F,
+                                           static_cast<float>(size - 1));
             const int first = static_cast<int>(place);
             return std::tuple{first, std::min(first + 1, size - 1), place - static_cast<float>(first)};
         };
-        const auto [x0, x1, toRight] = sides(x, (frame.width + 1) / 2);
-        const auto [y0, y1, toBottom] = sides(y, (frame.height + 1) / 2);
+        const auto [x0, x1, toRight] = sides(x, frame.width, block.across);
+        const auto [y0, y1, toBottom] = sides(y, frame.height, block.down);
         const auto mixed = [&](int row, int from, int to, float share) {
             return std::lerp(chromaOf(part, from, row), chromaOf(part, to, row), share);
         };
@@ -128,6 +138,28 @@ Cells withEveryChroma(const Frame& frame) {
             }
     }
     return made;
+}
+
+MediaSource fileSource(const std::string& name) {
+    return {.kind = MediaSource::Kind::File, .name = name, .path = std::filesystem::path{IMLUI_VIDEO_TEST_DATA} / name};
+}
+
+/// The decoders made from here on: on the GPU where that works, or in software.
+void decodeBy(bool gpu) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    gpuSeam() = imlui::test::realGpu();
+    gpuSeam().softwareOnly = !gpu;
+#endif
+    setDecoderFactory([gpu] { return platformDecoder({.gpu = gpu}).value(); });
+}
+
+std::string_view nameOf(Decoding decoding) {
+    switch (decoding) {
+    case Decoding::Gpu: return "on the GPU";
+    case Decoding::Software: return "in software";
+    case Decoding::Unknown: break;
+    }
+    return "somehow";
 }
 
 class VideoShaderTest : public ::testing::TestWithParam<GraphicsApi> {
@@ -151,6 +183,10 @@ protected:
         m_presenter = std::make_unique<FramePresenter>(m_queue);
     }
     void TearDown() override {
+#if defined(__linux__) && !defined(__ANDROID__)
+        gpuSeam() = {};
+#endif
+        setDecoderFactory({});
         m_presenter.reset();
         imlui::runPosted();
     }
@@ -205,6 +241,57 @@ protected:
         RecordProperty("farthest", farthest);
     }
 
+    /// The fifth picture of a file, or its last, all over. The shader takes U and V between their samples, which the
+    /// CPU doesn't: it is given them made so.
+    void expectFileLikeTheCpu(const std::string& name, bool gpu) {
+        decodeBy(gpu);
+        const auto decoder = platformDecoder({.gpu = gpu}).value();
+        const auto info = decoder->open(fileSource(name));
+        if (!info) {
+            std::println("not looked at: {}", info.error()); // no codec for it here
+            return;
+        }
+        std::optional<Frame> decoded;
+        for (int pictures = 0; pictures < 5;) {
+            auto item = decoder->next();
+#if defined(__linux__) && !defined(__ANDROID__)
+            if (!item && imlui::test::isWithoutSoftware(item.error())) {
+                std::println("not looked at: {}", item.error());
+                return;
+            }
+#endif
+            ASSERT_TRUE(item) << item.error();
+            if (std::holds_alternative<MediaEnd>(*item)) break;
+            if (auto* f = std::get_if<Frame>(&*item)) {
+                decoded = std::move(*f);
+                ++pictures;
+            }
+        }
+        ASSERT_TRUE(decoded);
+        std::println("{}: {} x {}, layout {}, {} bits, transfer {}, {}", name, decoded->width, decoded->height,
+                     std::to_underlying(decoded->layout), decoded->bits, std::to_underlying(decoded->color.transfer),
+                     nameOf(decoder->decoding()));
+        push(*decoded);
+        const FrameCapture shot = frame([&](ImDrawList& list) { picture(list); });
+        const std::vector<std::uint8_t> wanted = onCpu(withEveryChroma(*decoded).frame);
+        const int width = std::min(decoded->width, shot.width - static_cast<int>(left));
+        const int height = std::min(decoded->height, shot.height - static_cast<int>(top));
+        int looked = 0;
+        int alike = 0;
+        int farthest = 0;
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                const int far = farthestChannel(
+                    pixelOf(shot.rgba, shot.width, x + static_cast<int>(left), y + static_cast<int>(top)),
+                    pixelOf(wanted, decoded->width, x, y));
+                ++looked;
+                farthest = std::max(farthest, far);
+                if (far <= 2) ++alike; // 2: a renderer in software (Mesa's) filters coarsely
+            }
+        // A channel that BT.2020's colors nearly cancel out in is steep there: the CPU's tables of 12 bits show.
+        EXPECT_GT(alike, looked * 99 / 100) << "the farthest is " << farthest << " apart";
+    }
+
     imlui::platform::SdlWindow m_window;
     std::shared_ptr<FrameQueue> m_queue;
     std::unique_ptr<FramePresenter> m_presenter;
@@ -257,52 +344,103 @@ TEST_P(VideoShaderTest, HdrIsAsOnTheCpu) {
     }
 }
 
-// The shader takes U and V between their samples, which the CPU doesn't: it is given them made so.
 TEST_P(VideoShaderTest, FilesAreAsOnTheCpu) {
-    for (const std::string name :
-         {"moving.mp4", "moving-hevc.mp4", "moving-vp9.mp4", "moving-av1.mp4", "moving-hdr.mp4", "deep.mp4",
-          "hdr10.mp4", "hdr10-av1.mp4", "hlg.mp4", "hlg-av1.mp4", "bframes.mp4", "cropped.mp4", "odd-vp9.mp4"}) {
-        SCOPED_TRACE(name);
-        auto decoder = platformDecoder();
-        if (!decoder) GTEST_SKIP() << decoder.error();
-        const auto info = (*decoder)->open({.kind = MediaSource::Kind::File,
-                                            .name = name,
-                                            .path = std::filesystem::path{IMLUI_VIDEO_TEST_DATA} / name});
-        if (!info) {
-            std::println("not looked at: {}", info.error()); // no codec for it here
-            continue;
+    if (const auto made = platformDecoder(); !made) GTEST_SKIP() << made.error();
+    std::vector<std::string> names{"moving.mp4",     "moving-vp9.mp4", "moving-hevc.mp4", "moving-av1.mp4",
+                                   "moving-hdr.mp4", "odd.mp4",        "bframes.mp4",     "wide.mp4",
+                                   "deep.mp4",       "deep422.mp4",    "full444.mp4",     "hdr10.mp4",
+                                   "hdr10-av1.mp4",  "hlg.mp4",        "hlg-av1.mp4",     "cropped.mp4",
+                                   "odd-vp9.mp4"};
+#if defined(__linux__) && !defined(__ANDROID__)
+    names.append_range(imlui::test::clipsOfTheUsers());
+#endif
+    for (const std::string& name : names)
+        for (const bool gpu : {true, false}) {
+            // Mesa 26.0's VA-API over Direct3D 12 crashes on it, in the ffmpeg program too.
+            if (gpu && name == "odd.mp4") continue;
+            SCOPED_TRACE(std::format("{}, {}", name, gpu ? "on the GPU where it can" : "in software"));
+            expectFileLikeTheCpu(name, gpu);
         }
-        std::optional<Frame> decoded;
-        for (int pictures = 0; pictures < 5;) {
-            auto item = (*decoder)->next();
-            ASSERT_TRUE(item) << item.error();
-            if (std::holds_alternative<MediaEnd>(*item)) break;
-            if (auto* f = std::get_if<Frame>(&*item)) {
-                decoded = std::move(*f);
-                ++pictures;
+}
+
+// Y, U and V in one plane: the CPU converts it, and nobody has to ask.
+TEST_P(VideoShaderTest, AFileTheShaderDoesntTakeIsShown) {
+    if (const auto made = platformDecoder(); !made) GTEST_SKIP() << made.error();
+    decodeBy(false);
+    const auto decoder = platformDecoder({.gpu = false}).value();
+    if (const auto info = decoder->open(fileSource("packed.mov")); !info) GTEST_SKIP() << info.error();
+    const auto item = decoder->next();
+    ASSERT_TRUE(item) << item.error();
+    const Frame& decoded = std::get<Frame>(*item);
+    ASSERT_EQ(decoded.layout, PixelLayout::Yuy2);
+    push(decoded);
+    const FrameCapture shot = frame([&](ImDrawList& list) {
+        EXPECT_EQ(m_presenter->shader(), nullptr);
+        list.AddImage(m_presenter->image(), {left, top},
+                      {left + static_cast<float>(decoded.width), top + static_cast<float>(decoded.height)});
+    });
+    const std::vector<std::uint8_t> wanted = onCpu(decoded);
+    for (int y = 0; y < decoded.height; ++y)
+        for (int x = 0; x < decoded.width; ++x)
+            ASSERT_LE(
+                farthestChannel(pixelOf(shot.rgba, shot.width, x + static_cast<int>(left), y + static_cast<int>(top)),
+                                pixelOf(wanted, decoded.width, x, y)),
+                1)
+                << x << ", " << y;
+}
+
+// As an element has it: the shader draws the picture, a copy of it is the CPU's, and the player says what decodes it.
+TEST_P(VideoShaderTest, APlayersPictureIsTakenAsItIsDrawn) {
+    if (const auto made = platformDecoder(); !made) GTEST_SKIP() << made.error();
+    imlui::audio::newState();
+    imlui::audio::setOffline(true);
+    for (const std::string name : {"plain.mp4", "turned.mp4"}) // gray: nothing is between two colors
+        for (const bool gpu : {true, false}) {
+            SCOPED_TRACE(std::format("{}, {}", name, gpu ? "on the GPU where it can" : "in software"));
+            decodeBy(gpu);
+            Player player{fileSource(name), {.start = 0.3}};
+            Playback::Picture shown;
+            const auto draw = [&](ImDrawList& list) {
+                shown = player.present(0);
+                if (!shown.shader) return;
+                shown.shader->begin(list, shown.constants);
+                list.AddImage(shown.texture, {left, top}, {left + 160, top + 96});
+                ShaderPicture::end(list);
+            };
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+            for (double now = 0; !shown.shown && player.error().empty() && std::chrono::steady_clock::now() < until;
+                 now += 0.01) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                imlui::runPosted();
+                player.update(now);
+                (void)frame(draw);
             }
+            if (!player.error().empty()) {
+                std::println("not looked at: {}", player.error()); // no decoder here
+                continue;
+            }
+            const FrameCapture shot = frame(draw);
+            ASSERT_NE(shown.shader, nullptr) << "it was converted on the CPU";
+            EXPECT_EQ(shown.rotation, name == "turned.mp4" ? Rotation::Clockwise270 : Rotation::None);
+            if (gpu)
+                EXPECT_NE(player.decoding(), Decoding::Unknown);
+            else
+                EXPECT_EQ(player.decoding(), Decoding::Software);
+            std::println("{}: {}", name, nameOf(player.decoding()));
+            const auto taken = player.capture();
+            ASSERT_TRUE(taken) << taken.error();
+            ASSERT_EQ(std::pair(taken->width, taken->height), std::pair(160, 96));
+            const std::vector<std::uint8_t> pixels = taken->convert ? taken->convert() : taken->pixels;
+            ASSERT_EQ(pixels.size(), rgbaBytes(160, 96));
+            int farthest = 0;
+            for (int y = 0; y < 96; ++y)
+                for (int x = 0; x < 160; ++x)
+                    farthest = std::max(farthest, farthestChannel(pixelOf(shot.rgba, shot.width, x + 10, y + 6),
+                                                                  pixelOf(pixels, 160, x, y)));
+            EXPECT_LE(farthest, 1);
         }
-        ASSERT_TRUE(decoded);
-        push(*decoded);
-        const FrameCapture shot = frame([&](ImDrawList& list) { picture(list); });
-        const std::vector<std::uint8_t> wanted = onCpu(withEveryChroma(*decoded).frame);
-        const int width = std::min(decoded->width, shot.width - static_cast<int>(left));
-        const int height = std::min(decoded->height, shot.height - static_cast<int>(top));
-        int looked = 0;
-        int alike = 0;
-        int farthest = 0;
-        for (int y = 0; y < height; ++y)
-            for (int x = 0; x < width; ++x) {
-                const int far = farthestChannel(
-                    pixelOf(shot.rgba, shot.width, x + static_cast<int>(left), y + static_cast<int>(top)),
-                    pixelOf(wanted, decoded->width, x, y));
-                ++looked;
-                farthest = std::max(farthest, far);
-                if (far <= 2) ++alike; // 2: a renderer in software (Mesa's) filters coarsely
-            }
-        // A channel that BT.2020's colors nearly cancel out in is steep there: the CPU's tables of 12 bits show.
-        EXPECT_GT(alike, looked * 99 / 100) << "the farthest is " << farthest << " apart";
-    }
+    shutdownPlayers();
+    imlui::audio::setOffline(false);
 }
 
 // Between ImGui's own: under and over it, cut by a clip rect, with round corners, half transparent, under a popup.

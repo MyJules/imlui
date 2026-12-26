@@ -244,11 +244,12 @@ checked before the next:
      4K and 110 ms in 4K HDR (measured alone, on Windows).
      - Windows: done ([changelog](changelog.md), [how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)) on Direct3D 12, Vulkan and
        OpenGL. Tried on an NVIDIA GPU only.
-     - Open on **Linux**: `platform/linux.cpp` sets `MediaInfo::planes` for the formats it gives as `Nv12`, `I420`, `I422`
-       and `I444`, and its tests run with it. OpenGL and Vulkan are there; the shader isn't tried on Mesa's drivers.
+     - **Linux**: done ([changelog](changelog.md)). Tried in WSL2 only, on OpenGL: Mesa's software renderer, and an AMD and
+       an NVIDIA GPU through Mesa's driver over Direct3D 12. Not tried: Vulkan (it doesn't start there), a real Linux
+       desktop with Mesa's own drivers or NVIDIA's.
      - Android: done ([changelog](changelog.md)) on Vulkan and OpenGL ES 3.0, 8 and 10 bits. Tried on the emulators
-       only (Android 16; Android 10 with Vulkan alone). Not tried: a phone, so no maker's decoder, no phone's GPU, and no
-       arm64 build run. **Odd sizes**: Android 16's software codecs leave the last column and row of U and V of a
+       (Android 16; Android 10 with Vulkan alone) and on one phone (arm64, 2026-12-26: its videos look right). Not
+       tried: other makers' decoders and GPUs, 10 bits and HDR on a phone. **Odd sizes**: Android 16's software codecs leave the last column and row of U and V of a
        161 x 91 picture unwritten, mostly 0, which tints its right and lower edge, on the CPU as in the shader; Android
        10's emulator gives a buffer too short for a VP8 one of that size, an error.
      - Nothing to do in a browser: its picture comes in RGB. Not on Metal: the shader would need a form for it.

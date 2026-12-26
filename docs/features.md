@@ -435,7 +435,8 @@ error, that video isn't supported there yet (sound alone, below, plays).
   distributions a package of its own), or NVIDIA's own decoder. Whatever is missing or fails, software takes over by
   itself, in the middle of a video too; no setting, and no `onError`. The log says which it is and why
   ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)). The pictures
-  are still copied back to memory to be drawn.
+  are still copied back to memory to be drawn; their colors are converted by a shader, or by the processor where the
+  renderer can't, as on Windows.
 - **On Android** the device's decoder is asked first, Android's own in software is the backup. The colors are converted on
   the GPU by a shader, HDR's too, on Vulkan as on OpenGL ES, or by the processor where the renderer can't.
 - **Which it is, a script reads too**: [`decoding`](elements.md#video), `"gpu"`, `"software"` or `"unknown"`, on

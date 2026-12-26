@@ -637,13 +637,15 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   T=<build>/bin/imlui_feature_video_tests
   IMLUI_TEST_GPU=vaapi $T --gtest_filter=LinuxGpuTest.RealGpu   # fails when H.264 isn't decoded by VA-API; or =cuda
   IMLUI_TEST_GPU_CLIPS=<folder> $T --gtest_filter=LinuxGpuTest.RealGpu   # short videos of your own too
+  IMLUI_TEST_GPU_CLIPS=<folder> <build>/bin/imlui_video_shader_tests --gtest_filter='*Files*'   # and by the shader
   LIBVA_DRIVER_NAME=none CUDA_VISIBLE_DEVICES= $T --gtest_filter='LinuxGpuTest.RealGpu:DecoderTest.*'   # software
   ```
 
   **In WSL2** both can run on the PC's GPU: NVIDIA's needs nothing but `/usr/lib/wsl/lib`; VA-API goes through Mesa's
   driver over Direct3D 12 (`mesa-va-drivers`, `libva2`), with `GALLIUM_DRIVER=d3d12 LIBVA_DRIVER_NAME=d3d12`, on a
   device the user may open: `IMLUI_TEST_GPU_NODE=/dev/dri/card0` for one who is in the group `video` and not in
-  `render`. `MESA_D3D12_DEFAULT_ADAPTER_NAME=AMD` picks one of two GPUs. The test clips are smaller than what some
+  `render`. `MESA_D3D12_DEFAULT_ADAPTER_NAME=AMD` picks one of two GPUs. With
+  `GALLIUM_DRIVER=d3d12` OpenGL draws on that GPU too, so `imlui_video_shader_tests` runs on it. The test clips are smaller than what some
   GPUs take in HEVC, VP9 and AV1. FFmpeg's small builds have it with `--enable-vaapi --enable-libdrm --enable-ffnvcodec
   --enable-nvdec --enable-cuda --enable-hwaccel=h264_vaapi,h264_nvdec` and the headers of `libva-dev`, `libdrm-dev` and
   `libffmpeg-nvenc-dev`, unpacked (4.4 and 5.1 with `--disable-inline-asm`, for a new assembler). Run so on December 26,
@@ -857,7 +859,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   gone), a lost device and the frames it refuses.
 - `features/video/shader_test.cpp` (`imlui_video_shader_tests`, label `gl`) draws a video's planes through the shader on
   OpenGL, Vulkan and Direct3D 12 and compares the window's pixels with the CPU's conversion: every layout, depth, matrix
-  and transfer, odd sizes, the clips of `data/`; then a clip rect, a popup, a torn-off window, a lost device. A
+  and transfer, odd sizes, the clips of `data/` by the system's decoder, on the GPU and in software, a player's picture
+  and its `capture()`; then a clip rect, a popup, a torn-off window, a lost device. A
   renderer that doesn't start is skipped. The windows are hidden, but Vulkan's (it has no picture for a hidden one),
   which doesn't take the focus. No Android build runs it by itself: linked into an app's `main` with the clips on the device it does (aside from
   its torn-off window, which Android hasn't, and the 10-bit H.264 and HEVC clips, which the emulator's decoders break off at). `features/video/planes_test.cpp` has the fallback, without a GPU (`fake_shader.cppm`), and the half floats.

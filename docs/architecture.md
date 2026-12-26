@@ -3948,8 +3948,8 @@ the queue, and asks for the app's frame at the next one's time (`requestFrameAft
 has the app render 30 times a second, and nothing is allocated or converted on the main thread. A frame pushed
 unconverted (`push(Frame)`) is converted by `present`, on the main thread: for a small preview.
 
-**The colors, on the GPU.** Where the platform's decoder allows it (`MediaInfo::planes`: Windows, Android) and the renderer has
-[pictures through a shader](#renderers), nothing is converted on the CPU. The decode thread copies the planes as they are
+**The colors, on the GPU.** Where the platform's decoder allows it (`MediaInfo::planes`: Windows, Linux, Android) and the
+renderer has [pictures through a shader](#renderers), nothing is converted on the CPU. The decode thread copies the planes as they are
 into the queue's buffer (1.5 bytes a pixel, 3 with more than 8 bits, where RGBA is 4; the decoder has its own buffer
 back at once), the presenter uploads them, and `shaders/picture.slang` converts while the picture is drawn.
 
@@ -3964,7 +3964,7 @@ back at once), the presenter uploads them, and `shaders/picture.slang` converts 
 - The shown planes stay in memory, for a lost device and for `capture()`, which converts them on the CPU in its
   background task: a picture taken is the CPU's in every program.
 - **For another platform** a decoder sets `MediaInfo::planes` when its frames are planar with their real `bits`; the rest
-  is shared. Linux doesn't yet. A browser converts by itself.
+  is shared. A browser converts by itself.
 
 - **The clock is the caller's**: `now` is the source's position in seconds (a video's sound decides it). The queue only
   compares.
@@ -4175,8 +4175,9 @@ own http and https) and a `libavcodec` decoder for each stream, the pictures' on
     build alone.
 - **The order of the times** as on Android: the packets the other stream isn't ready for wait in a queue, a stream
   shorter than the other gets its end once the file is read past it, one with a gap of more than 10 s is silent.
-- **Pictures** aren't copied but for the GPU's: a `Frame` holds the decoder's `AVFrame`. Planar YUV 4:2:0, 4:2:2 and
-  4:4:4 in 8, 10 and 12 bits, NV12, P010, YUY2, BGRA and RGBA, known by their names, as the numbers move with FFmpeg's versions; anything
+- **Pictures** aren't copied but for the GPU's: a `Frame` holds the decoder's `AVFrame`, its rows as FFmpeg pads them,
+  and [the shader](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) gets the planes of all but YUY2, BGRA
+  and RGBA. Planar YUV 4:2:0, 4:2:2 and 4:4:4 in 8, 10 and 12 bits, NV12, P010, YUY2, BGRA and RGBA, known by their names, as the numbers move with FFmpeg's versions; anything
   else (gray, planar RGB) is an error at the open, and so is Dolby Vision without a picture for other screens. Up to 8 threads decode a video's pictures, one
   when they last longer than 0.2 s, as each thread holds a picture back.
 - **Sound** is interleaved and goes through `imlui.features.audio.converter`, its time counted, so libswresample isn't

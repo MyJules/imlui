@@ -23,6 +23,10 @@ One second each (`tone.opus` a tenth, `tracks.mp4` three), made with ffmpeg 7.0.
   `ffmpeg -ss 0.2 -i bframes.mp4 -c copy $C cut.mp4`
 - `vp9.mp4`: `plain.mp4`'s pictures in VP9, 8 bits.
   `ffmpeg -i plain.mp4 -an -c:v libvpx-vp9 -crf 30 -b:v 0 -g 5 $C vp9.mp4`
+- `odd.mp4`: a test picture of 161 x 91 in VP9, whose last U and V are for one pixel each way, not two.
+  `ffmpeg -f lavfi -i "testsrc2=s=161x91:r=10:d=0.5,format=yuv444p,format=yuv420p" -c:v libvpx-vp9 -crf 45 -b:v 0 $C odd.mp4`
+- `packed.mov`: two pictures, 48 x 32, not compressed, Y, U and V in one plane (YUY2). For Linux.
+  `ffmpeg -f lavfi -i "testsrc2=s=48x32:r=10:d=0.2" -c:v rawvideo -pix_fmt yuyv422 $C packed.mov`
 - `wide.mp4`: gray, stored 120 x 90 with pixels of 4:3, to be shown 160 x 90.
   `ffmpeg -f lavfi -i "color=s=120x90:r=10:d=0.5:c=gray,setsar=4/3" -c:v libx264 -crf 20 $C wide.mp4`
 - `moving.mp4`: a test picture that moves, 320 x 180 (large enough for every GPU's decoder; stored in 192 rows), 2 s of 30
