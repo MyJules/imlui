@@ -412,6 +412,153 @@ TEST_F(PlayerTest, SeeksWhilePlaying) {
     EXPECT_NEAR(pictureTime(s), heardTime(), 0.06);
 }
 
+// A live stream: a seek changes nothing, not even what waits to be heard.
+TEST_F(PlayerTest, ASourceThatCantSeekPlaysOn) {
+    video->seconds = video->soundSeconds = video->duration = 4;
+    video->seeking = FakeVideo::Seeks::Refused;
+    video->soundTracks.resize(2);
+    Seen& s = openReady();
+    patient = true;
+    s.player->seek(2); // paused
+    play(0.1);
+    EXPECT_EQ(s.player->position(), 0);
+    EXPECT_EQ(s.red, lumaOf(0));
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.5; }));
+    double sound = heardTime();
+    eachTick = [&] {
+        EXPECT_NEAR(heardTime(), sound + step, 0.002);
+        EXPECT_EQ(heardTrack(), 0);
+        EXPECT_NEAR(s.player->position(), heardTime(), 0.08);
+        sound = heardTime();
+    };
+    for (const double place : {3.0, 0.0, 100.0}) {
+        s.player->seek(place);
+        EXPECT_NEAR(s.player->position(), sound, 0.08) << "at once";
+        s.player->setSoundTrack(1);
+        EXPECT_EQ(s.player->soundTrack(), 0U);
+        play(0.3);
+    }
+    eachTick = {};
+    EXPECT_FALSE(s.player->mustReopen());
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(s.red, lumaOf(99));
+    EXPECT_EQ(s.player->error(), "");
+    EXPECT_TRUE(s.player->mustReopen());
+    EXPECT_TRUE(video->seeksSoFar().empty());
+}
+
+// Known only by trying: what waited is lost, and the video goes on from where the decoder is.
+TEST_F(PlayerTest, ASeekThatIsRefusedLeavesItPlaying) {
+    video->seconds = video->soundSeconds = video->duration = 6;
+    video->seeking = FakeVideo::Seeks::RefusedLate;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.5; }));
+    const double before = heardTime();
+    s.player->seek(5);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() < 4; }, 1));
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0 && s.player->position() > before; }));
+    EXPECT_NEAR(heardTime(), before, 1) << "what is decoded ahead is less";
+    double sound = heardTime();
+    eachTick = [&] {
+        if (heardTime() < 0) return;
+        EXPECT_GE(heardTime(), sound - 1e-6);
+        sound = heardTime();
+        EXPECT_NEAR(pictureTime(s) + 0.5 / video->rate, sound, 0.5 / video->rate + 2 * step);
+        EXPECT_NEAR(s.player->position(), sound, 0.08);
+    };
+    play(0.5);
+    s.player->seek(0); // known by now
+    play(0.5);
+    eachTick = {};
+    EXPECT_EQ(video->seeksSoFar().size(), 1U);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(s.player->error(), "");
+}
+
+TEST_F(PlayerTest, RefusedWhilePausedAndAtItsStart) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
+        video->seeking = seeking;
+        Seen& s = openReady({.start = 2});
+        ASSERT_TRUE(playUntil([&] { return s.player->position() == 0; }));
+        EXPECT_EQ(s.red, lumaOf(0));
+        EXPECT_FALSE(s.player->playing());
+        s.player->setPlaying(true);
+        ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.5; }));
+        s.player->setPlaying(false);
+        s.player.reset();
+    }
+    // All of it is decoded, and not played to its end.
+    video->seconds = video->soundSeconds = video->duration = 0.12;
+    Seen& s = openReady();
+    play(0.1);
+    s.player->seek(0.05);
+    ASSERT_TRUE(playUntil([&] { return s.player->mustReopen(); }));
+    EXPECT_NEAR(s.player->position(), 0.12, 0.01);
+    EXPECT_FALSE(s.player->takeEnded());
+    EXPECT_EQ(s.player->status(), Player::Status::Ready);
+}
+
+TEST_F(PlayerTest, AnotherSoundIsRefusedWithTheSeek) {
+    video->seconds = video->soundSeconds = video->duration = 4;
+    video->seeking = FakeVideo::Seeks::RefusedLate;
+    video->soundTracks.resize(2);
+    Seen& s = openReady();
+    patient = true;
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.5; }));
+    double sound = heardTime();
+    eachTick = [&] {
+        EXPECT_NEAR(heardTime(), sound + step, 0.002) << "nothing is lost";
+        EXPECT_EQ(heardTrack(), 0);
+        sound = heardTime();
+    };
+    s.player->setSoundTrack(1);
+    play(1);
+    eachTick = {};
+    EXPECT_EQ(s.player->soundTrack(), 0U);
+    EXPECT_EQ(video->seeksSoFar().size(), 1U);
+    EXPECT_EQ(s.player->error(), "");
+    // Opened with it.
+    for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
+        video->seeking = seeking;
+        Seen& other = openReady({.soundTrack = 1});
+        ASSERT_TRUE(playUntil([&] { return other.player->soundTrack() == 0; }));
+        EXPECT_EQ(other.red, lumaOf(0));
+        EXPECT_EQ(other.player->error(), "");
+    }
+}
+
+TEST_F(PlayerTest, ASeekThatFailsIsAnError) {
+    video->seeking = FakeVideo::Seeks::Broken;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    s.player->seek(0.5);
+    ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Error; }));
+    EXPECT_FALSE(s.player->playing());
+    EXPECT_EQ(s.player->error(), "can't go to another place in it");
+}
+
+TEST_F(PlayerTest, HiddenASilentOneThatCantSeekWaits) {
+    video->hasAudio = false;
+    video->seconds = video->duration = 8;
+    video->seeking = FakeVideo::Seeks::Refused;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    play(0.5);
+    s.rendered = false;
+    play(3);
+    EXPECT_LT(s.player->position(), 1.5);
+    const double at = s.player->position();
+    s.rendered = true;
+    frame();
+    play(0.5);
+    EXPECT_NEAR(s.player->position(), at + 0.5, 0.1);
+    EXPECT_NEAR(pictureTime(s), s.player->position(), 0.08);
+}
+
 // A slider dragged: one seek at a time, and the last place wins.
 TEST_F(PlayerTest, SeeksDontPileUp) {
     video->seconds = video->soundSeconds = video->duration = 8;

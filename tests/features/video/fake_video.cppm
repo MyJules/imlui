@@ -32,6 +32,13 @@ struct FakeVideo {
     std::size_t defaultTrack = 0;
     std::optional<std::size_t> undecodable{}; ///< the track that has no decoder
     std::atomic<double> loadedUntil = std::numeric_limits<double>::infinity();
+    enum class Seeks {
+        Work,
+        Refused,      ///< a live stream: seekable() says so
+        RefusedLate,  ///< it does once a seek was tried
+        Broken        ///< an error
+    };
+    Seeks seeking = Seeks::Work;
     double failsAt = std::numeric_limits<double>::infinity(); ///< next() fails when it gets there
 
     std::mutex mutex{};
@@ -117,11 +124,19 @@ public:
             const std::scoped_lock lock{v.mutex};
             v.seeks.push_back(seconds);
         }
+        if (v.seeking != FakeVideo::Seeks::Work) {
+            m_tried = true;
+            return false;
+        }
         const int at = static_cast<int>(std::floor((seconds - v.pictureFrom) * v.rate + 1e-6));
         m_picture = std::max(0, std::min(at, pictureCount() - 1) / v.keyEvery * v.keyEvery);
         m_sound = std::min(static_cast<int>(seconds * audio::mixRate) / chunk * chunk, soundFrames());
         m_track = m_wantedTrack;
         return true;
+    }
+    bool seekable() const override {
+        return m_video->seeking != FakeVideo::Seeks::Refused &&
+               !(m_video->seeking == FakeVideo::Seeks::RefusedLate && m_tried);
     }
     bool chooseSound(std::size_t track) override {
         if (track >= m_video->soundTracks.size() || track == m_video->undecodable) return false;
@@ -193,6 +208,7 @@ private:
     std::size_t m_track = 0;
     std::size_t m_wantedTrack = 0; ///< from the next seek on
     bool m_pictures = true;
+    bool m_tried = false; ///< a seek
     bool m_cancelled = false; ///< under the video's mutex
 };
 

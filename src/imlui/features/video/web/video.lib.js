@@ -24,9 +24,10 @@ addToLibrary({
                 fresh: false,   // its picture isn't in the texture yet
                 shown: -1,      // the place of the one that is, where the browser doesn't tell of new ones
                 texture: 0,     // its name in GL.textures
-                ended: false,   // news for the app, as the next two
+                ended: false,   // news for the app, as the next three
                 stopped: false,
                 refused: false,
+                seekRefused: false,
                 error: '',
             };
             const { signal } = video.gone;
@@ -37,7 +38,7 @@ addToLibrary({
             };
             on('loadedmetadata', () => {
                 video.opened = true;
-                if (video.start > 0) element.currentTime = video.start;
+                if (video.start > 0) imluiVideo.seek(video, video.start);
                 imluiVideo.changed();
             });
             // Another size, or a length that was a guess, or something to play again, or nothing, or more is loaded.
@@ -100,6 +101,18 @@ addToLibrary({
                 [/^fLaC/, 'audio/flac'],
                 [/^ID3|^\xff[\xe2\xe3\xf2\xf3\xfa\xfb]/, 'audio/mpeg'],
             ].find(([begins]) => begins.test(start))?.[1] ?? '';
+        },
+
+        // False where the source can't go there: a live stream, a server that gives no parts of a file. Asked all the
+        // same, Chrome would play it from the start again.
+        seek(video, place) {
+            const { element } = video;
+            const { seekable } = element;
+            let can = place === 0 && seekable.length > 0; // the start alone, for a loop
+            for (let i = 0; i < seekable.length; ++i) can ||= seekable.end(i) > seekable.start(i);
+            if (can) element.currentTime = place;
+            else video.seekRefused = true;
+            return can;
         },
 
         play(video) {
@@ -291,8 +304,8 @@ addToLibrary({
     imlui_web_video_seek__deps: ['$imluiVideo'],
     imlui_web_video_seek: (number, seconds) => {
         const video = imluiVideo.all[number];
-        if (video.opened) video.element.currentTime = seconds;
-        else video.start = seconds;
+        if (!video.opened) video.start = seconds;
+        else if (!imluiVideo.seek(video, seconds)) return;
         if (!video.ended) return;
         // The app hasn't heard of the end yet: for it the video plays on, from there.
         video.ended = false;
@@ -337,8 +350,9 @@ addToLibrary({
             video.refused,
             video.error,
             element.requestVideoFrameCallback,
+            video.seekRefused,
         ].reduce((bits, is, i) => bits | (is ? 1 << i : 0), 0);
-        video.ended = video.stopped = false;
+        video.ended = video.stopped = video.seekRefused = false;
         return state;
     },
 

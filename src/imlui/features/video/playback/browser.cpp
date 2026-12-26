@@ -60,7 +60,8 @@ enum StateBits : int {
     Stopped = 8,      ///< news: paused, not by the app
     Refused = 16,     ///< with Stopped: the browser didn't let it start
     Failed = 32,      ///< for good
-    TellsPictures = 64 ///< the browser says when a new picture is there
+    TellsPictures = 64, ///< the browser says when a new picture is there
+    SeekRefused = 128   ///< news: it can't go to the place asked for, and is where it was
 };
 
 struct Numbers {
@@ -108,6 +109,7 @@ public:
     [[nodiscard]] double loadedUntil() const override { return m_opened ? std::max(m_loaded, m_position) : 0.0; }
     [[nodiscard]] const MediaInfo& info() const override { return m_info; }
     [[nodiscard]] bool takeEnded() override { return std::exchange(m_endedNews, false); }
+    [[nodiscard]] bool mustReopen() const override { return false; } // play() goes back as well as the browser can
     [[nodiscard]] bool takeStopped() override { return std::exchange(m_stoppedNews, false); }
 
 private:
@@ -136,6 +138,7 @@ private:
     bool m_tellsPictures = false;
     bool m_endedNews = false;
     bool m_stoppedNews = false;
+    bool m_refusalTold = false;
 };
 
 BrowserPlayback::BrowserPlayback(const MediaSource& source, const Options& options)
@@ -226,6 +229,9 @@ void BrowserPlayback::readState() {
             log::warn("video: the browser doesn't let '{}' start by itself: play it from a click or a key, or `muted`",
                       m_name);
     }
+    if ((state & SeekRefused) != 0 && !std::exchange(m_refusalTold, true))
+        log::warn("video: '{}' can't go to another place (a live stream, or its server can't): it goes on where it is",
+                  m_name);
     m_tellsPictures = (state & TellsPictures) != 0;
     m_starved = (state & Starved) != 0;
     if ((state & Opened) == 0) return;

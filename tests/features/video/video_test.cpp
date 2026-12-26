@@ -204,6 +204,49 @@ TEST_F(LuaVideoTest, SettingThePositionSeeks) {
     check("v.position == 0");
 }
 
+// What was asked for goes back to what is, on both sides of a binding, and the log says why, once.
+TEST_F(LuaVideoTest, ASourceThatCantSeekPlaysOn) {
+    video->seconds = video->soundSeconds = video->duration = 1.5;
+    video->soundTracks.resize(2);
+    for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
+        SCOPED_TRACE(static_cast<int>(seeking));
+        video->seeking = seeking;
+        ::testing::internal::CaptureStderr();
+        run(R"(ended = 0
+               v = Video { "clip.mp4", playing = true, onEnded = function() ended = ended + 1 end }
+               root = Column { v })");
+        ASSERT_TRUE(until("v.position > 0.3"));
+        for (int i = 0; i < 3; ++i) {
+            run("v.position = 1.4");
+            ASSERT_TRUE(until("v.position < 1.2", 60));
+            run("v.audioTrack = 2");
+            ASSERT_TRUE(until("v.audioTrack == 1", 60));
+        }
+        check("v.playing and v.status == 'ready' and v.position > 0.3 and ended == 0");
+        // Its end, and again: opened once more.
+        ASSERT_TRUE(until("ended == 1"));
+        frames(5);
+        check("v.playing == false and v.position == 1.5 and ended == 1 and v.status == 'ready'");
+        run("v:play()");
+        ASSERT_TRUE(until("v.position > 0.2 and v.position < 1"));
+        check("v.playing and ended == 1");
+        const std::string log = ::testing::internal::GetCapturedStderr();
+        const std::string_view line = "can't go to another place";
+        const std::size_t first = log.find(line);
+        ASSERT_NE(first, std::string::npos) << log;
+        EXPECT_EQ(log.find(line, first + 1), std::string::npos) << log;
+
+        run(R"(st = state { pos = 0, track = "default" }
+               v = Video { "clip.mp4", position = bind(st, "pos"), audioTrack = bind(st, "track") }
+               root = Column { v })");
+        ASSERT_TRUE(until("v.status == 'ready' and st.track == 1"));
+        run("st.pos = 1.4; st.track = 2"); // paused
+        ASSERT_TRUE(until("st.pos < 1 and st.track == 1", 60));
+        frames(10);
+        check("st.pos < 1 and st.track == 1 and v.status == 'ready'");
+    }
+}
+
 TEST_F(LuaVideoTest, BindsToState) {
     run(R"(st = state { pos = 0, on = false, file = "clip.mp4" }
            v = Video { source = bind(st, "file"), position = bind(st, "pos"), playing = bind(st, "on"),

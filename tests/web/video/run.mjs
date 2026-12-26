@@ -3,7 +3,8 @@
 //   node run.mjs <the app's folder> <tests/features/video/data> [<screenshot.png>] [--gpu]
 // Exits with 77 (skipped) without a Chrome. --gpu: the machine's own graphics, not a software renderer.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { findChrome, openPage, serve, wait } from '../browser.mjs';
 
 const args = process.argv.slice(2).filter((arg) => arg !== '--gpu');
@@ -17,6 +18,10 @@ if (!chrome) {
 const site = await serve([app, clips], {
     answer(request, response) {
         if (request.url === '/broken.mp4') return !!response.end('this is no video');
+        if (request.url === '/whole.mp4') { // whatever part is asked for: no seeking in it
+            response.writeHead(200, { 'Content-Type': 'video/mp4' });
+            return !!response.end(readFileSync(join(clips, 'tracks.mp4')));
+        }
         if (request.url === '/silence.mp4') return true; // never an answer
         if (request.url === '/cut.mp4') { // the connection breaks after the first bytes
             response.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': 100000 });
@@ -182,6 +187,24 @@ const checks = {
         assert.equal(await lua('return events.ended'), '0');
         await lua('v:stop()');
         await until('v.position == 0');
+    },
+
+    async 'a source that can\'t seek plays on'() {
+        const told = () => page.console.filter((line) => /can't go to another place/.test(line)).length;
+        const before = told();
+        await video(`"${site.url}/whole.mp4", playing = true, position = 2`);
+        await until('v.position > 0.3 and v.position < 1.5');
+        for (const place of [2.8, 0.1]) {
+            const at = await number('v.position');
+            await lua(`v.position = ${place}`);
+            await wait(150);
+            near(await number('v.position'), at + 0.25, 0.25, 'position');
+        }
+        assert.equal(await lua('return v.status .. tostring(v.playing) .. #events.errors'), 'readytrue0');
+        await until('events.ended == 1');
+        assert.equal(told() - before, 1);
+        await lua('v:play()');
+        await until('v.playing and v.position > 0.1 and v.position < 1.5');
     },
 
     async 'it starts at a position given with the source'() {

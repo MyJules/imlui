@@ -433,7 +433,8 @@ void Video::declare(TypeBuilder<Video>& type) {
             "**Two-way.** Which of `audioTracks` is heard: its `index`, or `\"default\"` (default), the file's own "
             "choice, which becomes that one's `index` once the video is known. Changed while it plays, the pictures go "
             "on and the sound follows after a moment. One that isn't there, or that the system can't decode, changes "
-            "nothing. Another `source` starts with its default, unless this is set with it.")
+            "nothing, nor does any on a source that can't seek (a live stream). Another `source` starts with its "
+            "default, unless this is set with it.")
         .property("loop", &Video::loop, &Video::setLoop)
         .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`.")
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
@@ -455,7 +456,7 @@ void Video::declare(TypeBuilder<Video>& type) {
         .animatable(false)
         .doc("**Two-way.** Seconds from the start, read about 15 times a second while playing; setting it seeks (held "
              "to the video) and shows the picture there, also while paused. At the end it is the `duration`, the last "
-             "picture shown.")
+             "picture shown. A source that can't seek (a live stream) plays on, and this goes back to where it is.")
         .property("duration", &Video::duration)
         .doc("Read-only: the video's length in seconds, `0` until it is known.")
         .property("videoWidth", &Video::videoWidth)
@@ -639,6 +640,11 @@ void Video::update(double now) {
         return;
     }
     Playback& playback = *m_playback;
+    if (wantsToPlay() && playback.mustReopen()) { // played again at the end: the next tick opens it
+        m_sourceChanged = m_trackPending = true;
+        requestFrame();
+        return;
+    }
     const bool sought = std::exchange(m_seekPending, false);
     if (sought) playback.seek(m_position);
     const bool toggled = playback.playing() != wantsToPlay();
