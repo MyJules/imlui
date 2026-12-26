@@ -1513,7 +1513,8 @@ runs the script). The check runs `build`, `tests`, `leak-long` (1200 cycles), `a
 LeakSanitizer) and `lua-check`; clang-tidy is left to Windows (same sources), and `size` is skipped (`-NoSize`): the
 runner's SDL has X11, Wayland and KMSDRM, a toolchain the [size budget](#size-budget) has no entry for (its Linux entry
 is WSL2's, X11 only), so the stage would build the library for `clang-linux-ship` only to skip. To add the runner's
-entry, run the workflow once without `-NoSize` (`workflow_dispatch` on a branch): the size stage's log prints it. Then a
+entry, run the workflow once without `-NoSize` (`workflow_dispatch` on a branch): the size stage's log prints it. Then
+`imlui_shaders_check` compares the checked-in [shaders](#shaders) with what their sources give, and a
 step that doesn't fail the job runs the window tests under Xvfb with Mesa's llvmpipe on the Debug build (`xvfb-run ctest
 --preset clang-linux-debug -L gl -LE package`), without the SDL_GPU ones and `ui_tests.watch_failing`, which don't pass
 under llvmpipe ([Building on Linux](#building-on-linux)); it can be made blocking once it has passed on the runner for a
@@ -1661,19 +1662,61 @@ libraries, on demand). `-DIMLUI_HOST_TOOLS_DIR=<folder>` takes copies built else
 install's `bin/`); a cross-compiled install, which has no source to build them from, needs it. It works in a native
 build too (one set of tools for several build trees).
 
-#### The video's shader
+#### Shaders
 
-`src/imlui/features/video/picture_shader_code.cppm` has the shader of [the video feature](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)
-in the three forms the renderers take. It is made from `src/imlui/features/video/shaders/picture.frag`, checked in, and
-no build makes it: after a change of the source run, on Windows,
+imlui's own shaders are written in [Slang](https://shader-slang.org), one source for every renderer, and their compiled
+forms are checked in as C++ modules. **A plain build compiles no shader, downloads nothing for it and needs no shader
+compiler**, and no program has one in it. After a change of a shader, on Windows or Linux:
 
 ```sh
-$env:IMLUI_ANDROID_ROOT = 'E:/Android'; pwsh tools/shaders/build.ps1
+cmake --build build/clang-debug --target imlui_shaders   # writes the modules again: commit them with the source
+ctest --test-dir build/clang-debug -R "VideoShaderTest|shaders.current"
 ```
 
-It takes SPIR-V's compiler, optimizer and validator from an Android NDK (`shader-tools`; `-ShaderTools <folder>` for
-others, the Vulkan SDK's), DXBC's from Windows (`d3dcompiler_47.dll`), and checks the GLSL for OpenGL 3.3 and ES. Then run
-`ctest -L gl -R VideoShaderTest`: it compares the shader with the CPU's conversion on each renderer.
+| Source | Module | Forms |
+|---|---|---|
+| `src/imlui/features/video/shaders/picture.slang` | `features/video/picture_shader_code.cppm` | SPIR-V, DXIL, GLSL |
+| `src/imlui/image/shaders/picture_vertex.slang` | `image/picture_vertex_code.cppm` | DXIL |
+| `src/imlui/image/shaders/shader_picture.slang` | none: what a picture's shader imports (planes, tint, uv) | |
+
+**What makes them** (`cmake/ImluiShaders.cmake`; `imlui_add_shader` in the feature's `CMakeLists.txt`):
+
+| Form | For | By |
+|---|---|---|
+| SPIR-V 1.0 | Vulkan | `slangc` |
+| DXIL, shader model 6.0 | Direct3D 12 | `slangc` with DXC's library |
+| GLSL, one text for 3.3 and ES 3.0 | OpenGL, OpenGL ES, WebGL 2 | SPIRV-Cross from the SPIR-V: Slang's own GLSL is 4.50 whatever version is asked for. `glslang` checks it as both |
+
+- **The compilers are fetched** by the first build of the target: about 110 MB on Windows, 105 MB on Linux, 135 MB
+  and 90 MB unpacked, into `build/shader-tools/<system>` (`-DIMLUI_SHADER_TOOLS_DIR=<folder>` for another).
+  `cmake/ImluiShaderTools.cmake` has their versions and SHA-256 sums. Nothing is installed. x86-64 alone.
+- `imlui_shader_pack` (`tools/shaders/`) writes the module: it takes the names out of the SPIR-V, makes the GLSL,
+  refuses a shader that wants what the renderers don't give, and compresses each form with zstd.
+- **Windows and Linux give the same bytes.** `imlui_shaders_check` makes the modules and fails when the checked-in ones
+  differ; CI's Linux job runs it. The test `shaders.current` needs no compiler: a module's first line has a digest of
+  its source, the imported modules and the tools' versions, so a source changed alone fails the headless tests.
+- **DXIL, not DXBC**: DXBC's compiler exists for Windows alone. Direct3D 12 takes no pipeline of both, and ImGui's own
+  shaders are DXBC, so a picture's shader comes with vertices in DXIL (`dxilVertices`, the same for each). ImGui's pipeline stays as it is. A driver without
+  shader model 6 gets no such picture, and the video is converted on the CPU.
+
+**A new shader for a picture**: a `.slang` file with `import shader_picture;`, a block of constants and a function `main`,
+
+```slang
+import shader_picture;
+
+[[vk::binding(0, 3)]] cbuffer Constants : register(b0, space3) { float gray; };
+
+[shader("fragment")]
+float4 main(Pixel pixel) : SV_Target {
+    float4 color = plane0.Sample(pixel.uv);
+    color.rgb = lerp(color.rgb, dot(color.rgb, float3(0.2126, 0.7152, 0.0722)), gray);
+    return color * pixel.tint;
+}
+```
+
+then `imlui_add_shader(shaders/<name>.slang MODULE <module> NAMESPACE <namespace> OUTPUT <file>.cppm)`, one build of
+`imlui_shaders` (before the first, make `OUTPUT` with its `export module` line: the feature's sources are found when CMake
+configures), and a [`PictureShader`](architecture.md#renderers) of the module's constants.
 
 #### Fonts made for the skins
 

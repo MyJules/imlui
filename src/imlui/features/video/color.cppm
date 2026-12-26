@@ -1,5 +1,5 @@
 // The numbers of a video's colors, for the two that turn them into the screen's: imlui.features.video.convert on the
-// CPU, whose comment says what is done, and shaders/picture.frag on the GPU, whose constants are made here.
+// CPU, whose comment says what is done, and shaders/picture.slang on the GPU, whose constants are made here.
 export module imlui.features.video.color;
 
 import std;
@@ -7,6 +7,7 @@ import std;
 import imlui.features.video.frame;
 import imlui.features.video.picture_shader_code;
 import imlui.features.video.planes;
+import imlui.image.picture_vertex_code;
 import imlui.image.shader_picture;
 
 export namespace imlui::video {
@@ -74,7 +75,7 @@ struct ToneCurve {
     double knee = 1;  ///< up to here as it is; 1 for a video no brighter than the screen
 };
 
-/// shaders/picture.frag in every form.
+/// shaders/picture.slang in every form this platform's renderers take.
 extern const PictureShader pictureShader;
 /// Its constants for the planes of `frame`.
 [[nodiscard]] ShaderPicture::Constants shaderConstants(const StoredFrame& frame);
@@ -115,9 +116,15 @@ ToneCurve::ToneCurve(double peak) : whole{pq::toNumber(peak)} {
 
 constinit const PictureShader pictureShader{.name = "video",
                                             .spirv = picture_shader_code::spirv,
-                                            .dxbc = picture_shader_code::dxbc,
+#if defined(_WIN32)
+                                            .dxil = picture_shader_code::dxil,
+                                            .dxilVertices = picture_vertex_code::dxil,
+#else
+                                            .dxil = {},
+                                            .dxilVertices = {},
+#endif
                                             .glsl = picture_shader_code::glsl,
-                                            .textures = 3};
+                                            .textures = picture_shader_code::textures};
 
 ShaderPicture::Constants shaderConstants(const StoredFrame& frame) {
     const YuvShares shares = yuvShares(frame.color, frame.bits);

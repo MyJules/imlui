@@ -4,7 +4,9 @@
 #               which embeds its own Lua and fonts with it.
 #   imlui_pack  builds .pak archives (imlui_add_pak). Uses the archive format from the imlui library.
 #
-# Both read the same Lua resource manifests (imlui.tools.resource_manifest, evaluated with the vendored Lua through
+# And imlui_shader_pack (shaders/), which the targets imlui_shaders and imlui_shaders_check alone build and run.
+#
+# The first two read the same Lua resource manifests (imlui.tools.resource_manifest, evaluated with the vendored Lua through
 # the `lua` wrapper module, library imlui_lua; patterns from imlui.resources.glob, library imlui_glob, which the
 # library also uses to serve only a manifest's files from a dev source folder), write the same Ninja dependency files
 # (imlui.tools.depfile) and encode files the same way (imlui.tools.resource_encoding: zstd when it saves enough). They
@@ -47,6 +49,36 @@ target_sources(imlui_pack_lib
 target_link_libraries(imlui_pack_lib PUBLIC imlui_core imlui_resource_tools)
 imlui_set_warnings(imlui_pack_lib)
 imlui_set_hardening(imlui_pack_lib)
+
+# ------------------------------------------------------------------ imlui_shader_pack (cmake/ImluiShaders.cmake)
+# Only for who changes a shader, so nothing of it is in `all`: SPIRV-Cross comes with the first build of the target.
+if(TARGET imlui_shaders)
+    set(spirv_cross_dir ${IMLUI_SHADER_TOOLS_DIR}/spirv-cross/SPIRV-Cross-vulkan-sdk-${IMLUI_SPIRV_CROSS_VERSION})
+    set(spirv_cross_sources spirv_cfg.cpp spirv_cross.cpp spirv_cross_parsed_ir.cpp spirv_glsl.cpp spirv_parser.cpp)
+    list(TRANSFORM spirv_cross_sources PREPEND ${spirv_cross_dir}/)
+    add_custom_command(
+        OUTPUT ${IMLUI_SHADER_TOOLS_DIR}/fetched ${spirv_cross_sources}
+        COMMAND ${CMAKE_COMMAND} -DDIR=${IMLUI_SHADER_TOOLS_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/ImluiShaderTools.cmake
+        DEPENDS ${PROJECT_SOURCE_DIR}/cmake/ImluiShaderTools.cmake
+        COMMENT "Fetching the shader compilers"
+        VERBATIM
+    )
+    add_custom_target(imlui_shader_tools DEPENDS ${IMLUI_SHADER_TOOLS_DIR}/fetched)
+
+    add_library(imlui_spirv_cross STATIC EXCLUDE_FROM_ALL ${spirv_cross_sources})
+    target_include_directories(imlui_spirv_cross SYSTEM PUBLIC ${spirv_cross_dir})
+    set_target_properties(imlui_spirv_cross PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+    target_compile_options(imlui_spirv_cross PRIVATE -w)
+    add_dependencies(imlui_spirv_cross imlui_shader_tools)
+
+    add_executable(imlui_shader_pack EXCLUDE_FROM_ALL shaders/shader_pack.cpp)
+    target_sources(imlui_shader_pack PRIVATE FILE_SET CXX_MODULES BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/shaders
+                                             FILES shaders/spirv_glsl.cppm)
+    target_link_libraries(imlui_shader_pack PRIVATE imlui_resource_tools imlui_spirv_cross)
+    add_dependencies(imlui_shader_pack imlui_shader_tools)
+    imlui_set_warnings(imlui_shader_pack)
+    imlui_set_hardening(imlui_shader_pack)
+endif()
 
 # The tools came from IMLUI_HOST_TOOLS_DIR (imported): nothing to build here, and the libraries only on demand.
 if(TARGET imlui::imlui_rc)

@@ -1,4 +1,4 @@
-// Tests for a video's picture through the shader (features/video/shaders/picture.frag, imlui.image.shader_picture) on
+// Tests for a video's picture through the shader (features/video/shaders/picture.slang, imlui.image.shader_picture) on
 // each renderer that starts here: the same colors as the converter's on the CPU, of every layout, depth and transfer
 // and of real files; ImGui's clip rects, draw order and own shader around it; a lost device. Each opens a hidden
 // window and reads its frame back: label `gl`. planes_test.cpp has what needs no GPU.

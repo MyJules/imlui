@@ -155,6 +155,10 @@ jobs:
           # clang-linux-ship only to skip (docs/development.md#size-budget).
           pwsh tools/check.ps1 -NoSize
 
+      # The checked-in shaders are what their sources give (docs/development.md#shaders). Fetches the shader compilers.
+      - name: Shaders
+        run: cmake --build build/clang-linux-debug --target imlui_shaders_check
+
       # The window tests (label gl) under Xvfb with Mesa's llvmpipe, on the check's Debug build: not blocking yet, as
       # they have never run on this image. Left out, as they don't pass under llvmpipe
       # (docs/development.md#building-on-linux): the SDL_GPU ones (SDL_GPU finds no Vulkan device there) and

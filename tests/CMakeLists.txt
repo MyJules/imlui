@@ -425,6 +425,13 @@ target_compile_definitions(imlui_video_shader_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
 gtest_discover_tests(imlui_video_shader_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
                      PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
+# The shaders' compiled modules are what their sources gave (cmake/ImluiShaders.cmake).
+if(TARGET imlui_shaders)
+    get_property(shaders GLOBAL PROPERTY _IMLUI_SHADERS)
+    add_test(NAME shaders.current
+             COMMAND ${CMAKE_COMMAND} "-DSHADERS=${shaders}" -DMODULES=${PROJECT_SOURCE_DIR}/src/imlui/image/shaders
+                     -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/shaders_current.cmake)
+endif()
 # Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine: shaped alone, in rich text (its
 # Markdown too) and in the editors.
 add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp
