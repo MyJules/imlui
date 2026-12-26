@@ -3430,6 +3430,11 @@ Windows and Android tell how many bytes have come, and the time is estimated fro
 further ahead than the video needs, so there it is about half a second past the `position`, until the end is read. What
 was loaded behind the place a video was sought from isn't told. The transport (`controls`) doesn't show it.
 
+**`decoding`** says what decodes the pictures: `"gpu"` or `"software"`, for an app to show; which one it is, the system
+and imlui choose by themselves ([video](features.md#video)). It is `"unknown"` until the first picture is there, and
+follows when software takes over from a GPU that fails while the video plays. On Android `"gpu"` is a decoder that the
+device's maker declares hardware-accelerated. A browser doesn't tell, so there it stays `"unknown"`.
+
 **The screen stays on** while a video plays where it is seen: not a paused one, nor one on a hidden page, in a minimized
 window or of sound alone. In a browser that is the page's wake lock, which browsers give to secure pages (`https://`,
 `localhost`).
@@ -3474,6 +3479,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `subtitleText` | string | `""` | *Read-only.* The text of `subtitles` at `position`, its lines parted by `"\n"`, without markup; also while they aren't shown. |
 | `audioTracks` | table | `{}` | *Read-only.* The sounds in the file, in its order, each `{ index, language, label, channels }`: `index` from 1; `language` a short tag (`"de"`, `"pt-BR"`), `""` when the file doesn't say; `label` its title, `""` without one; `channels` 1 for mono, 2 for stereo, 6 for 5.1, `0` when it isn't known (in a browser). Empty until the video is known, and without sound. |
 | `bufferedPosition` | number | `0` | *Read-only.* Seconds: up to where it has loaded from `position` on (above); never less than `position`. The `duration` for a file or a resource, `0` until it is known. |
+| `decoding` | string | `"unknown"` | *Read-only.* What decodes the pictures (above): `"gpu"`, `"software"`, or `"unknown"`: no picture yet, sound alone, a terminal, or a system that doesn't tell (a browser). |
 | `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (it plays, and nothing has come for a moment: a slow connection) or `"error"`. |
 
 **Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`), `capture()` (above). At its end a video keeps its last
@@ -3484,7 +3490,7 @@ be back, a file there by now. Setting `source` to what it is already does nothin
 further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
 `videoWidth`, `videoHeight`, `status`, `volume`, `muted`, `showSubtitles`, `fullscreen`, `subtitleText`, `audioTrack`,
-`audioTracks` and `bufferedPosition`.
+`audioTracks`, `bufferedPosition` and `decoding`.
 **Two-way:** `playing`, `position`, `volume`, `muted`, `showSubtitles`, `fullscreen`, `audioTrack`.
 
 ```lua

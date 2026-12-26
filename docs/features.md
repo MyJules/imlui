@@ -436,6 +436,8 @@ error, that video isn't supported there yet (sound alone, below, plays).
   itself, in the middle of a video too; no setting, and no `onError`. The log says which it is and why
   ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)). The pictures
   are still copied back to memory to be drawn.
+- **Which it is, a script reads too**: [`decoding`](elements.md#video), `"gpu"`, `"software"` or `"unknown"`, on
+  Windows, Linux and Android. A browser doesn't tell.
 - **HDR and 10 bits a color** (what many phones record) are shown on Windows, Android and Linux as on a screen without
   HDR: HDR10 and HLG are brought into its brightness, BT.2020's colors into its own ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
   Paper white comes out a little darker than the brightest there is, so highlights still show. A screen's own HDR isn't
