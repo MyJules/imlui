@@ -117,6 +117,8 @@ constinit const PictureShader pictureShader{.name = "video",
                                             .spirv = picture_shader_code::spirv,
 #if defined(_WIN32)
                                             .dxil = picture_shader_code::dxil,
+#else
+                                            .dxil = {},
 #endif
                                             .glsl = picture_shader_code::glsl,
                                             .textures = picture_shader_code::textures};
