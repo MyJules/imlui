@@ -11,7 +11,7 @@ module;
 #if !defined(APIENTRY)
 #define APIENTRY GL_APIENTRY
 #endif
-// Core in no ES 3.0: 16 bits a channel are not made there.
+// Core in no ES 3.0: 16 bits a channel are half floats there (deepTextures).
 #define GL_R16 0x822A
 #define GL_RG16 0x822C
 #else
@@ -62,6 +62,7 @@ namespace imlui::platform {
 
 namespace {
 
+/// It has textures of 16 bits a channel that filter; half floats filter everywhere (toHalfFloats()).
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 constexpr bool deepTextures = false;
 constexpr const char* shaderFront = "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n";
@@ -155,12 +156,17 @@ bool ShaderGl::load() {
 struct GlPlanes {
     std::vector<PlaneFormat> formats;
     std::vector<GLuint> textures;
-    bool gone = false; ///< its picture is
+    std::vector<std::uint8_t> halves; ///< a plane's samples on their way, where they aren't uploaded as they are
+    bool gone = false;                ///< its picture is
 };
 
 GLenum glLayout(const PlaneFormat& plane) { return plane.channels == 2 ? GL_RG : GL_RED; }
-GLenum glType(const PlaneFormat& plane) { return plane.bytes == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE; }
+GLenum glType(const PlaneFormat& plane) {
+    if (plane.bytes == 2) return deepTextures ? GL_UNSIGNED_SHORT : GL_HALF_FLOAT;
+    return GL_UNSIGNED_BYTE;
+}
 GLint glFormat(const PlaneFormat& plane) {
+    if (plane.bytes == 2 && !deepTextures) return plane.channels == 2 ? GL_RG16F : GL_R16F;
     if (plane.bytes == 2) return plane.channels == 2 ? GL_RG16 : GL_R16;
     return plane.channels == 2 ? GL_RG8 : GL_R8;
 }
@@ -266,9 +272,14 @@ bool GlShaderPicture::update(std::span<const std::uint8_t> pixels) {
     gl.pixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     for (std::size_t i = 0; i < m_planes->textures.size(); ++i) {
         const PlaneFormat& plane = m_planes->formats[i];
+        const std::uint8_t* samples = pixels.data();
+        if (plane.bytes == 2 && !deepTextures) {
+            m_planes->halves.resize(std::max(m_planes->halves.size(), plane.size()));
+            toHalfFloats(pixels.first(plane.size()), m_planes->halves);
+            samples = m_planes->halves.data();
+        }
         gl.bindTexture(GL_TEXTURE_2D, m_planes->textures[i]);
-        gl.texSubImage2D(GL_TEXTURE_2D, 0, 0, 0, plane.width, plane.height, glLayout(plane), glType(plane),
-                         pixels.data());
+        gl.texSubImage2D(GL_TEXTURE_2D, 0, 0, 0, plane.width, plane.height, glLayout(plane), glType(plane), samples);
         pixels = pixels.subspan(plane.size());
     }
     gl.bindTexture(GL_TEXTURE_2D, 0);
@@ -304,7 +315,6 @@ std::unique_ptr<ShaderPicture> OpenGLShaderPictures::make(const PictureShader& s
                                                           std::span<const PlaneFormat> planes) {
     State& state = *m_state;
     if (!state.usable || shader.glsl.empty()) return nullptr;
-    if (!deepTextures && std::ranges::any_of(planes, [](const PlaneFormat& p) { return p.bytes > 1; })) return nullptr;
     const Program* const program = programOf(shader);
     if (!program) return nullptr;
     const ShaderGl& gl = state.gl;

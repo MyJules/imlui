@@ -246,8 +246,11 @@ checked before the next:
        OpenGL. Tried on an NVIDIA GPU only.
      - Open on **Linux**: `platform/linux.cpp` sets `MediaInfo::planes` for the formats it gives as `Nv12`, `I420`, `I422`
        and `I444`, and its tests run with it. OpenGL and Vulkan are there; the shader isn't tried on Mesa's drivers.
-     - Open on **Android**: the same in `platform/android.cpp`, tried on a phone's Vulkan. OpenGL ES 3.0 has
-       no 16-bit textures that filter, so 10 bits stay on the CPU there, or go through the half-float ones it has.
+     - Android: done ([changelog](changelog.md)) on Vulkan and OpenGL ES 3.0, 8 and 10 bits. Tried on the emulators
+       only (Android 16; Android 10 with Vulkan alone). Not tried: a phone, so no maker's decoder, no phone's GPU, and no
+       arm64 build run. **Odd sizes**: Android 16's software codecs leave the last column and row of U and V of a
+       161 x 91 picture unwritten, mostly 0, which tints its right and lower edge, on the CPU as in the shader; Android
+       10's emulator gives a buffer too short for a VP8 one of that size, an error.
      - Nothing to do in a browser: its picture comes in RGB. Not on Metal: the shader would need a form for it.
 4. **Streaming** (HLS, DASH): **not built now, decided 2026-12-26**, after a look with public test streams. [What plays
    today](elements.md#video) is in the reference. The ways, if it is ever asked for:

@@ -35,6 +35,10 @@ One second each (`tone.opus` a tenth, `tracks.mp4` three), made with ffmpeg 7.0.
   `-c:v libaom-av1 -pix_fmt yuv420p10le -crf 45 -cpu-used 4 -colorspace bt2020nc -color_primaries bt2020 -color_trc smpte2084 -color_range tv` and
   `-c:v libx265 -pix_fmt yuv420p -crf 38 -tag:v hvc1 -x265-params "info=0:log-level=none"`.
 
+- `odd-vp9.mp4`: 161 x 91 of it, in VP9 as `moving-vp9.mp4`: `testsrc2=s=320x180:r=30:d=0.3,format=yuv444p,crop=161:91:exact=1`.
+- `cropped.mp4`: the same, 192 x 128 in H.264 (`-crf 35 -x264-params info=0`), of which 166 x 114 are to be seen, from
+  (6, 10) on: `-bsf:v h264_metadata=crop_left=6:crop_top=10:crop_right=20:crop_bottom=4`.
+
 `hls/`, a second each, for Linux: `qualities.m3u8` (two qualities, each with its own sound), `sounds.m3u8` (two qualities,
 each with two languages in lists of their own) and `live.m3u8` (a list without an end). Made with ffmpeg 8.0.1; picture N
 has the luma 16 + 7 N, the sounds are tones. The lists are written by hand.

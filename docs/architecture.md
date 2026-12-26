@@ -756,7 +756,10 @@ is its only user.
   (`recordsInto`). That is why it draws the secondary windows itself: `ImGui_ImplSDLGPU3_RenderWindow` keeps its render
   pass to itself.
 - **OpenGL** (`imlui.platform.opengl_shader_pictures`): a program with a vertex shader of its own, as ImGui doesn't give
-  its own out. OpenGL ES 3.0 has no 16-bit textures that filter, so there `make` gives null for more than 8 bits.
+  its own out.
+- **16 bits a channel** are a texture's own where the device has such textures. OpenGL ES 3.0 has none that filter, and
+  a phone's Vulkan needn't have any: there the samples go up as half floats, which filter on every device
+  (`toHalfFloats`, on the main thread as the picture is uploaded). Up to 11 bits they are exact, so a video's 10 are.
 - **Where there is none**, the owner converts on the CPU into a `StreamTexture`: a terminal, a test without a window,
   Metal (the shader isn't compiled for it), a browser (which gives a video's picture in RGB already).
 - **The shaders are compiled ahead**, and the owner has them: SPIR-V for Vulkan, DXIL for Direct3D 12, GLSL for OpenGL,
@@ -3945,7 +3948,7 @@ the queue, and asks for the app's frame at the next one's time (`requestFrameAft
 has the app render 30 times a second, and nothing is allocated or converted on the main thread. A frame pushed
 unconverted (`push(Frame)`) is converted by `present`, on the main thread: for a small preview.
 
-**The colors, on the GPU.** Where the platform's decoder allows it (`MediaInfo::planes`: Windows) and the renderer has
+**The colors, on the GPU.** Where the platform's decoder allows it (`MediaInfo::planes`: Windows, Android) and the renderer has
 [pictures through a shader](#renderers), nothing is converted on the CPU. The decode thread copies the planes as they are
 into the queue's buffer (1.5 bytes a pixel, 3 with more than 8 bits, where RGBA is 4; the decoder has its own buffer
 back at once), the presenter uploads them, and `shaders/picture.slang` converts while the picture is drawn.
@@ -3961,7 +3964,7 @@ back at once), the presenter uploads them, and `shaders/picture.slang` converts 
 - The shown planes stay in memory, for a lost device and for `capture()`, which converts them on the CPU in its
   background task: a picture taken is the CPU's in every program.
 - **For another platform** a decoder sets `MediaInfo::planes` when its frames are planar with their real `bits`; the rest
-  is shared. Linux and Android don't yet. A browser converts by itself.
+  is shared. Linux doesn't yet. A browser converts by itself.
 
 - **The clock is the caller's**: `now` is the source's position in seconds (a video's sound decides it). The queue only
   compares.
@@ -4104,6 +4107,8 @@ nothing.
   codec's end as soon as the file is read past it; one with a gap of more than 10 s is taken for silent until it goes
   on.
 - **Pictures** are copied out of the codec's buffer at once: a device has few of them, and a seek takes them all. The
+  copy is NV12 where U and V are interleaved in that order, else I420, 8 bits or P010's 16, so every layout imlui reads
+  goes to the shader. The
   layout differs per device, so each buffer is asked for its own (`image-data`, else color format, stride, slice height
   and crop). 4:2:0 only. A video of more than 8 bits (by its profile or transfer) is asked for as P010 from Android 13 on;
   before, and from a codec that refuses that, as 8 bits, which an HDR video's transfer still says how to show. The

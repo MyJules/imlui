@@ -9,7 +9,8 @@
 // it is taken for silent.
 //
 // A picture is copied out of its codec's buffer (imlui.features.video.codec_picture), which goes back at once: a
-// device has few of them, and a seek takes them all, also those a Frame would still point into.
+// device has few of them, and a seek takes them all, also those a Frame would still point into. Its colors stay as they
+// are (MediaInfo::planes): the renderer's shader converts them.
 //
 // Another track of sound gets a codec of its own; its packets come from the extractor's next seek on. The extractor
 // doesn't tell which is the default: an MP4's is read here (imlui.features.video.mp4_edits), but not from a server; of
@@ -746,6 +747,7 @@ std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& so
         default: break;
         }
         info.rotation = m_rotation;
+        info.planes = true; // copyCodecPicture() gives any layout as Nv12 or I420
         if (isFine(format, m_video.mime))
             return std::unexpected{what + ", its pictures: Android has no decoder for it (H.264 with 4:2:2 or 4:4:4)"};
         // One of the plain layouts, whichever the device has, not a vendor's tiles.

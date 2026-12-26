@@ -206,6 +206,27 @@ TEST(VideoPlanes, NoLargerThanTheDeviceTakes) {
     EXPECT_NE(s.presenter.shader(), nullptr);
 }
 
+// A half float's own value, for each sample: exact where a video has them, 8 to 11 bits, low or high in the two bytes.
+TEST(VideoPlanes, HalfFloatsKeepTheirSamples) {
+    std::vector<std::uint16_t> samples(65536);
+    std::ranges::iota(samples, std::uint16_t{0});
+    std::vector<std::uint16_t> halves(samples.size());
+    const auto bytes = [](std::vector<std::uint16_t>& of) {
+        return std::span{reinterpret_cast<std::uint8_t*>(of.data()), of.size() * sizeof(std::uint16_t)};
+    };
+    imlui::toHalfFloats(bytes(samples), bytes(halves));
+    for (const std::uint16_t sample : samples) {
+        const int half = halves[sample];
+        const int exponent = half >> 10;
+        const double value = exponent == 0 ? std::ldexp(half, -24) : std::ldexp(1024 + (half & 1023), exponent - 25);
+        const double wanted = sample / 65536.0;
+        if (std::bit_width(sample) - std::countr_zero(sample) <= 11)
+            ASSERT_EQ(value, wanted) << sample;
+        else
+            ASSERT_NEAR(value, wanted, wanted / 2048) << sample;
+    }
+}
+
 // Its compiled forms come out of their frames, and what is no frame gives nothing.
 TEST(VideoPlanes, TheShaderHasItsForms) {
     const auto startsWith = [](std::span<const std::uint8_t> form, std::string_view start) {

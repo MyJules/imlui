@@ -64,10 +64,17 @@ constexpr std::size_t planeAlign(std::size_t value, std::size_t alignment) {
 }
 std::size_t planePitch(const PlaneFormat& plane) { return planeAlign(plane.rowBytes(), planeRowAlignment); }
 
-SDL_GPUTextureFormat gpuFormat(const PlaneFormat& plane) {
+/// `halves`: two bytes are uploaded as half floats (toHalfFloats()).
+SDL_GPUTextureFormat gpuFormat(const PlaneFormat& plane, bool halves) {
+    if (plane.bytes == 2 && halves)
+        return plane.channels == 2 ? SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT : SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
     if (plane.bytes == 2)
         return plane.channels == 2 ? SDL_GPU_TEXTUREFORMAT_R16G16_UNORM : SDL_GPU_TEXTUREFORMAT_R16_UNORM;
     return plane.channels == 2 ? SDL_GPU_TEXTUREFORMAT_R8G8_UNORM : SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+}
+
+bool gpuSamples(SDL_GPUDevice* device, SDL_GPUTextureFormat format) {
+    return SDL_GPUTextureSupportsFormat(device, format, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
 bool shaderPictureFailed(std::string_view what) {
@@ -83,6 +90,7 @@ struct GpuPlanes {
     std::vector<SDL_GPUTexture*> textures;
     SDL_GPUTransferBuffer* staging = nullptr;
     SDL_GPUFence* fence = nullptr; ///< of the last copy from `staging`
+    bool halves = false;           ///< gpuFormat()'s
     bool gone = false;             ///< its picture is
 };
 
@@ -177,7 +185,10 @@ bool GpuShaderPicture::update(std::span<const std::uint8_t> pixels) {
         const std::size_t pitch = planePitch(plane);
         const std::size_t row = plane.rowBytes();
         for (std::size_t y = 0; y < static_cast<std::size_t>(plane.height); ++y)
-            std::memcpy(mapped + offset + y * pitch, pixels.data() + y * row, row);
+            if (plane.bytes == 2 && p.halves)
+                toHalfFloats(pixels.subspan(y * row, row), {mapped + offset + y * pitch, row});
+            else
+                std::memcpy(mapped + offset + y * pitch, pixels.data() + y * row, row);
         pixels = pixels.subspan(plane.size());
         copies.push_back(
             {.transfer_buffer = p.staging,
@@ -240,20 +251,22 @@ std::unique_ptr<ShaderPicture> GpuShaderPictures::make(const PictureShader& shad
     SDL_GPUGraphicsPipeline* const pipeline = pipelineOf(shader);
     if (!pipeline) return nullptr;
     auto made = std::make_unique<GpuPlanes>();
+    // Every device has the half floats, a phone's Vulkan not always the others.
+    made->halves = !gpuSamples(state.device, SDL_GPU_TEXTUREFORMAT_R16_UNORM) ||
+                   !gpuSamples(state.device, SDL_GPU_TEXTUREFORMAT_R16G16_UNORM);
     std::size_t staged = 0;
     for (const PlaneFormat& plane : planes) {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = gpuFormat(plane);
+        info.format = gpuFormat(plane, made->halves);
         info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
         info.width = static_cast<Uint32>(plane.width);
         info.height = static_cast<Uint32>(plane.height);
         info.layer_count_or_depth = 1;
         info.num_levels = 1;
         info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-        SDL_GPUTexture* const texture = SDL_GPUTextureSupportsFormat(state.device, info.format, info.type, info.usage)
-                                            ? SDL_CreateGPUTexture(state.device, &info)
-                                            : nullptr;
+        SDL_GPUTexture* const texture =
+            gpuSamples(state.device, info.format) ? SDL_CreateGPUTexture(state.device, &info) : nullptr;
         if (!texture) {
             shaderPictureFailed(std::format("no texture of {} x {} with {} x {} bits", plane.width, plane.height,
                                             plane.channels, plane.bytes * 8));

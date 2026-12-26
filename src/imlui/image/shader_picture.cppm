@@ -48,7 +48,12 @@ struct PlaneFormat {
     [[nodiscard]] constexpr std::size_t size() const { return rowBytes() * static_cast<std::size_t>(height); }
 };
 
-/// Main thread only, with its ImGui context current, as everything here.
+/// Samples of two bytes as the half floats of their shares of 65536, for a device whose 16-bit textures don't filter or
+/// aren't there: exact with 11 bits or fewer, wherever in the two bytes they are, so with a video's 10. `out` is as
+/// long as `samples`. Any thread.
+void toHalfFloats(std::span<const std::uint8_t> samples, std::span<std::uint8_t> out);
+
+/// Main thread only, with its ImGui context current, as everything below.
 class ShaderPicture {
 public:
     static constexpr std::size_t mostPlanes = 3;
@@ -118,6 +123,20 @@ std::vector<std::uint8_t> shaderCode(std::span<const std::uint8_t> form) {
     std::vector<std::uint8_t> code(static_cast<std::size_t>(zstd::contentSize(frame).value_or(0)));
     if (!code.empty() && !zstd::decompress(frame, std::as_writable_bytes(std::span{code}))) code.clear();
     return code;
+}
+
+void toHalfFloats(std::span<const std::uint8_t> samples, std::span<std::uint8_t> out) {
+    // A float whose exponent is as much smaller as a half's bias is (112) has the half's bits, 13 places further up.
+    constexpr float smaller = 0x1p-128F; // 1 / 65536 and 2 to the -112
+    constexpr std::uint32_t roundUp = 1U << 12U;
+    constexpr unsigned places = 13;
+    for (std::size_t i = 0; i + 1 < std::min(samples.size(), out.size()); i += 2) {
+        std::uint16_t sample = 0;
+        std::memcpy(&sample, samples.data() + i, sizeof sample);
+        const auto bits = std::bit_cast<std::uint32_t>(static_cast<float>(sample) * smaller);
+        const auto half = static_cast<std::uint16_t>((bits + roundUp) >> places);
+        std::memcpy(out.data() + i, &half, sizeof half);
+    }
 }
 
 void ShaderPicture::end(ImDrawList& list) {
