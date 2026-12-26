@@ -220,6 +220,58 @@ std::string takeException(JNIEnv* env, std::string otherwise) {
     return why;
 }
 
+/// What the codec of this name decodes with. Android's own, `c2.android.` and `OMX.google.` something, are software. Of
+/// any other the name tells nothing, a device's maker may add software ones too: Android's list of codecs says it, by
+/// what the maker declared. Unknown when that can't be asked.
+Decoding decodingOf(const std::string& codec) {
+    if (codec.starts_with("c2.android.") || codec.starts_with("OMX.google.")) return Decoding::Software;
+    JNIEnv* const env = attachToJava();
+    if (!env) return Decoding::Unknown;
+    if (env->PushLocalFrame(16) != 0) {
+        env->ExceptionClear();
+        return Decoding::Unknown;
+    }
+    const auto failed = [env] { return env->ExceptionCheck() == JNI_TRUE; };
+    auto decoding = Decoding::Unknown;
+    // Each step only after one that threw nothing: JNI allows no other call then.
+    [&] {
+        jclass listType = env->FindClass("android/media/MediaCodecList");
+        if (failed()) return;
+        jclass type = env->FindClass("android/media/MediaCodecInfo");
+        if (failed()) return;
+        jmethodID getName = env->GetMethodID(type, "getName", "()Ljava/lang/String;");
+        if (failed()) return;
+        jmethodID isHardware = env->GetMethodID(type, "isHardwareAccelerated", "()Z"); // API 29, imlui's least
+        if (failed()) return;
+        constexpr jint allCodecs = 1; // MediaCodecList.ALL_CODECS
+        jobject list = env->NewObject(listType, env->GetMethodID(listType, "<init>", "(I)V"), allCodecs);
+        if (failed()) return;
+        auto* infos = static_cast<jobjectArray>(env->CallObjectMethod(
+            list, env->GetMethodID(listType, "getCodecInfos", "()[Landroid/media/MediaCodecInfo;")));
+        if (failed() || !infos) return;
+        const jsize count = env->GetArrayLength(infos);
+        for (jsize i = 0; i < count && decoding == Decoding::Unknown; ++i) {
+            jobject info = env->GetObjectArrayElement(infos, i);
+            auto* name = static_cast<jstring>(env->CallObjectMethod(info, getName));
+            if (failed()) return;
+            const char* const chars = env->GetStringUTFChars(name, nullptr);
+            if (!chars) return;
+            const bool found = codec == chars;
+            env->ReleaseStringUTFChars(name, chars);
+            if (found) {
+                const bool hardware = env->CallBooleanMethod(info, isHardware) == JNI_TRUE;
+                if (failed()) return;
+                decoding = hardware ? Decoding::Gpu : Decoding::Software;
+            }
+            env->DeleteLocalRef(name);
+            env->DeleteLocalRef(info);
+        }
+    }();
+    (void)takeException(env, {});
+    env->PopLocalFrame(nullptr);
+    return decoding;
+}
+
 /// How long a server may take to answer, milliseconds.
 constexpr jint answerTimeout = 15'000;
 
@@ -434,6 +486,7 @@ public:
     bool chooseSound(std::size_t track) override;
     double loadedUntil() override;
     void dropPictures() override;
+    [[nodiscard]] Decoding decoding() const override { return m_decoding; }
     void cancel() override;
 
 private:
@@ -457,6 +510,7 @@ private:
         double length = 0;     ///< seconds, as the file says; 0 when it doesn't
         double read = never;   ///< the last packet's time
         bool software = false; ///< the device's decoder is given up
+        Decoding decoding = Decoding::Unknown; ///< the codec's, of pictures
         bool over = true;
         bool silent = false;   ///< nothing of it for a while (mostAhead): not waited for until a packet comes
         bool fed = false;      ///< the codec got something since it was started or flushed
@@ -513,6 +567,7 @@ private:
     bool m_allRead = false;
     int m_restarts = 0; ///< since the last item
     Rotation m_rotation = Rotation::None;
+    Decoding m_decoding = Decoding::Unknown; ///< the last picture's
 
     // The sound's conversion, and where on its stream's clock it is.
     std::unique_ptr<audio::StreamConverter> m_converter;
@@ -611,11 +666,16 @@ std::expected<void, std::string> AndroidDecoder::startCodec(Stream& stream, Medi
     if (status != AMEDIA_OK)
         return std::unexpected{
             std::format("Android's decoder doesn't take it ({}, {})", stream.mime, static_cast<int>(status))};
-    // Android's own, in software, are `c2.android.` and `OMX.google.` something; the others are the device's.
+    stream.decoding = Decoding::Unknown;
     char* name = nullptr;
     if (stream.mime.starts_with("video/") && AMediaCodec_getName(codec.get(), &name) == AMEDIA_OK && name) {
-        log::info("video: its pictures are decoded by {}", name);
+        const std::string codecName{name};
         AMediaCodec_releaseName(codec.get(), name);
+        stream.decoding = decodingOf(codecName);
+        const char* const with = stream.decoding == Decoding::Gpu        ? "the device's hardware"
+                                 : stream.decoding == Decoding::Software ? "software"
+                                                                         : "Android doesn't say what";
+        log::info("video: its pictures are decoded by {} ({})", codecName, with);
     }
     stream.codec = std::move(codec);
     return {};
@@ -875,6 +935,7 @@ std::expected<void, std::string> AndroidDecoder::picture(const MediaFormat& form
     frame->rotation = m_rotation;
     frame->color = colorOf(format, m_video.format, layout->height);
     m_video.waiting = Item{.time = time, .data = std::move(*frame)};
+    m_decoding = m_video.decoding;
     return {};
 }
 
@@ -1018,6 +1079,7 @@ void AndroidDecoder::dropPictures() {
     if (!m_video.format) return;
     AMediaExtractor_unselectTrack(m_reading->extractor.get(), m_video.track);
     m_video = Stream{};
+    m_decoding = Decoding::Unknown;
 }
 
 bool AndroidDecoder::seek(double seconds) {
