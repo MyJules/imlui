@@ -59,7 +59,9 @@ import org.libsdl.app.SDLSurface;
  * <p><b>The safe area.</b> SDL's surface reports the system bars', the cutout's and the system gestures' insets as
  * the safe area. The gesture insets aren't for content (Android keeps only draggable things out of them): with
  * gesture navigation they are bands on the left and right edges (the back gesture's) and a taller band at the bottom,
- * which would push the whole UI inwards. {@link Surface} drops them, so the safe area is the bars and the cutout.
+ * which would push the whole UI inwards. The tappable elements' are the bars' again, but Android keeps the status bar's
+ * while it is hidden: in fullscreen a band stayed free at the top. {@link Surface} drops both, so the safe area is the
+ * bars that show and the cutout.
  * On Android 10 it is the bars' stable insets and the cutout's safe insets (no gestures there).
  *
  * <p><b>System bar icons.</b> imlui sends {@link #COMMAND_SYSTEM_BARS} (SDL_SendAndroidMessage) when the app's
@@ -222,8 +224,8 @@ public class ImluiActivity extends SDLActivity {
     }
 
     /**
-     * SDL's surface, reporting the safe area without the system gestures' insets, and the keyboard's height
-     * ({@link #reportKeyboardInset}).
+     * SDL's surface, reporting the safe area without the system gestures' and the tappable elements' insets, and
+     * the keyboard's height ({@link #reportKeyboardInset}).
      */
     public static class Surface extends SDLSurface {
         /** An animation of the keyboard is running: its frames report the height, not the insets' end state. */
@@ -279,6 +281,7 @@ public class ImluiActivity extends SDLActivity {
                 WindowInsets content = new WindowInsets.Builder(insets)
                     .setInsets(WindowInsets.Type.systemGestures(), Insets.NONE)
                     .setInsets(WindowInsets.Type.mandatorySystemGestures(), Insets.NONE)
+                    .setInsets(WindowInsets.Type.tappableElement(), Insets.NONE)
                     .build();
                 super.onApplyWindowInsets(v, content);
                 if (!mKeyboardAnimating) {

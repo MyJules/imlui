@@ -941,7 +941,8 @@ same (Android 10 is the fifth point):
   `enforceStatusBarContrast` and `enforceNavigationBarContrast` off, `windowLayoutInDisplayCutoutMode` `always`, and
   not a `Fullscreen` theme;
 - in `onCreate` and after each `COMMAND_CHANGE_WINDOW_STYLE` (`sendCommand` posts to the main looper, which runs after
-  SDL's handler): `getWindow().setDecorFitsSystemWindows(false)`, the transparent bars and
+  SDL's handler; it also leaves out SDL's wait for a surface of another size, which edge to edge never comes, so that
+  leaving fullscreen stopped the app for half a second): `getWindow().setDecorFitsSystemWindows(false)`, the transparent bars and
   `layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`;
 - the bars' icons: imlui sends `SDL_SendAndroidMessage(0x8100, light)` (`platform::Window::androidSystemBarsCommand`,
   `ImluiActivity.COMMAND_SYSTEM_BARS`; the test `android.constants` checks the two agree) whenever the app's
@@ -953,8 +954,9 @@ same (Android 10 is the fifth point):
   safe area too, which with gesture navigation are a band on the left and right edges (the back gesture's) and a
   taller one at the bottom: the whole UI would move inwards. They aren't for content (Android keeps only draggable
   things out of them), so `createSDLSurface` returns `ImluiActivity.Surface`, whose `onApplyWindowInsets` sets
-  `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE` before calling SDL's: the safe
-  area is then the bars and the cutout;
+  `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE` before calling SDL's, and
+  `tappableElement()`, which is the bars' again but keeps the status bar's while fullscreen hides it: the safe area is
+  then the bars that show and the cutout;
 - Android 10 (API 29): SDL's surface reports no insets there (it reads them with API 30's `WindowInsets.Type`), and
   `setDecorFitsSystemWindows`, `WindowInsetsController` and the cutout mode `always` don't exist yet. `ImluiActivity`
   lays the window out behind the bars with the system UI flags `SYSTEM_UI_FLAG_LAYOUT_STABLE |
