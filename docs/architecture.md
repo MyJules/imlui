@@ -3884,14 +3884,14 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames in a [`StreamTexture`](#images), each at its time |
-| `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `decoding` (`Gpu`, `Software`, or `Unknown` where the platform doesn't tell), `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
+| `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `seekable` (false: a `seek` changes nothing), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `decoding` (`Gpu`, `Software`, or `Unknown` where the platform doesn't tell), `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
 | `imlui.features.video.platform` | `platformDecoder(DecoderOptions)`: the system's, or why there is none. `gpu = false`: in software alone, on Windows. One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `linux.cpp` (the system's FFmpeg), `other.cpp` (not supported yet); none on the web |
 | `imlui.features.video.sound_decoder` | `withOwnSound(platform's decoder)`: a `Decoder` that opens with the platform's, and what that refuses with the audio feature's decoders when its first bytes are a sound's. The platform's comes first: it reads a file as it plays, and an Ogg may hold a video |
 | `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 (8 bits, or P010) or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
 | `imlui.features.video.language` | `languageTag(stored)`: the language a file names (`"ger"`, `"deu"`) as a short tag (`"de"`), by Unicode's table |
 | `imlui.features.video.mp4_edits` | `mp4Starts(size, read)`: when an MP4's first picture and each sound's first sample are due, by its edit lists, for Windows, whose decoder leaves them out; and which sound is the default, for Windows and Android, which don't tell. A walk over the boxes that reads a few hundred bytes and trusts no number in them |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; at another rate (`setRate`) stretched on its way out by `audio`'s `TimeStretch`; `soundSource(ring)`: it as a mixer's `Source` |
-| `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `setSoundTrack`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `capture()` → its pixels as they are stored, `status`, `error`, `position`, `loadedUntil`, `soundTrack`, `info`, `takeEnded`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
+| `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `setSoundTrack`, `seek`, `update(now)`, `present()` → the picture's texture and turn, `capture()` → its pixels as they are stored, `status`, `error`, `position`, `loadedUntil`, `soundTrack`, `info`, `takeEnded`, `mustReopen`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once, where the ring's runs on to the end of what the device had taken. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
 | `imlui.features.video.subtitles` | `Subtitles::parse(bytes)`: the cues (`Cue`: start, end, parts that look the same) of an `.srt` or `.vtt`; `at(seconds)`, `nextChange(seconds)`. Knows no element and no file |
@@ -3948,11 +3948,20 @@ thread takes items from the decoder in the order of their times and puts each wh
 - **A seek** makes a new generation and a new ring, so nothing is reset under the audio thread. The decoder lands on a
   key frame; the player skips to the place. Seeks asked for while one is under way (a slider dragged) leave one behind
   it, the last.
+- **A source that can't seek** says so (`Decoder::seekable()`): Media Foundation by the source's characteristics
+  (`MFMEDIASOURCE_CAN_SEEK`), FFmpeg by the demuxer's flag (a live HLS list) or a connection without ranges. Then `seek()`
+  and `setSoundTrack()` do nothing, a line in the log aside, and nothing that waits is lost. Android tells only by an
+  `AMediaExtractor_seekTo` that fails. A generation that was started all the same (that seek, a video shown again) is
+  answered with a `Refusal`, the place where what the decoder gave ends; the player starts the next one there, with
+  no seek, and the sound track goes back. A `seek()` that fails on a source that can seek is an error, as before. At its
+  end such a video is opened again to play again (`mustReopen()`, the element's part). In a browser a place outside of
+  what `seekable` holds isn't asked for: Chrome would go to the start.
 - **A loop** is one unbroken stretch of the clock: the decoder starts over while the end still plays, and the rounds say
   which place in the video a time is. A full queue or ring keeps the thread from running ahead; where neither is filled
   (a silent video in a terminal, whose decoder has nothing to give) it waits for the clock (`waitForClock`).
 - **Hidden** (two updates without a `present()`): with sound, pictures are thrown away unconverted and the app renders
-  no frames for it, but for one at the end. Without, the clock goes on alone and the player seeks when it's seen again.
+  no frames for it, but for one at the end. Without, the clock goes on alone and the player seeks when it's seen again;
+  one that can't seek waits instead.
 - **Closing never waits.** `cancel()` makes a stalled decoder return, and the thread is joined by a later frame, when it
   is done (`video.closing`). At the program's end `shutdownPlayers` waits a second at most and leaves a thread that
   hangs in the OS to the process's end, with a warning.
@@ -4114,7 +4123,8 @@ own http and https) and a `libavcodec` decoder for each stream, the pictures' on
   frame, so the first key frame is looked at, and one after the place has it go further back. The start is reached from a
   second before it: the packet that primes a sound's codec is before 0. The file's own start is the video's 0.
 - **Sound tracks** are the file's streams of sound, those not chosen discarded by the demuxer (`AVStream::discard`); the
-  default is FFmpeg's best stream. A new one gets a decoder of its own. Their language and title are in the stream's
+  default is FFmpeg's best stream. Where the file has programs (each quality of an HLS list is one, each channel of a
+  broadcast) they are those that share one with it, and those in none. A new one gets a decoder of its own. Their language and title are in the stream's
   metadata; of an MP4, FFmpeg up to 9 doesn't give the title.
 - **`cancel()`** sets a flag that FFmpeg's interrupt callback reads, about every 100 ms of a stall. Not while the system
   resolves a server's name, which nothing interrupts. A server that is silent for 30 s is an error; a dropped connection

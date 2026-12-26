@@ -462,7 +462,8 @@ error, that video isn't supported there yet (sound alone, below, plays).
   build an app and it starts without them; a video is then an `onError` that says to install ffmpeg, and plays once it is
   there, without a restart. An FFmpeg newer than imlui knows is refused, and the `onError` names both versions.
   Fedora's own `ffmpeg-free` is built without H.264's decoder: "has no decoder for it (h264)" means that.
-  Seeking a video on a server, and its `loop`, need one that answers in ranges, as web servers do.
+  Seeking a video on a server, and its `loop`, need one that answers in ranges, as web servers do; from another it
+  plays on where it is ([a source that can't seek](elements.md#video)).
 - **In a browser** a page may not start a video with sound before its user's first click or key: `playing` then turns
   `false` again (a warning in the console, no `onError`). Start it from a button, or `muted`, which browsers
   allow; one made loud later without a click is paused the same way. A video on another site needs that site's leave
@@ -493,7 +494,9 @@ error, that video isn't supported there yet (sound alone, below, plays).
   MKV's, an MP4's) aren't shown, nor are WebVTT's places and styles.
 - **A picture taken** (`capture()`) is a `Picture`, to save as PNG or JPEG or to show in an `Image`. In a browser one of
   another site's videos can be taken too, as a video only plays there with that site's leave.
-- **Not there:** a choice among several pictures (angles), copy-protected videos, streams without an end.
+- **Streaming** (HLS, DASH) isn't a part of it: some of it plays on Linux and in Chrome, none on Windows, on Android and
+  in Firefox ([where HLS plays](elements.md#video)).
+- **Not there:** a choice among several pictures (angles), copy-protected videos.
 - **The output's delay isn't known**, so over Bluetooth the sound is likely 100 to 200 ms behind the picture.
 
 An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can use what is under the element:
