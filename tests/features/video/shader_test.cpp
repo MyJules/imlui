@@ -358,6 +358,31 @@ TEST_P(VideoShaderTest, APopupLiesOverIt) {
     EXPECT_EQ(pixelOf(shot.rgba, shot.width, 30, 50), (Rgb{255, 255, 255}));
 }
 
+// A torn-off window has a render pass of its own. Its pixels aren't read back: this is for the calls, which a wrong
+// pass makes fail (the app window's is over by then).
+TEST_P(VideoShaderTest, ItIsDrawnInAWindowOutsideToo) {
+    push(madePicture(PixelLayout::Nv12, 8, {}, wholeWidth, wholeHeight).frame);
+    m_window.setViewports(true);
+    int windows = 0;
+    for (int i = 0; i < 8; ++i) {
+        m_window.pollEvents();
+        m_window.beginFrame();
+        (void)m_presenter->present(0, false);
+        const ImVec2 at = ImGui::GetMainViewport()->Pos;
+        ImGui::SetNextWindowPos({at.x + 500, at.y + 50});
+        ImGui::SetNextWindowSize({220, 160});
+        ImGui::Begin("outside", nullptr, ImGuiWindowFlags_NoFocusOnAppearing);
+        const ImVec2 to = ImGui::GetCursorScreenPos();
+        picture(*ImGui::GetWindowDrawList(), to.x, to.y);
+        ImGui::End();
+        m_window.endFrame(0.0F, 0.0F, 1.0F);
+        windows = std::max(windows, ImGui::GetPlatformIO().Viewports.Size);
+    }
+    EXPECT_EQ(windows, 2);
+    EXPECT_FALSE(m_window.shouldClose());
+    EXPECT_TRUE(m_presenter->shader()->alive());
+}
+
 // Paused, with no frame to come: the picture is there again.
 TEST_P(VideoShaderTest, ItComesBackAfterALostDevice) {
     const Cells made = madePicture(PixelLayout::Nv12, 16, {}, wholeWidth, wholeHeight);
