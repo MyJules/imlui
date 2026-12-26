@@ -86,6 +86,7 @@ install(FILES ${_imlui_ext}/imgui/imgui.h ${_imlui_ext}/imgui/imconfig.h ${_imlu
               ${_imlui_ext}/imgui/imstb_truetype.h
               ${_imlui_ext}/imgui/backends/imgui_impl_sdl3.h ${_imlui_ext}/imgui/backends/imgui_impl_opengl3.h
               ${_imlui_ext}/imgui/backends/imgui_impl_sdlgpu3.h
+              ${_imlui_ext}/imgui/backends/imgui_impl_sdlgpu3_shaders.h
               ${_imlui_ext}/imlui_imconfig.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/imgui)
 # SDL's public headers, and the SDL_revision.h its build generated in place of the source tree's placeholder.
