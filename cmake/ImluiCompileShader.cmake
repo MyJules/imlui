@@ -6,7 +6,8 @@
 #
 #   slangc             the source as SPIR-V 1.0 (Vulkan 1.0, which is what SDL_GPU asks for) and, with DXC's library, as
 #                      DXIL for shader model 6.0 (SDL_GPU's)
-#   imlui_shader_pack  the SPIR-V as GLSL, and all of it, compressed, as the C++ module OUTPUT (WORK's file of its name)
+#   imlui_shader_pack  refuses what breaks a rule (docs/development.md, "Writing a shader"); the SPIR-V as GLSL, and all
+#                      of it, compressed, as the C++ module OUTPUT (WORK's file of its name)
 #   glslang            the GLSL, as OpenGL 3.3 and ES 3.0 get it: a mistake shows here, not on a phone
 #
 # Included, it is the function shader_digest alone.
@@ -38,7 +39,7 @@ function(run_tool)
         message("${output}") # alone: with FATAL_ERROR, CMake would wrap the lines
     endif()
     if(NOT result EQUAL 0)
-        message(FATAL_ERROR "${SOURCE} doesn't compile")
+        message(FATAL_ERROR "${SOURCE} doesn't compile${hint}")
     endif()
 endfunction()
 
@@ -50,14 +51,18 @@ else()
     set(dxc_dir ${TOOLS}/dxc/lib)
 endif()
 set(slangc "${TOOLS}/slang/bin/slangc" "${SOURCE}" -I "${MODULES}" -entry main -stage ${STAGE} -g0)
-set(pack_args "")
+set(pack_args --source "${SOURCE}")
 if("spirv" IN_LIST forms)
     # Warning 50011 says that SPIR-V 1.0 is old.
     run_tool(${slangc} -target spirv -profile spirv_1_0 -O2 -warnings-disable 50011 -o "${WORK}/shader.spv")
+    if(STAGE STREQUAL "fragment")
+        run_tool("${PACK}" --check "${WORK}/shader.spv")
+    endif()
     list(APPEND pack_args --spirv "${WORK}/shader.spv")
 endif()
 if("dxil" IN_LIST forms)
-    run_tool(${slangc} -target dxil -profile sm_6_0 -dxc-path "${dxc_dir}"
+    # A warning stops it here, after the rules have said what they know better.
+    run_tool(${slangc} -target dxil -profile sm_6_0 -warnings-as-errors all -dxc-path "${dxc_dir}"
              -Xdxc... -Qstrip_debug -Qstrip_reflect -X. -o "${WORK}/shader.dxil")
     list(APPEND pack_args --dxil "${WORK}/shader.dxil")
 endif()
@@ -72,6 +77,7 @@ run_tool("${PACK}" ${MODULE} ${NAMESPACE}
          "Made from shaders/${source_name} by the target imlui_shaders, not to be edited: ${digest}"
          "${WORK}/${output_name}" ${pack_args})
 if("glsl" IN_LIST forms)
+    set(hint ": OpenGL 3.3 and ES 3.0 have to take it too (docs/development.md, \"Writing a shader\")")
     foreach(version IN ITEMS 330 300)
         run_tool("${TOOLS}/glslang/bin/glslang" -S frag "${WORK}/${version}.frag")
     endforeach()

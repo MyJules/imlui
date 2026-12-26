@@ -1,6 +1,5 @@
-// What imlui_shader_pack does with SPIR-V: takes the names out, checks that a fragment shader keeps to
-// imlui.image.shader_picture's places, and writes it as OpenGL's GLSL with SPIRV-Cross (fetched by
-// cmake/ImluiShaderTools.cmake).
+// What imlui_shader_pack does with SPIR-V: takes the names out, and writes a fragment shader as OpenGL's GLSL with
+// SPIRV-Cross (fetched by cmake/ImluiShaderTools.cmake).
 module;
 
 #include "spirv_glsl.hpp"
@@ -19,9 +18,10 @@ struct PictureGlsl {
     int textures = 0; ///< the places a renderer has to fill
 };
 
-/// The GLSL of a fragment shader: its planes are T0 to T2, its constants C, an array of vec4, its inputs `tint` and
-/// `uv`, which is what imlui.platform.opengl_shader_pictures looks for. The reason when it has something else.
-[[nodiscard]] std::expected<PictureGlsl, std::string> pictureGlsl(std::vector<std::uint32_t> spirv);
+/// The GLSL of a fragment shader that checkPictureSpirv() (imlui.tools.shader_rules) takes: its planes are T0 to T2,
+/// its constants C, an array of vec4, its inputs `tint` and `uv`, which is what imlui.platform.opengl_shader_pictures
+/// looks for.
+[[nodiscard]] PictureGlsl pictureGlsl(std::vector<std::uint32_t> spirv);
 
 } // namespace imlui::tools
 
@@ -32,8 +32,6 @@ namespace imlui::tools {
 namespace {
 
 constexpr std::size_t spirvHeaderWords = 5;
-constexpr std::uint32_t mostPlaces = 3;           ///< ShaderPicture::mostPlanes
-constexpr std::size_t mostConstantBytes = 4 * 16; ///< ShaderPicture::mostConstants
 
 /// A line without its indentation, and no empty ones.
 std::string withoutIndentation(std::string_view glsl) {
@@ -72,7 +70,7 @@ std::vector<std::uint32_t> withoutNames(std::span<const std::uint32_t> spirv) {
     return out;
 }
 
-std::expected<PictureGlsl, std::string> pictureGlsl(std::vector<std::uint32_t> spirv) {
+PictureGlsl pictureGlsl(std::vector<std::uint32_t> spirv) {
     spirv_cross::CompilerGLSL compiler{std::move(spirv)};
     auto options = compiler.get_common_options();
     options.version = 330;
@@ -83,38 +81,17 @@ std::expected<PictureGlsl, std::string> pictureGlsl(std::vector<std::uint32_t> s
 
     PictureGlsl made;
     const auto resources = compiler.get_shader_resources();
-    const auto placeOf = [&](const spirv_cross::Resource& resource) {
-        return std::pair{compiler.get_decoration(resource.id, spv::DecorationDescriptorSet),
-                         compiler.get_decoration(resource.id, spv::DecorationBinding)};
-    };
     for (const auto& texture : resources.sampled_images) {
-        const auto [set, binding] = placeOf(texture);
-        if (set != 2 || binding >= mostPlaces)
-            return std::unexpected{std::format("a texture in set {}, binding {}: a picture's are plane0 to plane2 of "
-                                               "shader_picture",
-                                               set, binding)};
+        const std::uint32_t binding = compiler.get_decoration(texture.id, spv::DecorationBinding);
         made.textures = std::max(made.textures, static_cast<int>(binding) + 1);
         compiler.set_name(texture.id, std::format("T{}", binding));
     }
-    if (resources.uniform_buffers.size() > 1) return std::unexpected{"more than one block of constants"};
-    for (const auto& block : resources.uniform_buffers) {
-        const auto [set, binding] = placeOf(block);
-        if (set != 3 || binding != 0)
-            return std::unexpected{std::format("the constants are in set {}, binding {}, not in 3, 0", set, binding)};
-        const std::size_t size = compiler.get_declared_struct_size(compiler.get_type(block.base_type_id));
-        if (size > mostConstantBytes)
-            return std::unexpected{std::format("{} bytes of constants: {} is the most", size, mostConstantBytes)};
+    for (const auto& block : resources.uniform_buffers) { // one at most
         compiler.flatten_buffer_block(block.id);
         compiler.set_name(block.base_type_id, "C");
     }
-    if (!resources.separate_images.empty() || !resources.storage_buffers.empty() || !resources.storage_images.empty() ||
-        !resources.push_constant_buffers.empty())
-        return std::unexpected{"something other than shader_picture's planes and a block of constants"};
-    for (const auto& input : resources.stage_inputs) {
-        const std::uint32_t location = compiler.get_decoration(input.id, spv::DecorationLocation);
-        if (location > 1) return std::unexpected{"an input that shader_picture's Pixel doesn't have"};
-        compiler.set_name(input.id, location == 0 ? "tint" : "uv");
-    }
+    for (const auto& input : resources.stage_inputs)
+        compiler.set_name(input.id, compiler.get_decoration(input.id, spv::DecorationLocation) == 0 ? "tint" : "uv");
     for (const auto& output : resources.stage_outputs)
         compiler.set_name(output.id, "result");
     made.text = withoutIndentation(compiler.compile());

@@ -1514,7 +1514,8 @@ LeakSanitizer) and `lua-check`; clang-tidy is left to Windows (same sources), an
 runner's SDL has X11, Wayland and KMSDRM, a toolchain the [size budget](#size-budget) has no entry for (its Linux entry
 is WSL2's, X11 only), so the stage would build the library for `clang-linux-ship` only to skip. To add the runner's
 entry, run the workflow once without `-NoSize` (`workflow_dispatch` on a branch): the size stage's log prints it. Then
-`imlui_shaders_check` compares the checked-in [shaders](#shaders) with what their sources give, and a
+`imlui_shaders_check` compares the checked-in [shaders](#shaders) with what their sources give and tries the rules for
+them, and a
 step that doesn't fail the job runs the window tests under Xvfb with Mesa's llvmpipe on the Debug build (`xvfb-run ctest
 --preset clang-linux-debug -L gl -LE package`), without the SDL_GPU ones and `ui_tests.watch_failing`, which don't pass
 under llvmpipe ([Building on Linux](#building-on-linux)); it can be made blocking once it has passed on the runner for a
@@ -1671,6 +1672,7 @@ compiler**, and no program has one in it. After a change of a shader, on Windows
 ```sh
 cmake --build build/clang-debug --target imlui_shaders   # writes the modules again: commit them with the source
 ctest --test-dir build/clang-debug -R "VideoShaderTest|shaders.current"
+cmake --build build/clang-debug --target imlui_shaders_check
 ```
 
 | Source | Module | Forms |
@@ -1691,32 +1693,105 @@ ctest --test-dir build/clang-debug -R "VideoShaderTest|shaders.current"
   and 90 MB unpacked, into `build/shader-tools/<system>` (`-DIMLUI_SHADER_TOOLS_DIR=<folder>` for another).
   `cmake/ImluiShaderTools.cmake` has their versions and SHA-256 sums. Nothing is installed. x86-64 alone.
 - `imlui_shader_pack` (`tools/shaders/`) writes the module: it takes the names out of the SPIR-V, makes the GLSL,
-  refuses a shader that wants what the renderers don't give, and compresses each form with zstd.
+  refuses a shader that breaks [a rule](#writing-a-shader), and compresses each form with zstd.
 - **Windows and Linux give the same bytes.** `imlui_shaders_check` makes the modules and fails when the checked-in ones
-  differ; CI's Linux job runs it. The test `shaders.current` needs no compiler: a module's first line has a digest of
+  differ, or when a shader of `tests/shaders/` isn't refused as it says; CI's Linux job runs it. The test `shaders.current` needs no compiler: a module's first line has a digest of
   its source, the imported modules and the tools' versions, so a source changed alone fails the headless tests.
 - **DXIL, not DXBC**: DXBC's compiler exists for Windows alone. Direct3D 12 takes no pipeline of both, and ImGui's own
   shaders are DXBC, so a picture's shader comes with vertices in DXIL (`dxilVertices`, the same for each). ImGui's pipeline stays as it is. A driver without
   shader model 6 gets no such picture, and the video is converted on the CPU.
 
-**A new shader for a picture**: a `.slang` file with `import shader_picture;`, a block of constants and a function `main`,
+##### Writing a shader
+
+A picture's shader is a file in a `shaders/` folder next to the C++ that uses it. This one shows a picture in gray, or
+its light areas alone:
 
 ```slang
+// A picture in gray, or its light areas alone. Its constants are filled by grayConstants() of <module>, the module made
+// of it is ../gray_shader_code.cppm. (The example of docs/development.md, "Writing a shader", which has this text.)
 import shader_picture;
 
-[[vk::binding(0, 3)]] cbuffer Constants : register(b0, space3) { float gray; };
+public static const float modeGray = 1.0;
+public static const float modeLight = 2.0;
+
+[[vk::binding(0, 3)]] cbuffer Constants : register(b0, space3) {
+    float strength; // 0: the picture as it is, 1: the mode's alone
+    float mode;
+};
+
+// ITU-R BT.709's.
+float luma(float3 color) { return dot(color, float3(0.2126, 0.7152, 0.0722)); }
 
 [shader("fragment")]
 float4 main(Pixel pixel) : SV_Target {
     float4 color = plane0.Sample(pixel.uv);
-    color.rgb = lerp(color.rgb, dot(color.rgb, float3(0.2126, 0.7152, 0.0722)), gray);
+    float shown = luma(color.rgb);
+    if (mode == modeLight) shown = shown * shown;
+    color.rgb = lerp(color.rgb, float3(shown), strength);
     return color * pixel.tint;
 }
 ```
 
-then `imlui_add_shader(shaders/<name>.slang MODULE <module> NAMESPACE <namespace> OUTPUT <file>.cppm)`, one build of
-`imlui_shaders` (before the first, make `OUTPUT` with its `export module` line: the feature's sources are found when CMake
-configures), and a [`PictureShader`](architecture.md#renderers) of the module's constants.
+What it has to keep to, and why. **Checked** means that the build of `imlui_shaders` refuses the rest, and says what to
+do instead (`imlui_shader_pack`, by `imlui.tools.shader_rules`; `glslang` for what OpenGL lacks).
+
+*It runs as SPIR-V 1.0, DXIL for shader model 6.0, GLSL 3.30 and GLSL ES 3.00:*
+
+- **Only what all four have**: `float`, `int` and `uint`, `Sample` and `SampleLevel`, `ddx`, `ddy` and `fwidth`, loops
+  and tables. Not `half`, `double` or integers of another size, nor `Sample` with an offset: they need what not every GPU
+  has. Not `Load` and `GetDimensions`: for a plane, Slang's HLSL of them doesn't compile. Not `Gather`, `countbits` and
+  `ddx_fine`: OpenGL 3.3 or ES 3.0 lacks them. **Checked.**
+- **Its inputs come from `shader_picture`**: `plane0` to `plane2` and `Pixel`. The renderers fill nothing else. A picture
+  with fewer planes has its last one in the places after it. **Checked.**
+- **`pixel.uv` says where a pixel is, never the screen**: on OpenGL y goes up, so `SV_Position` differs (**checked**) and
+  so does the sign of `ddy` (not checked).
+
+*Its constants are `ShaderPicture::Constants`, four rows of four floats, which the C++ fills:*
+
+- **One block, declared as above.** `[[vk::binding]]` is its place on Vulkan, `register` the one on Direct3D 12: without
+  that it compiles, and gets nothing there. **Checked.**
+- **`float` to `float4`, and arrays of `float4`.** An `int`, a `bool` or a matrix isn't the floats that the C++ writes.
+  **Checked.**
+- **Each row is full before the next one starts**, with floats that nothing reads where it must be: a `float2` starts at
+  a row's first or third float, a `float3` or `float4` at its first. After a gap the forms differ: in
+  `float a; float2 b;`, `b` is at byte 8 on Vulkan and at byte 4 on Direct3D 12. An empty line between rows shows them.
+  **Checked.**
+- **A switch is a float, on above 0.5. A mode is a float equal to a named one**, a `public static const float` with its
+  number written out. The module has those as well (`picture_shader_code::transferPq`), so the C++ that fills the
+  constant uses the same name and the number is in one place. **Checked**: the form of a public constant.
+
+*Its result:*
+
+- **The color times `pixel.tint`, alpha not multiplied in**: opacity, a tint and the disabled look come that way, and
+  every renderer blends as ImGui does. **Checked**: that the tint is used, and that `main` returns a color alone.
+- **No math without a result**: `pow` of a negative number, a division by 0, `log` or `sqrt` below 0 give each driver's
+  own answer. A small function guards them (`power` in the video's), or a comment says why it can't happen.
+- **A number has a name, or a comment with its standard** (`SMPTE ST 2084`), and the names are the standard's.
+- **The feature works without the shader**, as [some renderers have none](architecture.md#renderers): the CPU does the
+  same with the same numbers, and a test compares the two on every renderer that starts (as `VideoShaderTest` does).
+
+*Its text:*
+
+- **The file starts with what it draws, which C++ fills its constants, and which module is made of it.**
+- **One shader with modes, not one for each**: every app that links the feature has each shader in every form.
+- **What two shaders share is a module** in `src/imlui/image/shaders/`, for `import`; nothing is copied. Not before there
+  is a second one.
+- **The entry is `main`, marked `[shader("fragment")]`** (**checked**). The names are as in
+  [C++](../CODE_STYLE.md#naming), and a function is small and named for what it returns.
+- **It runs for every pixel of every frame**: each plane sampled once where that will do, and what is the same for all
+  pixels worked out in C++. A branch on a constant costs next to nothing.
+
+*Adding or changing one:*
+
+1. A new one: `imlui_add_shader(shaders/<name>.slang MODULE <module> NAMESPACE <namespace> OUTPUT <file>.cppm)`, a file
+   `OUTPUT` with its `export module` line (the feature's sources are found when CMake configures), a
+   [`PictureShader`](architecture.md#renderers) of the module's constants, and a line in the table above.
+2. Build `imlui_shaders`. The module it writes is never edited, and goes into the same commit as the source.
+3. Run the shader's tests and `shaders.current`, and build `imlui_shaders_check`.
+
+A new rule that a program can check goes into `tools/lib/shader_rules.cppm`, with a case in `tests/shader_rules_test.cpp`
+(headless, no compiler) and a shader in `tests/shaders/refused/`, which `imlui_shaders_check` compiles. The shaders in
+`tests/shaders/taken/`, the example above among them, have to compile.
 
 #### Fonts made for the skins
 
