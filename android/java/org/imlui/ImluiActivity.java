@@ -15,7 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.Looper;
+import android.os.Message;
 import android.provider.Settings;
 import android.view.DisplayCutout;
 import android.view.View;
@@ -357,14 +357,24 @@ public class ImluiActivity extends SDLActivity {
         }
     }
 
+    /** SDL's handler of its commands, for the one {@link #sendCommand} sends itself. */
+    private final Handler mStyleHandler = new SDLCommandHandler() {};
+
+    /**
+     * Sends a change of the window's style (fullscreen or not) without SDL's wait for the surface's new size: edge to
+     * edge the surface covers the window before and after, so none comes, and leaving fullscreen stopped the app for
+     * the half second after which SDL gives up. In a window whose size does change, SDL hears of it as of any resize.
+     */
     @Override
     protected boolean sendCommand(int command, Object data) {
-        boolean sent = super.sendCommand(command, data);
-        // SDL's handler sets the window's style from the UI thread's queue; this runs after it, from the same queue.
-        if (command == COMMAND_CHANGE_WINDOW_STYLE) {
-            new Handler(Looper.getMainLooper()).post(this::applyEdgeToEdge);
+        if (command != COMMAND_CHANGE_WINDOW_STYLE) {
+            return super.sendCommand(command, data);
         }
-        return sent;
+        Message message = mStyleHandler.obtainMessage();
+        message.arg1 = command;
+        message.obj = data;
+        // SDL's handler sets the style from the UI thread's queue; the edge-to-edge settings go on after it.
+        return mStyleHandler.sendMessage(message) && mStyleHandler.post(this::applyEdgeToEdge);
     }
 
     @Override
