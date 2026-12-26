@@ -15,6 +15,7 @@ import imlui.types.type_builder;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 import imlui.runtime.frame_request;
+import imlui.runtime.layout_cache;
 
 using namespace imlui;
 
@@ -520,4 +521,43 @@ TEST_F(BoxTest, AHoverStateLayerAnimatesToItsEndThenTheAppSleeps) {
     EXPECT_NE(settled, before) << "the hover shows nothing";
     m_h.renderFrames("root", 30);
     EXPECT_EQ(drawnHash(), settled) << "the hover's look went on changing after the app slept";
+}
+
+// A layer that fills the height is as tall as on the last frame when the box places it. In a box that got lower, what
+// comes after the box was below the old layer for a frame, out of the window, and nothing asked for another: in the
+// OS's modal loop of a window dragged out of maximized, which renders one frame, it was gone until the drag ended.
+TEST_F(BoxTest, ALayerPlacedByAnOldHeightIsStale) {
+    run(R"(
+        root = Column { id = "page", height = 400, spacing = 0,
+            Box { height = "fill",
+                Probe { w = 10, h = 10, intrinsic = true },
+                Column { height = "fill", Probe { w = 10, h = 10 } } },
+            Probe { id = "below", w = 10, h = 30, intrinsic = true } })");
+    renderWhileRequested("root");
+    const float y = probe("below").pos().y;
+    run("page.height = 200");
+    std::uint64_t stale = layout::staleCount();
+    m_h.renderFrame("root");
+    EXPECT_GT(layout::staleCount(), stale); // what the Engine renders again before it presents a new window size
+    EXPECT_EQ(secondsUntilFrame(), 0.0);
+    stale = layout::staleCount();
+    m_h.renderFrame("root");
+    EXPECT_FLOAT_EQ(probe("below").pos().y, y - 200.0f);
+    EXPECT_EQ(layout::staleCount(), stale);
+    renderWhileRequested("root");
+    EXPECT_GT(secondsUntilFrame(), 0.0);
+}
+
+// So is a box as tall as its tallest child, when that child's height is known only from the last frame.
+TEST_F(BoxTest, ABoxAsTallAsAnOldChildIsStale) {
+    run(R"(root = Last { id = "box", Box { Probe { id = "child", w = 10, h = 40 } } })");
+    renderWhileRequested("root");
+    EXPECT_FLOAT_EQ(lastSize("box").y, 40.0f);
+    run("child.h = 90");
+    const std::uint64_t stale = layout::staleCount();
+    m_h.renderFrame("root");
+    EXPECT_GT(layout::staleCount(), stale);
+    EXPECT_EQ(secondsUntilFrame(), 0.0);
+    renderWhileRequested("root");
+    EXPECT_FLOAT_EQ(lastSize("box").y, 90.0f);
 }

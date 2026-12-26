@@ -83,3 +83,16 @@ TEST_F(WindowVsyncTest, ALiveResizePausesVsyncOnce) {
     EXPECT_EQ(m_refreshes - refreshes, 5);
     EXPECT_EQ(m_window.vsyncPauses(), pauses + 1);
 }
+
+// A frame rendered from inside the poll lays out in the window's new size: SDL says it before it has the safe area of
+// that size, and the old one's made an inset of what the window grew by, an empty strip at its right in a live resize.
+TEST_F(WindowVsyncTest, AGrowingWindowHasNoSafeAreaInsets) {
+    std::vector<float> insets;
+    m_window.setRefreshCallback([&] {
+        insets.push_back(m_window.safeArea().right);
+        frame();
+    });
+    if (!imlui::test::resizeInNextPoll(3)) GTEST_SKIP() << "no way to resize from inside a poll here";
+    (void)m_window.waitEvents(0.1);
+    EXPECT_EQ(insets, (std::vector<float>{0.0f, 0.0f, 0.0f}));
+}
