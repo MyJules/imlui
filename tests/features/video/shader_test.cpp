@@ -254,6 +254,12 @@ protected:
         std::optional<Frame> decoded;
         for (int pictures = 0; pictures < 5;) {
             auto item = decoder->next();
+#if defined(__linux__) && !defined(__ANDROID__)
+            if (!item && imlui::test::isWithoutSoftware(item.error())) {
+                std::println("not looked at: {}", item.error());
+                return;
+            }
+#endif
             ASSERT_TRUE(item) << item.error();
             if (std::holds_alternative<MediaEnd>(*item)) break;
             if (auto* f = std::get_if<Frame>(&*item)) {

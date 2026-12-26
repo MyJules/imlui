@@ -186,6 +186,7 @@ std::optional<OnItsWay> firstPicture(const MediaSource& source) {
     EXPECT_TRUE(info->planes);
     for (;;) {
         const auto item = decoder->next();
+        if (!item && test::isWithoutSoftware(item.error())) return std::nullopt;
         if (!item || std::holds_alternative<MediaEnd>(*item)) {
             ADD_FAILURE() << (item ? "no picture" : item.error());
             return std::nullopt;
@@ -407,7 +408,7 @@ TEST_F(LinuxGpuTest, TheShaderGetsThePlanes) {
         EXPECT_TRUE(p->same);
         return p->padded;
     };
-    EXPECT_TRUE(expectPlanes("bframes.mp4", PixelLayout::Nv12, 8)) << "the made-up GPU's rows are padded";
+    EXPECT_TRUE(expectPlanes("wide.mp4", PixelLayout::Nv12, 8)) << "the made-up GPU's rows are padded";
     gpuSeam().softwareOnly = true;
     EXPECT_TRUE(expectPlanes("bframes.mp4", PixelLayout::I420, 8)) << "so are software's";
     (void)expectPlanes("turned.mp4", PixelLayout::I420, 8);

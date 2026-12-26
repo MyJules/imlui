@@ -25,6 +25,9 @@ Fn* ffmpeg(const char* name) {
 /// FFmpeg's number of a type of device ("vaapi").
 int deviceType(const char* name) { return ffmpeg<int(const char*)>("av_hwdevice_find_type_by_name")(name); }
 
+/// Why there is no picture: FFmpeg was built with its own decoder of AV1 alone, which is for a GPU's.
+bool isWithoutSoftware(std::string_view error) { return error.contains("Function not implemented"); }
+
 /// What this machine has: with IMLUI_TEST_GPU_NODE=<node> VA-API opens that one, whatever the decoder asks for.
 video::GpuSeam realGpu();
 
