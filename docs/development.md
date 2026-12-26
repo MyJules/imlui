@@ -629,6 +629,24 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   --enable-protocol=file,http,tcp`, `make install`, `LD_LIBRARY_PATH=<folder>/lib`. Run so on December 25, 2026 with
   FFmpeg 4.4, 5.1, 6.1, 7.1, 8.1 and 9.1 and Ubuntu's 8.0 (the only one of them with HEVC and AV1, for the HDR clips), and with Ubuntu 24.04's 6.1, which CI installs, under
   ASan too.
+- **Decoding videos on the GPU** (`LinuxGpuTest.*`) is tested with a made-up device on every machine with FFmpeg, and by
+  `LinuxGpuTest.RealGpu` with what the machine has: each clip as in software, picture by picture, and which way was
+  taken is printed. On a Linux desktop (`vainfo` lists what its driver decodes):
+
+  ```sh
+  T=<build>/bin/imlui_feature_video_tests
+  IMLUI_TEST_GPU=vaapi $T --gtest_filter=LinuxGpuTest.RealGpu   # fails when H.264 isn't decoded by VA-API; or =cuda
+  IMLUI_TEST_GPU_CLIPS=<folder> $T --gtest_filter=LinuxGpuTest.RealGpu   # short videos of your own too
+  LIBVA_DRIVER_NAME=none CUDA_VISIBLE_DEVICES= $T --gtest_filter='LinuxGpuTest.RealGpu:DecoderTest.*'   # software
+  ```
+
+  **In WSL2** both can run on the PC's GPU: NVIDIA's needs nothing but `/usr/lib/wsl/lib`; VA-API goes through Mesa's
+  driver over Direct3D 12 (`mesa-va-drivers`, `libva2`), with `GALLIUM_DRIVER=d3d12 LIBVA_DRIVER_NAME=d3d12`, on a
+  device the user may open: `IMLUI_TEST_GPU_NODE=/dev/dri/card0` for one who is in the group `video` and not in
+  `render`. `MESA_D3D12_DEFAULT_ADAPTER_NAME=AMD` picks one of two GPUs. The test clips are smaller than what some
+  GPUs take in HEVC, VP9 and AV1. FFmpeg's small builds have it with `--enable-vaapi --enable-libdrm --enable-ffnvcodec
+  --enable-nvdec --enable-cuda --enable-hwaccel=h264_vaapi,h264_nvdec` and the headers of `libva-dev`, `libdrm-dev` and
+  `libffmpeg-nvenc-dev`, unpacked.
 - **Package tests** (not in the check): `package.install`, `package.licenses`,
   `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
   linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh

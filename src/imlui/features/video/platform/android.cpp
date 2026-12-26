@@ -611,6 +611,12 @@ std::expected<void, std::string> AndroidDecoder::startCodec(Stream& stream, Medi
     if (status != AMEDIA_OK)
         return std::unexpected{
             std::format("Android's decoder doesn't take it ({}, {})", stream.mime, static_cast<int>(status))};
+    // Android's own, in software, are `c2.android.` and `OMX.google.` something; the others are the device's.
+    char* name = nullptr;
+    if (stream.mime.starts_with("video/") && AMediaCodec_getName(codec.get(), &name) == AMEDIA_OK && name) {
+        log::info("video: its pictures are decoded by {}", name);
+        AMediaCodec_releaseName(codec.get(), name);
+    }
     stream.codec = std::move(codec);
     return {};
 }
@@ -838,7 +844,10 @@ std::expected<bool, Failure> AndroidDecoder::take(Stream& stream, std::int64_t w
             made = sound(format, time, {data, std::min(room, static_cast<std::size_t>(about.size))});
     }
     AMediaCodec_releaseOutputBuffer(codec, buffer, false);
-    if (!made) return std::unexpected{Failure{.message = std::move(made.error())}};
+    // Pictures of the device's own decoder that can't be read: Android's in software gives plain ones.
+    if (!made)
+        return std::unexpected{
+            Failure{.message = std::move(made.error()), .codec = &stream == &m_video && !stream.software}};
     if ((about.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0) stream.over = true;
     return true;
 }

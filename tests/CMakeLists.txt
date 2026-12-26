@@ -405,6 +405,9 @@ target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS 
                                                  FILES features/video/fake_video.cppm)
 target_compile_definitions(imlui_feature_video_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
+if(LINUX) # its decoder on the GPU, a made-up one and this machine's
+    target_sources(imlui_feature_video_tests PRIVATE features/video/linux_gpu_test.cpp)
+endif()
 # Joined emoji as one glyph, with Twemoji, so the emoji are the same on every machine: shaped alone, in rich text (its
 # Markdown too) and in the editors.
 add_executable(imlui_textshaping_emoji_tests features/textshaping/emoji_test.cpp
