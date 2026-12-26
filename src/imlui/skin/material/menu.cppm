@@ -62,7 +62,7 @@ namespace {
 /// styling, ImGui's own drawing hidden. Leaves the parent's cursor at the next row.
 bool beginMenuItemOver(const char* label, ImVec2 p, float x0, float w, float h) {
     ImGuiWindow* parent = ImGui::GetCurrentContext()->CurrentWindow;
-    // ImGui's BeginMenu item is a selectable a line of text high, spanning to the menu's right edge; the item spacing,
+    // ImGui's BeginMenu item is a selectable a line of text high, spanning to the row's right edge; the item spacing,
     // pushed for it, grows its rect by half of it above and below, so with the cursor half of it lower the item covers
     // the row.
     const float extra = std::max(0.0f, h - ImGui::GetFontSize());
@@ -75,7 +75,7 @@ bool beginMenuItemOver(const char* label, ImVec2 p, float x0, float w, float h) 
     for (const ImGuiCol hidden :
          {ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
         ImGui::PushStyleColor(hidden, none);
-    const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+    const bool open = widgets::beginSubmenu(label, p.x + w);
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleColor(5);
     ImGui::PopStyleVar(4);
@@ -237,7 +237,13 @@ bool beginMenu(const char* label, float minWidth) {
     pushMenuStyle();
     ImGui::PopStyleVar(); // keep the menubar's own item spacing
     // ImGui draws the title (in a menu bar) or the row (in a menu): the text verbatim, a "##" in it too.
-    const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+    bool open = false;
+    if (ImGui::GetCurrentWindow()->DC.MenuBarAppending) {
+        open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+    } else {
+        const float w = layout::claimWidth(widgets::submenuRowWidth(label));
+        open = widgets::beginSubmenu(label, ImGui::GetCursorScreenPos().x + w);
+    }
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);

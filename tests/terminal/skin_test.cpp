@@ -139,6 +139,26 @@ std::string shownBy(terminal::App& app) {
     return app.grid().text();
 }
 
+// A menu with a submenu, opened after a wider one of the bar, is what it is when it is the first: ImGui reuses the
+// window, and the submenu's row kept it as wide as it had been, its submenu opening at that far edge.
+TEST(TerminalMenu, ASubmenuOpensAtItsMenusEdgeAfterAWiderMenu) {
+    constexpr std::string_view content = R"(menuBar = MenuBar {
+        Menu { title = "File", MenuItem { "Open" }, Menu { title = "Recent", MenuItem { "One" } } },
+        Menu { title = "View", MenuItem { "A row a good deal longer" } } })";
+    terminal::App first = appOf("menu", content);
+    shownBy(first);
+    terminal::play(first, "click:2,0 click:4,2");
+    const std::string expected = shownBy(first);
+    ASSERT_TRUE(expected.contains("Recent") && expected.contains("One")) << expected;
+
+    terminal::App app = appOf("menu", content);
+    shownBy(app);
+    terminal::play(app, "click:13,0");
+    ASSERT_TRUE(shownBy(app).contains("A row a good deal longer")) << shownBy(app);
+    terminal::play(app, "Escape click:2,0 click:4,2");
+    EXPECT_EQ(shownBy(app), expected);
+}
+
 TEST(TerminalSlider, ShowsItsValueWhileItHasTheFocus) {
     terminal::App app = appOf("slider", R"(Slider { width = 160, min = 0, max = 100, stepSize = 10, value = 20 })");
     EXPECT_TRUE(shownBy(app).starts_with("━━━━●───────────────")) << shownBy(app);
