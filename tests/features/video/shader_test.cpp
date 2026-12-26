@@ -85,8 +85,8 @@ std::vector<std::uint8_t> onCpu(const Frame& frame) {
     return rgba;
 }
 
-/// An NV12 or P010 frame with a U and a V for each pixel, between those it has as a linear filter takes them, in 16
-/// bits.
+/// A 4:2:0 frame (Nv12, I420) with a U and a V for each pixel, between those it has as a linear filter takes them, in
+/// 16 bits.
 Cells withEveryChroma(const Frame& frame) {
     Cells made;
     made.frame = frame;
@@ -95,7 +95,12 @@ Cells withEveryChroma(const Frame& frame) {
     const int step = frame.bits > 8 ? 2 : 1;
     const auto sampleOf = [&](std::size_t plane, int column, int row) {
         const std::uint8_t* const at = frame.planes[plane].data + frame.planes[plane].stride * row + column * step;
-        return step == 2 ? at[0] | at[1] << 8 : at[0] << 8;
+        return (step == 2 ? at[0] | at[1] << 8 : at[0]) << (16 - frame.bits);
+    };
+    const auto chromaOf = [&](int part, int column, int row) {
+        return static_cast<float>(frame.layout == PixelLayout::Nv12
+                                      ? sampleOf(1, column * 2 + part, row)
+                                      : sampleOf(static_cast<std::size_t>(1 + part), column, row));
     };
     const auto between = [&](int x, int y, int part) {
         const auto sides = [](int at, int size) {
@@ -107,8 +112,7 @@ Cells withEveryChroma(const Frame& frame) {
         const auto [x0, x1, toRight] = sides(x, (frame.width + 1) / 2);
         const auto [y0, y1, toBottom] = sides(y, (frame.height + 1) / 2);
         const auto mixed = [&](int row, int from, int to, float share) {
-            return std::lerp(static_cast<float>(sampleOf(1, from * 2 + part, row)),
-                             static_cast<float>(sampleOf(1, to * 2 + part, row)), share);
+            return std::lerp(chromaOf(part, from, row), chromaOf(part, to, row), share);
         };
         return static_cast<int>(std::lerp(mixed(y0, x0, x1, toRight), mixed(y1, x0, x1, toRight), toBottom) + 0.5F);
     };
@@ -292,7 +296,7 @@ TEST_P(VideoShaderTest, FilesAreAsOnTheCpu) {
                     pixelOf(wanted, decoded->width, x, y));
                 ++looked;
                 farthest = std::max(farthest, far);
-                if (far <= 1) ++alike;
+                if (far <= 2) ++alike; // 2: a renderer in software (Mesa's) filters coarsely
             }
         // A channel that BT.2020's colors nearly cancel out in is steep there: the CPU's tables of 12 bits show.
         EXPECT_GT(alike, looked * 99 / 100) << "the farthest is " << farthest << " apart";
