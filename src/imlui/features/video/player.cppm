@@ -244,6 +244,7 @@ struct Player::Shared {
     double rate = 1;
     std::shared_ptr<SoundRing> ring;
     double clock = 0; ///< of the last update(), for a thread nothing else holds back
+    double wakeAt = std::numeric_limits<double>::infinity(); ///< that thread sleeps until the clock is there
     std::optional<std::size_t> wantedTrack; ///< another sound, until the thread did it
 
     // What the decode thread did.
@@ -296,8 +297,8 @@ private:
     bool takeEnd();
     /// False when the generation is over, or the player.
     [[nodiscard]] bool look();
-    /// Sleeps until the main thread wants something else, or for `seconds`.
-    void waitForChange(double seconds);
+    /// Sleeps until the main thread wants something else, for `seconds`, or until the clock is at `clock`.
+    void waitForChange(double seconds, double clock = infinite);
     bool deliver(const Frame& frame);
     bool deliverCandidate();
     [[nodiscard]] bool givesWay(const Frame& frame) const;
@@ -317,6 +318,9 @@ private:
     /// How long a wait lasts that nothing but the main thread ends.
     [[nodiscard]] double idle() const { return m_loading ? loadedInterval : infinite; }
     [[nodiscard]] bool soundPaces() const { return m_info.hasAudio && !m_wishes.silent; }
+    /// Waits until the clock is near `time`, where neither pictures nor sound hold the thread back. False when the
+    /// generation is over, or the player.
+    bool waitForClock(double time);
 
     std::shared_ptr<Shared> m_shared;
     Decoder& m_decoder;
@@ -453,13 +457,17 @@ bool Feeder::switchTrack() {
     return seekTo(from - m_offset);
 }
 
-void Feeder::waitForChange(double seconds) {
+void Feeder::waitForChange(double seconds, double clock) {
     std::unique_lock lock{m_shared->mutex};
-    const auto done = [&] { return m_shared->closed || m_shared->revision != m_wishes.revision; };
+    m_shared->wakeAt = clock;
+    const auto done = [&] {
+        return m_shared->closed || m_shared->revision != m_wishes.revision || m_shared->clock >= clock;
+    };
     if (std::isfinite(seconds))
         (void)m_shared->changed.wait_for(lock, std::chrono::duration<double>{seconds}, done);
     else
         m_shared->changed.wait(lock, done);
+    m_shared->wakeAt = infinite;
 }
 
 void Feeder::fed(double until) {
@@ -574,6 +582,15 @@ bool Feeder::waitForRing() {
     return look() && soundPaces();
 }
 
+bool Feeder::waitForClock(double time) {
+    const double from = time - unpacedAhead;
+    while (!m_info.hasVideo && !soundPaces() && m_wishes.clock < from) {
+        waitForChange(idle(), from);
+        if (!look()) return false;
+    }
+    return true;
+}
+
 bool Feeder::writeSound(std::span<const float> samples) {
     while (!samples.empty()) {
         if (!waitForRing()) return look(); // silent now: the rest isn't missed
@@ -598,11 +615,7 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
     m_lastEnd = std::max(m_lastEnd, until);
     if (until <= m_from) return true;
     if (!soundPaces()) {
-        // Without pictures nothing else holds the thread.
-        while (!m_info.hasVideo && time > m_wishes.clock + unpacedAhead) {
-            waitForChange(m_wishes.playing ? unpacedAhead / 2 / m_wishes.rate : idle());
-            if (!look()) return false;
-        }
+        if (!waitForClock(time)) return false;
         if (!m_info.hasVideo) fed(until);
         return true;
     }
@@ -629,6 +642,8 @@ bool Feeder::takeEnd() {
     }
     if (!look()) return false;
     fed(m_lastEnd);
+    // Rounds with nothing in them would go by faster than the clock, and the one that plays be forgotten.
+    if (m_wishes.loop && !waitForClock(m_lastEnd)) return false;
     if (m_wishes.loop && m_lastEnd - m_from > shortestRound && m_decoder.seek(0)) {
         m_from = m_lastEnd;
         m_offset = m_lastEnd;
@@ -825,6 +840,7 @@ void Player::takeFeed() {
     m_loaded = m_shared->loaded;
     if (m_feedEnd && m_info.duration <= 0) m_info.duration = placeAt(*m_feedEnd);
     m_shared->clock = clock();
+    if (m_shared->clock >= m_shared->wakeAt) m_shared->changed.notify_all();
 }
 
 double Player::clock() const {

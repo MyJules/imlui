@@ -22,8 +22,8 @@ namespace imlui::audio {
 
 namespace {
 
-/// The kit's transport: paused a third of the way through a 3:05 track, with a video's button; `on`: playing, muted, in
-/// full screen. Its width as the kit asks (0: natural).
+/// The kit's transport: paused a third of the way through a 3:05 track, with a video's buttons; `on`: playing, muted,
+/// with subtitles, in full screen. Its width as the kit asks (0: natural).
 TransportState kitTransport(const FeatureControlArgs& a) {
     return {.playing = a.on,
             .position = 61.0,
@@ -31,6 +31,7 @@ TransportState kitTransport(const FeatureControlArgs& a) {
             .enabled = true,
             .volume = 0.6,
             .muted = a.on,
+            .subtitles = a.on,
             .fullscreen = a.on};
 }
 /// The same after an error: the button works, the slider doesn't.

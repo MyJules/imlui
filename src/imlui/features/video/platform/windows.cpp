@@ -951,6 +951,8 @@ std::expected<MediaItem, std::string> WindowsDecoder::sound(const Sample& sample
 
 bool WindowsDecoder::seek(double seconds) {
     if (cancelled()) return false;
+    if (m_video.dropped && m_audio.dropped)
+        return true; // a silent video whose pictures aren't wanted: the reader refuses
     PROPVARIANT to;
     PropVariantInit(&to);
     to.vt = VT_I8;

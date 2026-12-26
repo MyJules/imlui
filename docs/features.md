@@ -478,7 +478,8 @@ error, that video isn't supported there yet (sound alone, below, plays).
   plays the sound itself, at the app's volume). Trimming audio's own formats (`AUDIO_FORMATS wav`) doesn't affect a
   video's sound, only what plays of sound alone where the system can't.
 - **Subtitles** are read from `.srt` and `.vtt` files by imlui itself, so they are the same everywhere: a resource or a
-  file, not a URL. Those inside a video file (an MKV's, an MP4's) aren't shown, nor are WebVTT's places and styles.
+  file, not a URL. The controls have a button that hides them and brings them back. Those inside a video file (an
+  MKV's, an MP4's) aren't shown, nor are WebVTT's places and styles.
 - **A picture taken** (`capture()`) is a `Picture`, to save as PNG or JPEG or to show in an `Image`. In a browser one of
   another site's videos can be taken too, as a video only plays there with that site's leave.
 - **Not there:** a choice among several pictures (angles), copy-protected videos, streams without an end.

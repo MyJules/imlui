@@ -1,10 +1,10 @@
 // The AudioPlayer's and the Video's transport (`controls = true`): a play / pause icon button, the time played, a
-// position slider, the length, a mute button with a volume slider, and a video's full-screen button, in a row. Where it
-// is narrow the volume slider goes first, then the times, then the mute button. Composed only of the active skin's core
-// controls (Skin::iconButton, Skin::slider) and the theme's text, so it looks right under every skin, an app's own
-// included, with no look of the feature's: the audio feature has none. Its glyphs are drawn, not icons (as the neutral
-// calendar's arrows): a skin draws only the icons it lists (Skin::iconNames(), which the skin test kit checks), and the
-// feature can't know them.
+// position slider, the length, a mute button with a volume slider, and a video's subtitles and full-screen buttons, in
+// a row. Where it is narrow the volume slider goes first, then the subtitles button, then the times, then the mute
+// button. Composed only of the active skin's core controls (Skin::iconButton, Skin::slider) and the theme's text, so it
+// looks right under every skin, an app's own included, with no look of the feature's: the audio feature has none. Its
+// glyphs are drawn, not icons (as the neutral calendar's arrows): a skin draws only the icons it lists
+// (Skin::iconNames(), which the skin test kit checks), and the feature can't know them.
 export module imlui.features.audio.transport;
 
 import std;
@@ -15,6 +15,7 @@ import imlui.controls;
 import imlui.skin;
 import imlui.theme.dpi;
 import imlui.theme.typography;
+import imlui.types.frame;
 import imlui.widgets.common;
 
 export namespace imlui::audio {
@@ -28,7 +29,8 @@ struct TransportState {
     bool seekable = true;   ///< false after an error: the slider is disabled, the button tries again
     double volume = 1;
     bool muted = false;
-    std::optional<bool> fullscreen{}; ///< without one there is no button
+    std::optional<bool> subtitles{};  ///< whether they are shown; without one there is no button
+    std::optional<bool> fullscreen{}; ///< as `subtitles`
     bool characters = false; ///< in a terminal: its glyphs are characters
 };
 
@@ -39,11 +41,14 @@ struct TransportResult {
     // New values. The volume's lowest end mutes and keeps the volume, so the mute button always has one to go back to.
     std::optional<double> volume;
     std::optional<bool> muted;
+    std::optional<bool> subtitles;
     std::optional<bool> fullscreen;
 };
 
-/// The transport, `width` pixels wide (resolved: > 0), at the cursor: one ImGui item of transportSize(width).
-TransportResult transport(const char* id, const TransportState& s, float width);
+/// The transport, `width` pixels wide (resolved: > 0), at the cursor: one ImGui item of transportSize(width). With an
+/// element's `frame`, rectOf finds the controls as its parts: "play", "position", "mute", "volume", "subtitles" and
+/// "fullscreen".
+TransportResult transport(const char* id, const TransportState& s, float width, const Frame* frame = nullptr);
 /// Its size at `width` pixels: that width, and the taller of the skin's icon button and slider.
 [[nodiscard]] ImVec2 transportSize(float width);
 /// Its width when the element sets none, pixels.
@@ -108,6 +113,17 @@ struct Glyph {
             dl->PathStroke(color.u32(), stroke());
         }
     }
+    /// A box with two lines of text, struck through when they are `hidden`.
+    void subtitles(bool hidden) const {
+        dl->AddRect(at(-0.6f, -0.46f), at(0.6f, 0.46f), color.u32(), size * 0.12f, stroke());
+        struct Word {
+            float y, from, to;
+        };
+        for (const Word& w :
+             {Word{0.0f, -0.36f, 0.08f}, Word{0.0f, 0.2f, 0.36f}, Word{0.2f, -0.36f, -0.2f}, Word{0.2f, -0.08f, 0.36f}})
+            dl->AddLine(at(w.from, w.y), at(w.to, w.y), color.u32(), stroke());
+        if (hidden) dl->AddLine(at(-0.62f, -0.62f), at(0.62f, 0.62f), color.u32(), stroke());
+    }
     /// Four corners, pointing out or in.
     void corners(bool in) const {
         constexpr float edge = 0.45f, tip = 0.15f;
@@ -159,7 +175,7 @@ Outset transportOutset() {
             std::max(b.bottom, s.bottom)};
 }
 
-TransportResult transport(const char* id, const TransportState& s, float width) {
+TransportResult transport(const char* id, const TransportState& s, float width, const Frame* frame) {
     TransportResult r;
     const Skin& sk = skin();
     const ImVec2 size = transportSize(width);
@@ -178,7 +194,9 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
     const bool mute = fits(gap + button.x, leastSeek);
     if (!mute && s.fullscreen) sliderW -= gap;
     const bool labels = fits(2.0f * (labelW + gap), leastSeek);
-    const bool volume = mute && labels && fits(dp(volumeWidth) + (s.fullscreen ? gap : 0.0f), leastSeekWithVolume);
+    const bool subtitles = s.subtitles && mute && labels && fits(button.x, leastSeek);
+    const bool volume = mute && labels && subtitles == s.subtitles.has_value() &&
+                        fits(dp(volumeWidth) + (subtitles || s.fullscreen ? gap : 0.0f), leastSeekWithVolume);
     sliderW = std::max(sliderW, 1.0f);
 
     ImGui::PushID(id);
@@ -188,21 +206,28 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
     const Color content = s.enabled ? widgets::scheme().onSurfaceVariant : widgets::disabledContent();
     const float cy = at.y + size.y * 0.5f;
     float x = at.x;
-    // Its button at `x`: whether it was clicked, and what to draw its glyph with.
-    const auto iconButton = [&](const char* name) {
+    const auto notePart = [&](const char* name, ImVec2 min, ImVec2 max) {
+        if (frame) frame->recordRect(min, {max.x - min.x, max.y - min.y}, name + 2); // without its ##
+    };
+    // Its button at `x`: whether it was clicked, and what to draw its glyph with. `on`: for one that stays pressed.
+    const auto iconButton = [&](const char* name, std::optional<bool> on = std::nullopt) {
         ImGui::SetCursorScreenPos({x, std::round(at.y + (size.y - button.y) * 0.5f)});
-        const bool clicked = sk.iconButton(name, "", IconButtonVariant::Standard, false, false, std::nullopt);
+        const bool clicked =
+            sk.iconButton(name, "", IconButtonVariant::Standard, on.has_value(), on == true, std::nullopt);
         const ImVec2 bMin = ImGui::GetItemRectMin(), bMax = ImGui::GetItemRectMax();
+        notePart(name, bMin, bMax);
         x += button.x;
         return std::pair{clicked,
                          Glyph{.dl = ImGui::GetWindowDrawList(),
                                .c = {std::round((bMin.x + bMax.x) * 0.5f), std::round((bMin.y + bMax.y) * 0.5f)},
                                .size = std::round(std::min(dp(14.0f), (bMax.y - bMin.y) * 0.5f)),
-                               .color = content}};
+                               .color = on == true && s.enabled ? widgets::scheme().primary : content}};
     };
     const auto slider = [&](const char* name, double* v, double most, float w, const char* format) {
         const float h = sk.sliderSize(w).y;
-        ImGui::SetCursorScreenPos({x, std::round(at.y + (size.y - h) * 0.5f)});
+        const float y = std::round(at.y + (size.y - h) * 0.5f);
+        ImGui::SetCursorScreenPos({x, y});
+        notePart(name, {x, y}, {x + w, y + h});
         x += w;
         return sk.slider(name, v, 0.0, most, 0.0, w, format);
     };
@@ -257,6 +282,14 @@ TransportResult transport(const char* id, const TransportState& s, float width) 
             if (loud > 0.0) r.volume = loud / percent;
         }
         x += gap;
+    }
+    if (subtitles) {
+        const auto [clicked, glyph] = iconButton("##subtitles", s.subtitles);
+        if (s.characters)
+            glyph.character(*s.subtitles ? "≡" : "−");
+        else
+            glyph.subtitles(!*s.subtitles);
+        if (clicked) r.subtitles = !*s.subtitles;
     }
     if (s.fullscreen) {
         if (!mute) x += gap;

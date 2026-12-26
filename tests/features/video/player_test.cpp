@@ -585,6 +585,46 @@ TEST_F(PlayerTest, Loops) {
     EXPECT_EQ(rounds, 4);
 }
 
+// Whatever a video has, and whatever of it is played (a terminal takes no pictures): each round lasts as long as it
+// does.
+TEST_F(PlayerTest, LoopsWithWhateverItHas) {
+    for (const bool pictures : {true, false})
+        for (const bool sound : {true, false})
+            for (const double rate : {1.0, 2.0}) {
+                SCOPED_TRACE(std::format("pictures {}, sound {}, rate {}", pictures, sound, rate));
+                video->hasAudio = sound;
+                video->seeks.clear();
+                Seen& s = open({.loop = true, .rate = rate, .pictures = pictures});
+                ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Ready; }));
+                play(0.3); // paused, it goes nowhere
+                EXPECT_EQ(s.player->position(), 0);
+                patient = sound;
+                s.player->setPlaying(true);
+                double elapsed = 0, before = 0;
+                int rounds = 0;
+                eachTick = [&] {
+                    elapsed += step;
+                    const double now = s.player->position();
+                    if (now < before) {
+                        EXPECT_GT(before, 0.8);
+                        ++rounds;
+                    }
+                    before = now;
+                };
+                EXPECT_TRUE(playUntil([&] { return rounds == 3; }));
+                EXPECT_GT(elapsed, 3 / rate - 0.25); // longer where this machine is too busy to decode
+                EXPECT_LE(video->seeksSoFar().size(), 5U) << "no further ahead than it needs";
+                EXPECT_FALSE(s.player->takeEnded());
+                s.player->setLoop(false);
+                EXPECT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+                EXPECT_EQ(rounds, 3);
+                eachTick = nullptr;
+                patient = false;
+                s.player.reset();
+                ASSERT_TRUE(eventually([] { return closingThreadCount() == 0; }));
+            }
+}
+
 TEST_F(PlayerTest, LoopTurnedOnNearTheEnd) {
     Seen& s = openReady();
     s.player->setPlaying(true);

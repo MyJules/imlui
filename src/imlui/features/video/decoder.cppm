@@ -73,7 +73,8 @@ public:
     /// them in another order holds one of each and gives the earlier.
     [[nodiscard]] virtual std::expected<MediaItem, std::string> next() = 0;
     /// Goes to `seconds` or before it, each stream where it can (a picture's key frame, a sound's packet): the player
-    /// skips up to it. False when the source can't.
+    /// skips up to it. False when the source can't; true where there is nothing to give (a silent video after
+    /// dropPictures()).
     [[nodiscard]] virtual bool seek(double seconds) = 0;
     /// Has another of MediaInfo::soundTracks be the sound, from the next seek() on, which comes before the next next().
     /// False when there is no decoder for it: the one before stays, and nothing else changed.

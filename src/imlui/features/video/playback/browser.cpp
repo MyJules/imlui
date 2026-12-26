@@ -282,8 +282,9 @@ Playback::Picture BrowserPlayback::present(int maxTextureSize) {
     return {.texture = ImTextureRef{static_cast<ImTextureID>(texture)}, .rotation = Rotation::None, .shown = true};
 }
 
-/// From the texture, not from the browser's video, which may be a picture ahead of what is on screen. It is upright and
-/// at the size to show it at.
+/// From the texture, not from the browser's video, which may be a picture ahead of what is on screen. It is upright.
+/// Where the pixels aren't square Chrome's texture has the stored size, not the one to show it at, and nothing tells:
+/// what is read past its edges stays as it was, transparent, and a video's picture is opaque.
 std::expected<ShownPicture, std::string> BrowserPlayback::capture() const {
     std::array<int, 2> size{};
     imlui_web_video_picture_size(m_video, size.data());
@@ -293,6 +294,19 @@ std::expected<ShownPicture, std::string> BrowserPlayback::capture() const {
     shown.pixels.resize(rgbaBytes(width, height));
     if (!imlui_web_video_picture_read(m_video, shown.pixels.data()))
         return std::unexpected{std::string{"the browser doesn't give the picture's pixels"}};
+    const std::size_t row = rgbaBytes(width, 1);
+    const auto isThere = [&](int x, int y) {
+        return shown.pixels[static_cast<std::size_t>(y) * row + rgbaBytes(x, 1) + 3] != 0;
+    };
+    while (shown.width > 1 && !isThere(shown.width - 1, 0))
+        --shown.width;
+    while (shown.height > 1 && !isThere(0, shown.height - 1))
+        --shown.height;
+    const std::size_t stored = rgbaBytes(shown.width, 1);
+    for (int y = 1; stored < row && y < shown.height; ++y)
+        std::memmove(shown.pixels.data() + static_cast<std::size_t>(y) * stored,
+                     shown.pixels.data() + static_cast<std::size_t>(y) * row, stored);
+    shown.pixels.resize(rgbaBytes(shown.width, shown.height));
     return shown;
 }
 

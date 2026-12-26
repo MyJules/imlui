@@ -14,8 +14,8 @@ local callerScript = dsl.callerScript
 local video = ui.element("Video")
 -- What the element writes back when it changes: these (and `status`) until then, so a script reads them at once.
 local defaults = { playing = false, position = 0, duration = 0, videoWidth = 0, videoHeight = 0, volume = 1,
-                   muted = false, playbackRate = 1, fullscreen = false, subtitleText = "",
-                   audioTrack = "default", bufferedPosition = 0 }
+                   muted = false, playbackRate = 1, fullscreen = false, showSubtitles = true,
+                   subtitleText = "", audioTrack = "default", bufferedPosition = 0 }
 local function videoIn(props, script)
     if type(props) ~= "table" then props = { props } end
     props.__base = script
