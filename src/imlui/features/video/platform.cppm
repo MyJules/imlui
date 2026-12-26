@@ -8,8 +8,17 @@ import imlui.features.video.decoder;
 
 export namespace imlui::video {
 
+/// How a decoder is to work.
+struct DecoderOptions {
+    /// Whether the GPU decodes where it can, software where it can't; else software alone. For the platforms that have
+    /// both to choose from in imlui: Windows.
+    bool gpu = true;
+    /// Tests, on Windows: the ID3D11Device to decode with, a reference of the decoder's own; nullptr: there is none.
+    std::function<void*()> gpuDevice{};
+};
+
 /// A decoder of the platform's, not opened. The message when it has none: a platform this feature has no backend for
 /// yet, or a system without its media components (Windows N).
-[[nodiscard]] std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder();
+[[nodiscard]] std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions options = {});
 
 } // namespace imlui::video

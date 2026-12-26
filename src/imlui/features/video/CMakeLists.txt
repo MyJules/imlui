@@ -21,9 +21,10 @@ else()
     set(platform playback/player.cpp platform/other.cpp)
 endif()
 target_sources(imlui_feature_video_core PRIVATE ${platform})
-# Media Foundation's DLLs are loaded when a video opens (Windows N lacks them): linked are its GUIDs, and COM.
+# Media Foundation's DLLs and Direct3D 11's are loaded when a video opens (Windows N lacks the former): linked are their
+# GUIDs, and COM.
 if(WIN32)
-    target_link_libraries(imlui_feature_video_core PRIVATE mfuuid ole32)
+    target_link_libraries(imlui_feature_video_core PRIVATE mfuuid dxguid ole32)
 endif()
 # Android's extractor and codecs (in every device from API 21 on), and SDL for the Java VM a URL is read through.
 if(ANDROID)

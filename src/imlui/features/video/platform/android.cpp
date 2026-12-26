@@ -1055,6 +1055,8 @@ bool AndroidDecoder::seek(double seconds) {
 
 } // namespace
 
-std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder() { return std::make_unique<AndroidDecoder>(); }
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions /*options*/) {
+    return std::make_unique<AndroidDecoder>();
+}
 
 } // namespace imlui::video

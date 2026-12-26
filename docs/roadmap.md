@@ -153,9 +153,8 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 2. **`Video` on Windows**: done ([changelog](changelog.md),
    [Architecture](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)).
    Tried with files, resources and a local HTTP server, one that stalls and one that never answers included. Not
-   tried: https and servers on the internet, videos of an hour, 4K, HEVC, Windows N, sound over Bluetooth.
+   tried: https and servers on the internet, videos of an hour, 4K on screen, HEVC, Windows N, sound over Bluetooth.
    Left:
-   - **Decoding on the GPU**: the decoders run in software, which 4K may be too much for.
    - **The 67 ms** by which Media Foundation gives a clip with B-frames its first picture late are gone, but for a URL
      whose index is behind its pictures, and a fragmented MP4.
    - **HDR in VP9 in an MP4** isn't known for HDR (in a WebM it is): Media Foundation doesn't tell.
@@ -219,10 +218,21 @@ checked before the next:
      italics (the themes' fonts have none), WebVTT's places and styles. *Decided* 2026-12-26: `subtitles` stays files
      only (imlui has no HTTP of its own), not a URL for now.
 3. **Decoding on the GPU** (*decided* 2026-12-25: the GPU's decoder is the default, the software one is the backup
-   it falls to by itself): Windows (Media Foundation over a Direct3D device) and Linux (VA-API) decode in software
-   today; Android asks for the device's decoder first already, and the browser chooses its own. First the decoding
-   itself, the pictures still copied to memory; pictures that stay on the GPU up to the screen are a second step,
-   looked into per renderer before it is built.
+   it falls to by itself). First the decoding itself, the pictures still copied to memory:
+   - Windows: done ([changelog](changelog.md),
+     [how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)). Tried with an NVIDIA GPU:
+     H.264, VP9 and AV1, 8 and 10 bits, up to 4K. Not tried: HEVC (it needs its Store extension), an Intel or a Qualcomm
+     GPU, a remote session, a virtual machine, a driver really updated while a video plays (a removed device stands for
+     it).
+   - Linux (VA-API) decodes in software today. Android asks for the device's decoder first already, and the browser
+     chooses its own.
+
+   Pictures that stay on the GPU up to the screen are a second step, not decided. Looked into for Windows: SDL_GPU's
+   public API (3.4.20) takes no texture from outside and gives neither its device nor its textures out, so neither Direct3D
+   12 nor Vulkan can show a decoder's picture without a change to SDL; OpenGL could (`WGL_NV_DX_interop2`). What costs most
+   now is the conversion of the colors on the CPU, measured alone at 6 ms a picture in 1080p, 19 ms in 4K and 110 ms in 4K
+   HDR, so 4K HDR still leaves pictures out. A shader that converts, fed the decoder's NV12 or P010, would take that away on
+   every renderer with a smaller upload (1.5 or 3 bytes a pixel, not 4) and no change to SDL.
 4. **Streaming**, looked into first and then decided: what of HLS and DASH the systems already play.
 
 Found by using `Video` and the audio feature from an app (2026-12-25), what is left:

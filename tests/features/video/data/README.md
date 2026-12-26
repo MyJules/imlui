@@ -25,6 +25,15 @@ One second each (`tone.opus` a tenth, `tracks.mp4` three), made with ffmpeg 7.0.
   `ffmpeg -i plain.mp4 -an -c:v libvpx-vp9 -crf 30 -b:v 0 -g 5 $C vp9.mp4`
 - `wide.mp4`: gray, stored 120 x 90 with pixels of 4:3, to be shown 160 x 90.
   `ffmpeg -f lavfi -i "color=s=120x90:r=10:d=0.5:c=gray,setsar=4/3" -c:v libx264 -crf 20 $C wide.mp4`
+- `moving.mp4`: a test picture that moves, 320 x 180 (large enough for every GPU's decoder; stored in 192 rows), 2 s of 30
+  pictures a second with B-frames, a key frame every 15, and the tone, stereo.
+  `ffmpeg -f lavfi -i "testsrc2=s=320x180:r=30:d=2" -f lavfi -i "sine=440:r=48000:d=2" -c:v libx264 -pix_fmt yuv420p -bf 2 -g 15 -crf 35 -c:a aac -b:a 24k -ac 2 $C moving.mp4`
+- `moving-vp9.mp4`, `moving-av1.mp4`, `moving-hdr.mp4` (AV1, 10 bits, said to be HDR10), `moving-hevc.mp4`: 0.3 s of the
+  same picture, `ffmpeg -f lavfi -i "testsrc2=s=320x180:r=30:d=0.3" ... $C` with
+  `-c:v libvpx-vp9 -pix_fmt yuv420p -crf 45 -b:v 0`,
+  `-c:v libaom-av1 -pix_fmt yuv420p -crf 45 -cpu-used 4`,
+  `-c:v libaom-av1 -pix_fmt yuv420p10le -crf 45 -cpu-used 4 -colorspace bt2020nc -color_primaries bt2020 -color_trc smpte2084 -color_range tv` and
+  `-c:v libx265 -pix_fmt yuv420p -crf 38 -tag:v hvc1 -x265-params "info=0:log-level=none"`.
 
 Half a second of five equal pictures, 160 x 96, a color in each quarter (top left, top right, bottom left, bottom right),
 given by its 10-bit Y, U and V in limited range:

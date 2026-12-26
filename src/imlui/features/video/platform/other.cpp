@@ -6,7 +6,7 @@ import std;
 
 namespace imlui::video {
 
-std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder() {
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions /*options*/) {
     return std::unexpected{std::string{"video isn't supported on this platform yet"}};
 }
 

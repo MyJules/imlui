@@ -1079,6 +1079,8 @@ bool LinuxDecoder::seek(double seconds) {
 
 } // namespace
 
-std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder() { return std::make_unique<LinuxDecoder>(); }
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions /*options*/) {
+    return std::make_unique<LinuxDecoder>();
+}
 
 } // namespace imlui::video

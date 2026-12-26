@@ -1,6 +1,7 @@
 // Tests for the platform's own decoder (imlui.features.video.platform) on tiny files (data/, README.md there): what
 // they hold, each picture's color and time, seeks, sound, a turned video, bytes instead of a file, errors; and a Video
-// that plays one. Offline sound. Skipped where the platform has no decoder.
+// that plays one. Offline sound. Skipped where the platform has no decoder. On Windows all of it twice, on the GPU (where
+// it can, else what is there instead: gpu_decoder_test.cpp has what is the GPU's own) and in software.
 #include <gtest/gtest.h>
 
 #if defined(__ANDROID__)
@@ -131,18 +132,20 @@ bool isAndroid10() { return android_get_device_api_level() < 30; }
 bool isAndroid10() { return false; }
 #endif
 
-class DecoderTest : public ::testing::Test {
+/// The parameter: DecoderOptions::gpu.
+class DecoderTest : public ::testing::TestWithParam<bool> {
 protected:
 #if defined(__ANDROID__)
     static void SetUpTestSuite() { answerTheSystem(); }
 #endif
     void SetUp() override {
-        auto made = platformDecoder();
+        auto made = platformDecoder({.gpu = GetParam()});
         if (!made) GTEST_SKIP() << made.error();
         decoder = std::move(*made);
         if (const std::string missing = missingLibraries(); !missing.empty()) GTEST_SKIP() << missing;
     }
     void TearDown() override { decoder.reset(); }
+    static std::unique_ptr<Decoder> another() { return platformDecoder({.gpu = GetParam()}).value(); }
     /// False when the test is to be skipped: a system without an H.264 decoder.
     bool open(const MediaSource& source) {
         auto opened = decoder->open(source);
@@ -172,6 +175,13 @@ protected:
     std::string why;
 };
 
+#if defined(_WIN32)
+INSTANTIATE_TEST_SUITE_P(Windows, DecoderTest, ::testing::Bool(),
+                         [](const auto& param) { return param.param ? "Gpu" : "Software"; });
+#else
+INSTANTIATE_TEST_SUITE_P(Platform, DecoderTest, ::testing::Values(true), [](const auto&) { return "Default"; });
+#endif
+
 } // namespace
 
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -188,7 +198,7 @@ TEST(PlatformDecoder, SaysThatThereIsNone) {
 }
 #endif
 
-TEST_F(DecoderTest, GivesEachPictureAndTheSound) {
+TEST_P(DecoderTest, GivesEachPictureAndTheSound) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
     EXPECT_EQ(info.width, 160);
     EXPECT_EQ(info.height, 96);
@@ -215,7 +225,7 @@ TEST_F(DecoderTest, GivesEachPictureAndTheSound) {
 
 // 90 rows, stored as 96: the padding isn't shown, and U and V are found after it. The first picture is stored two
 // pictures late, which the file's edit list takes back: it comes with the sound.
-TEST_F(DecoderTest, TakesBFramesAndPaddedRows) {
+TEST_P(DecoderTest, TakesBFramesAndPaddedRows) {
     if (!open(fileSource("bframes.mp4"))) GTEST_SKIP() << why;
     EXPECT_EQ(info.width, 160);
     EXPECT_EQ(info.height, 90);
@@ -246,7 +256,7 @@ TEST_F(DecoderTest, TakesBFramesAndPaddedRows) {
 }
 
 // A cut that starts between two key frames, as phones' and editors' do: what is before it is decoded, not shown.
-TEST_F(DecoderTest, StartsWhereACutDoes) {
+TEST_P(DecoderTest, StartsWhereACutDoes) {
     if (isAndroid10()) GTEST_SKIP() << "Android 10 takes a cut only roughly";
     if (!open(fileSource("cut.mp4"))) GTEST_SKIP() << why;
     EXPECT_NEAR(info.duration, 0.8, 0.01);
@@ -265,7 +275,7 @@ TEST_F(DecoderTest, StartsWhereACutDoes) {
 }
 
 // VP9 in 8 bits: Windows' decoder also takes a wish for 10, and then never answers.
-TEST_F(DecoderTest, TakesVp9) {
+TEST_P(DecoderTest, TakesVp9) {
     if (isAndroid10()) GTEST_SKIP() << "Android 10 doesn't find VP9 in an MP4";
     if (!open(fileSource("vp9.mp4"))) GTEST_SKIP() << why;
     const Heard h = readAll(*decoder);
@@ -276,10 +286,10 @@ TEST_F(DecoderTest, TakesVp9) {
 }
 
 // More than 8 bits a color, or colors for each pixel: the quarters white, half gray, dark gray and red.
-TEST_F(DecoderTest, TakesDeepAndFinePictures) {
+TEST_P(DecoderTest, TakesDeepAndFinePictures) {
     for (const char* const name : {"deep.mp4", "deep422.mp4", "full444.mp4"}) {
         SCOPED_TRACE(name);
-        decoder = platformDecoder().value();
+        decoder = another();
 #if defined(__linux__) && !defined(__ANDROID__)
         ASSERT_TRUE(open(fileSource(name))) << why;
 #else
@@ -295,11 +305,11 @@ TEST_F(DecoderTest, TakesDeepAndFinePictures) {
 
 // HDR10 and HLG on a screen without HDR: paper white, a gray card, a dark red and the brightest there is, the same in
 // both. In HEVC and in AV1: a system may have a decoder for one of them.
-TEST_F(DecoderTest, ShowsHdrOnAnyScreen) {
+TEST_P(DecoderTest, ShowsHdrOnAnyScreen) {
     int shown = 0;
     for (const char* const name : {"hdr10.mp4", "hdr10-av1.mp4", "hlg.mp4", "hlg-av1.mp4"}) {
         SCOPED_TRACE(name);
-        decoder = platformDecoder().value();
+        decoder = another();
         if (!open(fileSource(name))) {
             std::println("{}", why);
             continue;
@@ -316,7 +326,7 @@ TEST_F(DecoderTest, ShowsHdrOnAnyScreen) {
 }
 
 // Pixels a third wider than they are high: stored 120 x 90, shown 160 x 90.
-TEST_F(DecoderTest, TellsTheShapeOfThePixels) {
+TEST_P(DecoderTest, TellsTheShapeOfThePixels) {
     if (!open(fileSource("wide.mp4"))) GTEST_SKIP() << why;
     EXPECT_EQ(info.width, 160);
     EXPECT_EQ(info.height, 90);
@@ -326,7 +336,7 @@ TEST_F(DecoderTest, TellsTheShapeOfThePixels) {
     EXPECT_EQ(h.pictures[0].height, 90);
 }
 
-TEST_F(DecoderTest, SeeksToTheKeyFrameBefore) {
+TEST_P(DecoderTest, SeeksToTheKeyFrameBefore) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
     (void)readAll(*decoder, 5);
     ASSERT_TRUE(decoder->seek(0.75));
@@ -344,7 +354,7 @@ TEST_F(DecoderTest, SeeksToTheKeyFrameBefore) {
     EXPECT_NEAR(h.pictures.front().time, 0, 1e-3);
 }
 
-TEST_F(DecoderTest, ListsTheSoundsAndTakesAnother) {
+TEST_P(DecoderTest, ListsTheSoundsAndTakesAnother) {
     if (!open(fileSource("tracks.mp4"))) GTEST_SKIP() << why;
     ASSERT_EQ(info.soundTracks.size(), 2U);
     EXPECT_EQ(languageTag(info.soundTracks[0].language), "en");
@@ -393,12 +403,12 @@ TEST_F(DecoderTest, ListsTheSoundsAndTakesAnother) {
     EXPECT_GT(readAll(*decoder).peak, between);
 }
 
-TEST_F(DecoderTest, AFileIsLoaded) {
+TEST_P(DecoderTest, AFileIsLoaded) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
     EXPECT_EQ(decoder->loadedUntil(), std::numeric_limits<double>::infinity());
 }
 
-TEST_F(DecoderTest, TellsAPhonesRotation) {
+TEST_P(DecoderTest, TellsAPhonesRotation) {
     if (!open(fileSource("turned.mp4"))) GTEST_SKIP() << why;
     EXPECT_EQ(info.rotation, Rotation::Clockwise270);
     const Heard h = readAll(*decoder, 3);
@@ -407,7 +417,7 @@ TEST_F(DecoderTest, TellsAPhonesRotation) {
     EXPECT_NEAR(h.pictures[0].red(40, 24), 255, 4) << "as it is stored";
 }
 
-TEST_F(DecoderTest, ReadsBytes) {
+TEST_P(DecoderTest, ReadsBytes) {
     std::ifstream in{videoData / "plain.mp4", std::ios::binary};
     const std::vector<char> chars{std::istreambuf_iterator<char>{in}, {}};
     if (!open({.kind = MediaSource::Kind::Memory,
@@ -421,7 +431,7 @@ TEST_F(DecoderTest, ReadsBytes) {
     EXPECT_TRUE(h.ended);
 }
 
-TEST_F(DecoderTest, LeavesPicturesOut) {
+TEST_P(DecoderTest, LeavesPicturesOut) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
     decoder->dropPictures();
     ASSERT_TRUE(decoder->seek(0));
@@ -432,7 +442,7 @@ TEST_F(DecoderTest, LeavesPicturesOut) {
 }
 
 // A silent video in a terminal: nothing comes, and it goes anywhere, as a loop and a slider ask.
-TEST_F(DecoderTest, WithoutPicturesASilentOneGoesAnywhere) {
+TEST_P(DecoderTest, WithoutPicturesASilentOneGoesAnywhere) {
     if (!open(fileSource("wide.mp4"))) GTEST_SKIP() << why;
     ASSERT_FALSE(info.hasAudio);
     decoder->dropPictures();
@@ -446,22 +456,22 @@ TEST_F(DecoderTest, WithoutPicturesASilentOneGoesAnywhere) {
     EXPECT_FALSE(decoder->seek(0));
 }
 
-TEST_F(DecoderTest, SaysWhyItCantOpen) {
+TEST_P(DecoderTest, SaysWhyItCantOpen) {
     const auto missing = decoder->open(fileSource("nothing.mp4"));
     ASSERT_FALSE(missing.has_value());
     EXPECT_TRUE(missing.error().contains("no such file")) << missing.error();
 
-    decoder = platformDecoder().value();
+    decoder = another();
     const auto text = decoder->open(fileSource("README.md"));
     ASSERT_FALSE(text.has_value());
     EXPECT_TRUE(text.error().contains("README.md")) << text.error();
 
-    decoder = platformDecoder().value();
+    decoder = another();
     decoder->cancel();
     EXPECT_FALSE(decoder->open(fileSource("plain.mp4")).has_value());
 }
 
-TEST_F(DecoderTest, StopsWhenItIsCancelled) {
+TEST_P(DecoderTest, StopsWhenItIsCancelled) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
     (void)readAll(*decoder, 2);
     decoder->cancel();
@@ -470,9 +480,9 @@ TEST_F(DecoderTest, StopsWhenItIsCancelled) {
 }
 
 // As a player closes: from another thread, whatever the decoder is at.
-TEST_F(DecoderTest, StopsInTheMiddleOfARead) {
+TEST_P(DecoderTest, StopsInTheMiddleOfARead) {
     for (int round = 0; round < 20; ++round) {
-        decoder = platformDecoder().value();
+        decoder = another();
         if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
         std::atomic<bool> reading = false;
         std::string end;
@@ -498,8 +508,9 @@ TEST_F(DecoderTest, StopsInTheMiddleOfARead) {
 }
 
 // The whole way: a script's Video, this platform's decoder, the pixels on screen.
-TEST_F(DecoderTest, AVideoPlays) {
+TEST_P(DecoderTest, AVideoPlays) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
+    setDecoderFactory(&another);
     audio::newState();
     audio::setOffline(true);
     luaui::clearErrors();
@@ -595,6 +606,7 @@ TEST_F(DecoderTest, AVideoPlays) {
     shutdownPlayers();
     EXPECT_EQ(closingThreadCount(), 0U);
     audio::setOffline(false);
+    setDecoderFactory({});
     runPosted();
     clearFrameRequests();
 }

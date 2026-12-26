@@ -620,7 +620,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   context that is gone dropped a long press (`RichText::startPress`), and the leak suite read the private bytes with
   glibc's free pages still resident. To tell, run the test under `setarch -R` (no randomization): if it then always
   passes or always fails, the address decides.
-- **Videos** (`DecoderTest.*`) need FFmpeg's libraries at run time and are skipped without. No root is needed for them
+- **Videos** (`*DecoderTest.*`) need FFmpeg's libraries at run time and are skipped without. No root is needed for them
   either: `apt-get download` `libavformat62`, `libavcodec62` and what they depend on (`apt-get install -s` lists it),
   `dpkg -x` each into a folder, and run the tests with `LD_LIBRARY_PATH` naming its `usr/lib/x86_64-linux-gnu` and in
   that `blas`, `lapack` and `pulseaudio`. Another version is a small build from ffmpeg.org's sources (two minutes):
@@ -701,7 +701,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     simulated clock, the player and the `Video` element with a made-up video (`fake_video.cppm`: pictures whose
     brightness is their number, sound whose samples are their time) and the audio feature offline, so nothing is heard;
     imlui's own decoder of sound; subtitles, whole, cut short anywhere and with 20,000 random changes; pictures taken; the platform's decoder on clips of a few KB, HDR and a cut among them, how they were made in `data/README.md`, skipped where the system
-    has no decoder for one, on Linux without FFmpeg ([with one that isn't installed](#building-on-linux)); where an Android codec's buffer has its picture, on every machine). A feature
+    has no decoder for one, on Linux without FFmpeg ([with one that isn't installed](#building-on-linux)); on Windows
+    all of those on the GPU and in software, and `GpuDecoder.*`: the same pictures from both, and the fallback, with devices
+    that aren't there, aren't a GPU or are lost on the way (`gpu_device.cppm`), skipped without a GPU that decodes H.264; where an Android codec's buffer has its picture, on every machine). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
     skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the
@@ -1479,7 +1481,7 @@ removes the image's biggest preinstalled SDKs (Android, .NET, GHC: the LLVM arch
 flang, MLIR and LLDB, and the two debug builds, 8 and 17 GB, wouldn't fit otherwise), installs with apt the dev packages
 SDL's windowed build takes (X11 with XTest, Wayland with libdecor, xkbcommon, GL / EGL / GLES, libdrm and libgbm,
 D-Bus), D-Bus and Python's `dbus` and `gi` modules (so `linux_notifications` runs), `libavformat60` (FFmpeg 6.1, with
-its libavcodec and libavutil: so `DecoderTest.*` run) and Xvfb with Mesa, and unpacks the pinned LLVM, CMake, Ninja and
+its libavcodec and libavutil: so `*DecoderTest.*` run) and Xvfb with Mesa, and unpacks the pinned LLVM, CMake, Ninja and
 lua-language-server release archives (the image's own clang, CMake and Ninja come after them on `PATH`; its PowerShell 7
 runs the script). The check runs `build`, `tests`, `leak-long` (1200 cycles), `asan` (`clang-linux-asan`: ASan + UBSan +
 LeakSanitizer) and `lua-check`; clang-tidy is left to Windows (same sources), and `size` is skipped (`-NoSize`): the
@@ -1580,6 +1582,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_BACKEND=<name>` | Start in the [backend](features.md#backends) `<name>` (`gui`, `tui`), of those the program links (`EngineConfig::backend`, read by `defaultConfig`, like the option `--backend <name>`, which wins) |
 | `IMLUI_LUA_DEFS=<dir>` | Write the Lua language-server definitions into `<dir>` and exit instead of running (`EngineConfig::luaDefinitions`, read by `defaultConfig`, like the option `--lua-defs <dir>`, which wins; on Windows read in UTF-16, so any folder name works). See [Editor support](extending.md#editor-support-lua-definitions). |
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
+| `IMLUI_VIDEO_DECODING=software` | A [`Video`](features.md#video) isn't decoded on the GPU (Windows), to tell whether a problem is the GPU's. The log says what decodes each one. |
 | `IMLUI_STARTUP_TIMES=1` | Log the [startup timeline](#startup-timeline): each phase from the process's start to the first frame on screen, with its time and the private bytes after it, then the memory before the window opened and 3 s after it did (`imlui.platform.startup`). Any build. |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |

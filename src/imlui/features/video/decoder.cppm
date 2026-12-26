@@ -45,6 +45,13 @@ struct MediaInfo {
     std::size_t soundTrack = 0;
 };
 
+/// What decodes a video's pictures.
+enum class Decoding {
+    Unknown, ///< the platform doesn't tell, or no picture was read yet
+    Gpu,
+    Software
+};
+
 /// Sound in the mixer's format: stereo floats, interleaved, 48 kHz.
 struct SoundChunk {
     double time = 0; ///< of its first sample
@@ -84,6 +91,8 @@ public:
     [[nodiscard]] virtual double loadedUntil() = 0;
     /// No pictures from here on, sound alone (a terminal).
     virtual void dropPictures() = 0;
+    /// What made the last picture. It may change on the way: a GPU that fails gives way to software.
+    [[nodiscard]] virtual Decoding decoding() const { return Decoding::Unknown; }
     /// Any thread, never waiting: a call that stalls (a connection) returns an error soon, as every later one does.
     virtual void cancel() = 0;
 };
