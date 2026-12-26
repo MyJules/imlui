@@ -66,9 +66,10 @@ using AudioTrackChoice = std::variant<DefaultTrack, int>;
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, a
 ///          full path of a file, or an http(s) URL), fillMode = "fit" ("stretch", "crop", "tile"), rounding = 0 (dp),
 ///          poster = "" (an image resource, until it first plays), subtitles = "" (an .srt or .vtt file),
-///          showSubtitles = true,
-///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false, alt = "" (a terminal's text)
-/// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's),
+///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false, alt = "" (a terminal's
+///          text)
+/// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's), showSubtitles =
+/// true,
 ///          fullscreen = false (over the window, and the window over the screen),
 ///          audioTrack = "default" (or an index in `audioTracks`: written as soon as they are known)
 /// Read-only: status ("empty", "loading", "ready", "buffering", "error"), duration, videoWidth, videoHeight,
@@ -228,6 +229,7 @@ private:
     ScreenHold m_awake;
     int m_ticksUnseen = 0; ///< since the last render
     bool m_subtitlesChanged = false;
+    bool m_subtitlesThere = false; ///< loaded: their button shows, also while others take their place
     Task m_subtitlesLoad;
     SubtitleView m_cues;
 };
@@ -375,17 +377,19 @@ Video::Status statusOf(Playback::Status status) {
 } // namespace
 
 void Video::declare(TypeBuilder<Video>& type) {
-    type.doc("A video, played by the system's own decoder (H.264 and AAC in an MP4 play wherever videos do) and drawn "
-             "like an `Image`: a file, one of the app's resources or a URL. `controls = true` puts a play / pause "
-             "button, the time and a position slider below the picture. It plays on where it isn't rendered (a hidden "
-             "page), sound alone, and pauses when it leaves the tree. A terminal has its sound and its `alt`. A file of "
-             "sound alone plays too, without a picture.\n"
-             "`Video { \"intro.mp4\" }` sets `source`. Natural size: the video's pixels as dp; with only `width` or "
-             "`height` set, the other follows the aspect ratio.")
+    type.doc(
+            "A video, played by the system's own decoder (H.264 and AAC in an MP4 play wherever videos do) and drawn "
+            "like an `Image`: a file, one of the app's resources or a URL. `controls = true` puts a play / pause "
+            "button, the time and a position slider below the picture. It plays on where it isn't rendered (a hidden "
+            "page), sound alone, and pauses when it leaves the tree. A terminal has its sound and its `alt`. A file of "
+            "sound alone plays too, without a picture.\n"
+            "`Video { \"intro.mp4\" }` sets `source`. Natural size: the video's pixels as dp; with only `width` or "
+            "`height` set, the other follows the aspect ratio.")
         .property("source", &Video::source, &Video::setSource)
-        .doc("The positional value: a resource name (`\"app:/intro.mp4\"`, or relative to the folder of the script that "
-             "created the `Video`), the full path of a file (`\"C:/clips/a.mp4\"`) or an `http(s)://` URL. A change "
-             "stops the old video; `\"\"`: none.")
+        .doc(
+            "The positional value: a resource name (`\"app:/intro.mp4\"`, or relative to the folder of the script that "
+            "created the `Video`), the full path of a file (`\"C:/clips/a.mp4\"`) or an `http(s)://` URL. A change "
+            "stops the old video; `\"\"`: none.")
         .property("fillMode", &Video::fillMode, &Video::setFillMode)
         .doc("How the picture fills its size when the aspect ratios differ, as `Image`'s: `\"fit\"` (default: inside, "
              "centered), `\"stretch\"`, `\"crop\"` (covers it, centered and cut off) or `\"tile\"`.")
@@ -397,18 +401,22 @@ void Video::declare(TypeBuilder<Video>& type) {
              "the picture, and gives the size until the video's is known. A file of sound alone keeps it. `\"\"`: the "
              "video's first picture.")
         .property("fullscreen", &Video::fullscreen, &Video::setFullscreen)
-        .doc("**Two-way** (the transport's button sets it, Escape and Back leave). Shown over the whole window, and the "
-             "window over the whole screen, until it is `false` again; then the window is as it was. The picture fits "
-             "inside, and `controls` lie over it at the bottom while the pointer or a key moves, or it is paused. It ends "
-             "when the window leaves full screen another way and when the `Video` isn't shown any more. Nothing in a "
-             "terminal.")
+        .doc(
+            "**Two-way** (the transport's button sets it, Escape and Back leave). Shown over the whole window, and the "
+            "window over the whole screen, until it is `false` again; then the window is as it was. The picture fits "
+            "inside, and `controls` lie over it at the bottom while the pointer or a key moves, or it is paused. It "
+            "ends "
+            "when the window leaves full screen another way and when the `Video` isn't shown any more. Nothing in a "
+            "terminal.")
         .property("subtitles", &Video::subtitles, &Video::setSubtitles)
-        .doc("The subtitles' file, SubRip (`.srt`) or WebVTT (`.vtt`): a resource, or the full path of a file, as "
-             "`source` (not a URL). They are drawn over the picture at the bottom, above full screen's `controls`; in a "
-             "terminal they are a line of text. Set another file for another language. One that can't be read is a "
-             "script error, and the video plays without. `\"\"`: none.")
+        .doc(
+            "The subtitles' file, SubRip (`.srt`) or WebVTT (`.vtt`): a resource, or the full path of a file, as "
+            "`source` (not a URL). They are drawn over the picture at the bottom, above full screen's `controls`; in a "
+            "terminal they are a line of text. Set another file for another language. One that can't be read is a "
+            "script error, and the video plays without. `\"\"`: none.")
         .property("showSubtitles", &Video::showSubtitles, &Video::setShowSubtitles)
-        .doc("Draws the `subtitles` (`true`). `false` hides them; `subtitleText` still follows.")
+        .doc("**Two-way** (the transport's button sets it). Draws the `subtitles` (`true`). `false` hides them; "
+             "`subtitleText` still follows.")
         .property("subtitleText", &Video::subtitleText)
         .doc("Read-only: what the `subtitles` say at `position`, without markup, lines parted by `\\n`; `\"\"` when "
              "nothing. For an app that draws them itself (with `showSubtitles = false`).")
@@ -421,24 +429,27 @@ void Video::declare(TypeBuilder<Video>& type) {
         .doc("How fast it plays, `1` (default) as recorded: `2` twice as fast, `0.5` half. The sound keeps its pitch. "
              "Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds.")
         .property("audioTrack", &Video::audioTrack, &Video::setAudioTrack)
-        .doc("**Two-way.** Which of `audioTracks` is heard: its `index`, or `\"default\"` (default), the file's own "
-             "choice, which becomes that one's `index` once the video is known. Changed while it plays, the pictures go "
-             "on and the sound follows after a moment. One that isn't there, or that the system can't decode, changes "
-             "nothing. Another `source` starts with its default, unless this is set with it.")
+        .doc(
+            "**Two-way.** Which of `audioTracks` is heard: its `index`, or `\"default\"` (default), the file's own "
+            "choice, which becomes that one's `index` once the video is known. Changed while it plays, the pictures go "
+            "on and the sound follows after a moment. One that isn't there, or that the system can't decode, changes "
+            "nothing. Another `source` starts with its default, unless this is set with it.")
         .property("loop", &Video::loop, &Video::setLoop)
         .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`.")
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
         .doc("Starts playing as soon as it is there (`false`), and again whenever `source` changes.")
         .property("controls", &Video::controls, &Video::setControls)
         .doc("Draws a transport below the picture (`false`), as `AudioPlayer`'s: a play / pause button, the time, a "
-             "position slider, the length, mute, a volume slider where it is wide enough, and full screen, from the "
-             "skin's own controls. After an error its button tries again. `height` counts it in.")
+             "position slider, the length, mute, a volume slider where it is wide enough, subtitles where there are "
+             "some, and full screen, from the skin's own controls. After an error its button tries again. `height` "
+             "counts it in.")
         .property("alt", &Video::alt, &Video::setAlt)
         .doc("The line of text a terminal shows in place of the picture; without it the picture takes no space there. "
              "Not shown in a window.")
         .property("playing", &Video::playing, &Video::setPlaying)
         .doc("**Two-way.** Whether it plays: set it to play or pause. It turns `false` at the end (with `onEnded`) and "
-             "with an error, and in a browser when that refuses to play it (with sound, before the user's first click or "
+             "with an error, and in a browser when that refuses to play it (with sound, before the user's first click "
+             "or "
              "key). Played again at the end, it starts over; after an error, it opens its `source` again.")
         .property("position", &Video::position, &Video::setPosition)
         .animatable(false)
@@ -452,14 +463,16 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("videoHeight", &Video::videoHeight)
         .doc("Read-only: the video's height in pixels, upright; `0` until it is known, and for sound alone.")
         .property("audioTracks", &Video::audioTracks)
-        .doc("Read-only: the sounds the file has, in its order: `{ index, language, label, channels }` each. Empty until "
+        .doc("Read-only: the sounds the file has, in its order: `{ index, language, label, channels }` each. Empty "
+             "until "
              "they are known, without sound, and in a browser that doesn't tell (Chrome and Firefox don't).")
         .property("bufferedPosition", &Video::bufferedPosition)
         .doc("Read-only: up to where the video is loaded from `position` on, in seconds, for a seek bar: a URL's as it "
              "comes, also while paused; the `duration` of a file or a resource. `0` until it is known.")
         .property("status", &Video::status)
-        .doc("Read-only: `\"empty\"` (no source), `\"loading\"`, `\"ready\"`, `\"buffering\"` (playing, but nothing has "
-             "come yet: a slow connection) or `\"error\"`.")
+        .doc(
+            "Read-only: `\"empty\"` (no source), `\"loading\"`, `\"ready\"`, `\"buffering\"` (playing, but nothing has "
+            "come yet: a slow connection) or `\"error\"`.")
         .defaultProperty("source")
         .method("play", &Video::play)
         .doc("`playing = true`. After an error it tries again, from where it was.")
@@ -578,15 +591,22 @@ void Video::loadSubtitles() {
     m_subtitlesLoad.cancel();
     m_cues.set({});
     lua::State* state = luaState();
-    if (m_subtitles.empty() || !state) return;
-    const auto failed = [](const std::string& why) { luaui::reportError("Video: subtitles: " + why); };
+    if (m_subtitles.empty() || !state) {
+        m_subtitlesThere = false;
+        return;
+    }
+    const auto failed = [this](const std::string& why) {
+        m_subtitlesThere = false;
+        luaui::reportError("Video: subtitles: " + why);
+    };
     auto file = findMedia(luaui::resourcesOf(state), rawString("__base", videoDefaultBase), m_subtitles);
     if (!file) return failed(file.error());
     m_subtitlesLoad = runAsync([file = std::move(*file)] { return readSubtitles(file); },
                                [this, failed](std::expected<Subtitles, std::string> read) {
+                                   requestFrame();
                                    if (!read) return failed(read.error());
                                    m_cues.set(std::move(*read));
-                                   requestFrame();
+                                   m_subtitlesThere = true;
                                });
 }
 
@@ -963,11 +983,12 @@ void Video::renderControls(const imlui::Frame& frame, float width) {
                                       .seekable = m_status != Status::Error,
                                       .volume = m_volume,
                                       .muted = m_muted,
+                                      .subtitles = m_subtitlesThere ? std::optional{m_showSubtitles} : std::nullopt,
                                       .fullscreen = !frame.characters() && (toSee || wantsFullscreen())
                                                         ? std::optional{wantsFullscreen()}
                                                         : std::nullopt,
                                       .characters = frame.characters()};
-    const audio::TransportResult r = audio::transport("##transport", shown, width);
+    const audio::TransportResult r = audio::transport("##transport", shown, width, &frame);
     if (r.muted && *r.muted != m_muted) {
         setMuted(*r.muted);
         notify("muted");
@@ -976,6 +997,7 @@ void Video::renderControls(const imlui::Frame& frame, float width) {
         setVolume(*r.volume);
         notify("volume");
     }
+    if (r.subtitles) set(&Video::m_showSubtitles, *r.subtitles, "showSubtitles");
     if (r.fullscreen) setFullscreenFromHere(*r.fullscreen);
     if (!r.toggled && !r.seekTo) return;
     if (r.seekTo) {

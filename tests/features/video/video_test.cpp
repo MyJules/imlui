@@ -729,6 +729,43 @@ TEST_F(LuaVideoTest, GivesThePictureOnScreen) {
     ASSERT_TRUE(until("failed"));
 }
 
+// The captured picture in an Image looks as the video itself, point for point: turned, stretched, both.
+TEST_F(LuaVideoTest, ACaptureIsWhatIsDrawn) {
+    video->quartered = true;
+    video->width = 24;
+    video->height = 16;
+    for (const int shownWidth : {24, 36, 12})
+        for (const Rotation rotation :
+             {Rotation::None, Rotation::Clockwise90, Rotation::Clockwise180, Rotation::Clockwise270}) {
+            SCOPED_TRACE(std::format("{} wide, turn {}", shownWidth, static_cast<int>(rotation)));
+            video->shownWidth = shownWidth;
+            video->rotation = rotation;
+            run("got = nil; v = Video { 'clip.mp4', width = 120, height = 96, fillMode = 'stretch' }; root = Column { "
+                "v }");
+            ASSERT_TRUE(until("v.status == 'ready'"));
+            frames(10);
+            const imlui::testing::RasterImage drawn = shot;
+            run("v:capture():next(function(p) got = p end)");
+            ASSERT_TRUE(until("got"));
+            check("got.width == v.videoWidth and got.height == v.videoHeight");
+            run("i = Image { got.source, width = 120, height = 96, fillMode = 'stretch' }; root = Column { i }");
+            ASSERT_TRUE(until("i.status == 'ready'"));
+            frames(2);
+            // Clear of the quarters' borders, where one is stretched twice.
+            std::set<int> seen;
+            for (int y = 4; y < 96; y += 4)
+                for (int x = 4; x < 120; x += 4) {
+                    if (std::abs(x - 60) < 12 || std::abs(y - 48) < 12) continue;
+                    const std::size_t at = (static_cast<std::size_t>(y + 8) * static_cast<std::size_t>(shot.width) +
+                                            static_cast<std::size_t>(x + 8)) *
+                                           4;
+                    ASSERT_NEAR(shot.rgba[at], drawn.rgba[at], 1) << x << ", " << y;
+                    seen.insert(drawn.rgba[at]);
+                }
+            EXPECT_EQ(seen.size(), 4U) << "every quarter was looked at";
+        }
+}
+
 TEST_F(LuaVideoTest, FullScreenItCoversTheWindow) {
     std::vector<WindowAction> asked;
     setWindowActionHandler([&](WindowAction action) { asked.push_back(action); });
@@ -970,6 +1007,122 @@ TEST_F(LuaVideoTest, ItsControlsPlayAndSeek) {
     EXPECT_EQ(last->size().x, 320);
 }
 
+TEST_F(LuaVideoTest, ItsControlsTurnTheSubtitlesOffAndOn) {
+    dir.write("text.srt", "1\n00:00:00,000 --> 00:00:09,000\nAlways\n");
+    dir.write("other.srt", "1\n00:00:00,000 --> 00:00:09,000\nOther\n");
+    run(R"(changes = {}; st = state { show = true }
+           v = Video { "clip.mp4", controls = true, width = 384, height = 200, showSubtitles = bind(st, "show"),
+                       onShowSubtitlesChanged = function(self, on) changes[#changes + 1] = on end }
+           root = Column { v }
+           function has(part) return ui.rectOf(v, part) ~= nil end
+           function middle(part) local r = ui.rectOf(v, part); return r.x + r.width / 2, r.y + r.height / 2 end)");
+    const auto click = [&](std::string_view part) {
+        for (const std::string_view down : {"false", "true", "false"}) {
+            run(std::format("x, y = middle('{}'); ui.native.injectMouse(x, y, {})", part, down));
+            frame();
+        }
+        frame();
+    };
+    const auto parkMouse = [&] {
+        run("ui.native.injectMouse(5, 290)");
+        frames(30); // the hover fades
+    };
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    parkMouse();
+    check("v.showSubtitles and not has('subtitles')");
+    for (const std::string_view part : {"play", "position", "mute", "fullscreen"})
+        check(std::format("has('{}')", part));
+    const std::vector<std::uint8_t> without = shot.rgba;
+
+    run("v.subtitles = 'text.srt'");
+    ASSERT_TRUE(until("has('subtitles')"));
+    check("v.subtitleText == 'Always'");
+    parkMouse();
+    const std::vector<std::uint8_t> on = shot.rgba;
+    click("subtitles");
+    check("st.show == false and #changes == 1 and changes[1] == false");
+    check("v.subtitleText == 'Always'");
+    parkMouse();
+    // It looks different: compared in the bar alone, as the text over the picture went too.
+    const auto barDiffers = [&](const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+        const std::size_t from = static_cast<std::size_t>(shot.width) * 4 * 170;
+        return !std::ranges::equal(std::span{a}.subspan(from), std::span{b}.subspan(from));
+    };
+    EXPECT_TRUE(barDiffers(on, shot.rgba));
+    click("subtitles");
+    check("st.show and #changes == 2 and changes[2]");
+    parkMouse();
+    EXPECT_FALSE(barDiffers(on, shot.rgba));
+    run("st.show = false");
+    parkMouse();
+    EXPECT_TRUE(barDiffers(on, shot.rgba));
+    // The others are where they say.
+    click("mute");
+    check("v.muted");
+    click("mute");
+    click("play");
+    check("v.playing");
+    click("play");
+    run("st.show = true; v:stop()");
+
+    // Another file: it stays. One that can't be read, or none: gone, all as it was.
+    run("v.subtitles = 'other.srt'");
+    for (int i = 0; i < 1000 && !holds("v.subtitleText == 'Other'"); ++i) {
+        frame();
+        ASSERT_TRUE(holds("has('subtitles')"));
+    }
+    run("v.subtitles = 'clip.mp4'");
+    ASSERT_TRUE(until("not has('subtitles')"));
+    EXPECT_EQ(luaui::errors().size(), 1U);
+    luaui::clearErrors();
+    run("v.subtitles = 'text.srt'");
+    ASSERT_TRUE(until("has('subtitles')"));
+    run("v.subtitles = ''");
+    ASSERT_TRUE(until("not has('subtitles')"));
+    parkMouse();
+    EXPECT_EQ(without, shot.rgba);
+
+    // A sound's player has none.
+    run("root = Column { AudioPlayer { id = 'sound', controls = true, width = 480 } }");
+    frames(2);
+    check("ui.rectOf('sound', 'mute') and not ui.rectOf('sound', 'subtitles')");
+}
+
+// Narrower and narrower: the volume's slider goes first, then the subtitles' button, then what went before there was
+// one.
+TEST_F(LuaVideoTest, ANarrowTransportDropsTheVolumeThenTheSubtitles) {
+    dir.write("text.srt", "1\n00:00:00,000 --> 00:00:09,000\nAlways\n");
+    run(R"(v = Video { "clip.mp4", controls = true, height = 200, width = 480, subtitles = "text.srt" }
+           w = Video { "clip.mp4", controls = true, height = 80, width = 480 }
+           root = Column { v, w }
+           function has(e, part) return ui.rectOf(e, part) ~= nil end)");
+    ASSERT_TRUE(until("has(v, 'subtitles')"));
+    // The widest each is gone at; and nothing lies over another, or past the end.
+    run("gone = { v = {}, w = {} }");
+    for (int width = 480; width > 100; width -= 4) {
+        run(std::format("v.width = {0}; w.width = {0}", width));
+        frame();
+        run(R"(for name, e in pairs { v = v, w = w } do
+                   local before = 0
+                   for _, part in ipairs { "play", "position", "mute", "volume", "subtitles", "fullscreen" } do
+                       local r = ui.rectOf(e, part)
+                       if r then
+                           assert(r.x >= before - 0.5, part .. " at " .. e.width)
+                           before = r.x + r.width
+                       else
+                           gone[name][part] = gone[name][part] or e.width
+                       end
+                   end
+                   local r = ui.rectOf(e)
+                   assert(before <= r.x + r.width + 0.5, "past its end at " .. e.width)
+               end)");
+    }
+    check("gone.v.volume > gone.v.subtitles and gone.v.subtitles > gone.v.mute");
+    check("gone.v.mute == gone.w.mute and gone.w.volume < gone.v.volume"); // as without subtitles, but for the volume
+    check("not gone.v.play and not gone.v.position and not gone.v.fullscreen");
+    check("gone.v.subtitles < 320"); // at the natural width it is there
+}
+
 TEST_F(LuaVideoTest, ItsPlayButtonTriesAgainAfterAnError) {
     video->openError = "no decoder for this";
     run(R"(v = Video { "clip.mp4", controls = true, width = 320, height = 200,
@@ -1038,6 +1191,34 @@ TEST_F(LuaVideoTest, InATerminalItIsSoundAndText) {
     run("v.showSubtitles = false");
     frames(2);
     EXPECT_EQ(last->size().y, 0);
+    // The transport's button brings them back.
+    run("v.controls = true");
+    frames(2);
+    run("assert(not ui.rectOf(v, 'fullscreen')); r = ui.rectOf(v, 'subtitles'); x, y = r.x + 5, r.y + 5");
+    for (const std::string_view down : {"false", "true", "false"}) {
+        run(std::format("ui.native.injectMouse(x, y, {})", down));
+        frame();
+    }
+    check("v.showSubtitles");
+    m_h.renderer().setCharacters(false);
+}
+
+// A silent one has neither pictures nor sound there: its time goes on all the same, round after round.
+TEST_F(LuaVideoTest, InATerminalASilentOneLoops) {
+    m_h.renderer().setCharacters(true);
+    video->hasAudio = false;
+    run(R"(ui.inTerminal = true; rounds, before = 0, 0
+           v = Video { "clip.mp4", loop = true, autoplay = true, controls = true,
+                       onPositionChanged = function(self, at)
+                           if at < before then rounds = rounds + 1 end
+                           before = at
+                       end,
+                       onEnded = function() ended = ended + 1 end }
+           root = Column { v })");
+    ASSERT_TRUE(until("rounds == 3"));
+    check("v.playing and ended == 0 and v.status == 'ready'");
+    run("v.loop = false");
+    ASSERT_TRUE(until("ended == 1"));
     m_h.renderer().setCharacters(false);
 }
 

@@ -363,6 +363,19 @@ const checks = {
         assert.deepEqual(await page.run('[picture.width, picture.height]'), [96, 160]);
         near(await page.run('picture.red(20, 140)'), 255, 8, 'its white');
         assert.ok(await page.run('picture.red(20, 20)') < 24 && await page.run('picture.red(75, 140)') < 24);
+
+        // One whose pixels aren't square, gray to its edges: as wide as it is shown.
+        await page.run('delete window.picture, 0');
+        await video(`"${site.url}/wide.mp4"`);
+        await untilGray(128, 150, 45);
+        await take();
+        await until('got ~= nil');
+        assert.equal(await lua('return got.width .. "x" .. got.height'), '160x90');
+        await lua('got:save("wide.png")');
+        await page.until('the download', () => page.run('!!window.picture'));
+        assert.deepEqual(await page.run('[picture.width, picture.height]'), [160, 90]);
+        const across = await page.run('[2, 60, 115, 125, 157].map((x) => picture.red(x, 45))');
+        assert.ok(across.every((red) => Math.abs(red - 128) <= 8), `its gray from left to right: ${across}`);
         await lua('got, i = nil, nil');
         assert.equal(await page.run('blobs.size'), 0);
         await page.run('delete HTMLAnchorElement.prototype.click, 0');
@@ -580,6 +593,22 @@ const checks = {
         await until('not v.muted and v.volume > 0.3 and v.volume < 0.7');
         near(await page.run('videos.at(-1).volume'), await number('v.volume'), 0.001, 'volume');
         await lua('v.volume = 1');
+    },
+
+    async 'its subtitles\' button hides them and brings them back'() {
+        const button = () => lua('local r = rectOf(v, "subtitles") return r and r.x + r.width / 2 or "none"');
+        assert.equal(await button(), 'none');
+        await lua('shows = "" v.onShowSubtitlesChanged = function(_, on) shows = shows .. tostring(on) .. "." end ' +
+                  'v.subtitles = "text.srt"');
+        await until('rectOf(v, "subtitles") ~= nil');
+        near(Number(await button()), 480 - 48 - 24, 1, 'the button, before full screen');
+        await page.click(480 - 48 - 24, 288 + 24);
+        await until('not v.showSubtitles');
+        await page.click(480 - 48 - 24, 288 + 24);
+        await until('v.showSubtitles');
+        assert.equal(await lua('return shows'), 'false.true.');
+        await lua('v.subtitles = ""');
+        await until('rectOf(v, "subtitles") == nil');
     },
 
     async 'full screen it covers the page, and leaves with the browser'() {

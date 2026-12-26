@@ -1013,6 +1013,7 @@ void AndroidDecoder::dropPictures() {
 
 bool AndroidDecoder::seek(double seconds) {
     if (m_cancelled) return false;
+    if (!m_video.format && !m_audio.format) return true; // a silent video whose pictures aren't wanted
     AMediaExtractor* const extractor = m_reading->extractor.get();
     const auto go = [&](double to) {
         if (to > 0)

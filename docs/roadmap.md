@@ -218,9 +218,6 @@ checked before the next:
      ([changelog](changelog.md)). Not tried: a phone, scripts that need `textshaping` in a cue. Left, if asked for:
      italics (the themes' fonts have none), WebVTT's places and styles. *Decided* 2026-12-26: `subtitles` stays files
      only (imlui has no HTTP of its own), not a URL for now.
-   - **A subtitles button in the transport** (*decided* 2026-12-26): on and off, shown only when `subtitles` is set.
-   - In a terminal a video without a sound track and with `loop = true` stops at its end (seen 2026-12-26, not
-     looked into).
 3. **Decoding on the GPU** (*decided* 2026-12-25: the GPU's decoder is the default, the software one is the backup
    it falls to by itself): Windows (Media Foundation over a Direct3D device) and Linux (VA-API) decode in software
    today; Android asks for the device's decoder first already, and the browser chooses its own. First the decoding

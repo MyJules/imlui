@@ -431,6 +431,21 @@ TEST_F(DecoderTest, LeavesPicturesOut) {
     EXPECT_GT(h.soundFrames, 40000U);
 }
 
+// A silent video in a terminal: nothing comes, and it goes anywhere, as a loop and a slider ask.
+TEST_F(DecoderTest, WithoutPicturesASilentOneGoesAnywhere) {
+    if (!open(fileSource("wide.mp4"))) GTEST_SKIP() << why;
+    ASSERT_FALSE(info.hasAudio);
+    decoder->dropPictures();
+    for (const double place : {0.0, 0.3, 0.0}) {
+        const Heard h = readAll(*decoder);
+        EXPECT_TRUE(h.ended) << h.error;
+        EXPECT_TRUE(h.pictures.empty());
+        EXPECT_TRUE(decoder->seek(place)) << place;
+    }
+    decoder->cancel();
+    EXPECT_FALSE(decoder->seek(0));
+}
+
 TEST_F(DecoderTest, SaysWhyItCantOpen) {
     const auto missing = decoder->open(fileSource("nothing.mp4"));
     ASSERT_FALSE(missing.has_value());
@@ -489,6 +504,7 @@ TEST_F(DecoderTest, AVideoPlays) {
     audio::setOffline(true);
     luaui::clearErrors();
     imlui::testing::RasterImage shot;
+    std::string compared;
     {
         imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
             .width = 300,
@@ -542,6 +558,38 @@ TEST_F(DecoderTest, AVideoPlays) {
         framesUntil([&] { return red(155, 45) > 100; });
         EXPECT_NEAR(red(155, 45), 128, 6);
         EXPECT_LT(red(165, 45), 100);
+        // A picture taken of each, in an Image of the same size: the same, corner by corner.
+        for (const std::string clip : {"plain.mp4", "turned.mp4", "wide.mp4", "hdr10.mp4", "deep.mp4"}) {
+            SCOPED_TRACE(clip);
+            EXPECT_EQ(h.run("got, problem, i = nil, nil, nil; v = Video { '" + clip +
+                            "', width = 160, height = 160, "
+                            "fillMode = 'stretch', onError = function(_, m) problem = m end }; root = Column { v }"),
+                      "");
+            EXPECT_TRUE(until("problem or v.videoWidth > 0"));
+            framesUntil([&] { // the picture is there when it can be taken
+                EXPECT_EQ(h.run("if not problem then v:capture():next(function(p) got = p end, function() end) end"),
+                          "");
+                return holds("got or problem");
+            });
+            if (holds("problem")) continue; // this system has no decoder for it
+            h.renderFrame("root");
+            const imlui::testing::RasterImage drawn = shot;
+            EXPECT_TRUE(holds("got.width == v.videoWidth and got.height == v.videoHeight"));
+            EXPECT_EQ(h.run("i = Image { got.source, width = 160, height = 160, fillMode = 'stretch' }; "
+                            "root = Column { i }"),
+                      "");
+            EXPECT_TRUE(until("i.status == 'ready'"));
+            h.renderFrame("root");
+            for (const int y : {10, 40, 60, 100, 120, 150})
+                for (const int x : {10, 40, 60, 100, 120, 150})
+                    for (std::size_t c = 0; c < 3; ++c) {
+                        const auto at = static_cast<std::size_t>((y + 8) * 300 + x + 8) * 4 + c;
+                        EXPECT_NEAR(shot.rgba[at], drawn.rgba[at], 3) << x << ", " << y << ", channel " << c;
+                    }
+            compared += clip + " ";
+        }
+        std::println("compared: {}", compared);
+        EXPECT_TRUE(compared.starts_with("plain.mp4 turned.mp4 wide.mp4 "));
     }
     EXPECT_TRUE(luaui::errors().empty());
     shutdownPlayers();

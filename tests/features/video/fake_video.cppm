@@ -22,6 +22,8 @@ struct FakeVideo {
     double pictureFrom = 0;  ///< the first picture's time
     video::Rotation rotation = video::Rotation::None;
     bool marked = false; ///< the stored picture's top left quarter is white
+    bool quartered = false; ///< each quarter has its luma, `quarterLumas`
+    int shownWidth = 0;     ///< for pixels that aren't square; 0: `width`
     bool hasVideo = true;
     bool hasAudio = true;
     std::string openError{};
@@ -60,6 +62,8 @@ struct FakeVideo {
 
 /// The luma of the picture numbered `number` from 0, which is its red on screen.
 [[nodiscard]] constexpr int lumaOf(int number) { return number % 250 + 5; }
+/// The top left, the top right, the bottom left, the bottom right.
+constexpr std::array<std::uint8_t, 4> quarterLumas{250, 170, 90, 20};
 /// The sample of a time in the sound, and back.
 constexpr double secondsPerSample = 10;
 
@@ -83,7 +87,7 @@ public:
         if (!goOn(&FakeVideo::stallsOpen)) return std::unexpected{std::string{"cancelled"}};
         if (!v.openError.empty()) return std::unexpected{v.openError};
         m_track = m_wantedTrack = v.defaultTrack;
-        return video::MediaInfo{.width = v.width,
+        return video::MediaInfo{.width = v.shownWidth > 0 ? v.shownWidth : v.width,
                                 .height = v.height,
                                 .rotation = v.rotation,
                                 .duration = v.duration,
@@ -153,6 +157,10 @@ private:
         std::fill_n(memory->data(), size, static_cast<std::uint8_t>(lumaOf(m_picture)));
         for (int y = 0; m_video->marked && y < m_video->height / 2; ++y)
             std::fill_n(memory->data() + y * m_video->width, m_video->width / 2, std::uint8_t{255});
+        for (int y = 0; m_video->quartered && y < m_video->height; ++y)
+            for (int x = 0; x < m_video->width; ++x)
+                memory->data()[y * m_video->width + x] =
+                    quarterLumas[(y * 2 >= m_video->height ? 2U : 0U) + (x * 2 >= m_video->width ? 1U : 0U)];
         ++m_picture;
         ++m_video->pictures;
         return video::Frame{.time = time,

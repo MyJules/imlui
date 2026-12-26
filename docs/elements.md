@@ -3360,7 +3360,9 @@ Its natural size is the video's pixels as dp (a recording that is stored turned 
 pixels aren't square as wide as it should be); with
 only `width` or `height` set, the other follows the aspect ratio. Until the video is known it takes the size you set,
 or none. `controls = true` puts [`AudioPlayer`](#audioplayer)'s transport below the picture, made of the skin's own
-controls, with a button for full screen at its end; a set `height` counts it in.
+controls, with a button for full screen at its end and, where it has `subtitles`, one for them before it; a set `height`
+counts it in. Where it is narrow the volume slider goes first (with `subtitles` it needs a button's width more), then the subtitles
+button, then the times, then the mute button.
 
 **`poster`** is an image in the picture's place **until the video first plays** (or its `position` is set) and has a
 picture: while it loads, while it waits for its user, after an error that came before. `stop()` brings it back, a pause
@@ -3373,7 +3375,8 @@ can't be loaded is a script error, told once.
 times: white on a dark box, in the theme's font, as large as the picture allows (5.5% of its height, 12 to 48 dp), above
 the controls in full screen. It follows `position` at every `playbackRate`, through seeks, loops and pauses, the same
 everywhere, a browser included. Bold and underlined text is shown so; italics, colors and a cue's own place aren't.
-`showSubtitles = false` hides it, `subtitles = ""` lets it go, and for another language set another file (or bind it).
+`showSubtitles = false` hides it, and with `controls` the user does (a button, there once the file is read; struck
+through while they are hidden). `subtitles = ""` lets it go, and for another language set another file (or bind it).
 `subtitleText` is the text of the moment, to show it your own way (with `showSubtitles = false`). While the poster stands
 in for the picture nothing is drawn on it. A file that is missing or no subtitles is a script error, told once; the video
 plays on without.
@@ -3454,7 +3457,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
 | `poster` | string | `""` | An image shown until the video first plays (above): a resource, as [`Image`](#image)'s `source`. |
 | `subtitles` | string | `""` | An `.srt` or `.vtt` file (above), in UTF-8, or UTF-16 with its byte order mark, 8 MB at most: a resource, the full path of a file, or on Android a `content://` address, as `source`; not a URL. |
-| `showSubtitles` | bool | `true` | Draws them. |
+| `showSubtitles` | bool | `true` | **two-way** (the transport's button sets it). Draws them. |
 | `fullscreen` | bool | `false` | **two-way.** Over the whole window, and the window over the whole screen (above). Under a function binding it stays left until the function has returned `false` and then `true` again. Nothing in a terminal. |
 | `volume` | number | `1` | **two-way** (the transport's slider sets it). Its gain: `0` silent, `1` as recorded, more amplifies (not in a browser). A negative value is taken as `0`. |
 | `muted` | bool | `false` | **two-way** (the transport's button sets it). Silent, `volume` kept. |
@@ -3480,9 +3483,9 @@ be back, a file there by now. Setting `source` to what it is already does nothin
 **Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
 further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
-`videoWidth`, `videoHeight`, `status`, `volume`, `muted`, `fullscreen`, `subtitleText`, `audioTrack`, `audioTracks`
-and `bufferedPosition`.
-**Two-way:** `playing`, `position`, `volume`, `muted`, `fullscreen`, `audioTrack`.
+`videoWidth`, `videoHeight`, `status`, `volume`, `muted`, `showSubtitles`, `fullscreen`, `subtitleText`, `audioTrack`,
+`audioTracks` and `bufferedPosition`.
+**Two-way:** `playing`, `position`, `volume`, `muted`, `showSubtitles`, `fullscreen`, `audioTrack`.
 
 ```lua
 Video { "intro.mp4", width = "fill", controls = true, poster = "intro.jpg" }
