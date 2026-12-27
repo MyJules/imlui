@@ -26,7 +26,7 @@ struct TransportState {
     double position = 0;    ///< seconds
     double duration = 0;    ///< seconds; 0 when unknown (the slider then has nowhere to go)
     bool enabled = true;    ///< false without a sound: drawn disabled
-    bool seekable = true;   ///< false after an error: the slider is disabled, the button tries again
+    bool seekable = true;   ///< false after an error, and for a source that can't seek: the slider is disabled
     double volume = 1;
     bool muted = false;
     std::optional<bool> subtitles{};  ///< whether they are shown; without one there is no button

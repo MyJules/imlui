@@ -601,6 +601,72 @@ TEST_P(DecoderTest, AFileWithoutAnyPictureIsAnError) {
     }
 }
 
+// The last moment is a place like any other, also where the file's own times are later than the video's (B-frames).
+TEST_P(DecoderTest, SeeksToTheLastMoment) {
+    for (const char* const name : {"plain.mp4", "bframes.mp4", "cut.mp4", "wide.mp4"}) {
+        SCOPED_TRACE(name);
+        decoder = another();
+        if (!open(fileSource(name))) GTEST_SKIP() << why;
+        const Heard whole = readAll(*decoder);
+        ASSERT_FALSE(whole.pictures.empty()) << whole.error;
+        ASSERT_TRUE(decoder->seek(info.duration - 0.001));
+        const Heard last = readAll(*decoder);
+        EXPECT_TRUE(last.ended) << last.error;
+        ASSERT_FALSE(last.pictures.empty());
+        EXPECT_NEAR(last.pictures.back().time, whole.pictures.back().time, 1e-3);
+    }
+}
+
+// Played to its end, there and not rendered meanwhile, and sought to it: it stays there with its last picture.
+TEST_P(DecoderTest, EndsAndShowsTheEndAgain) {
+    if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
+    setDecoderFactory([](bool) { return another(); });
+    audio::newState();
+    audio::setOffline(true);
+    for (const char* const name : {"bframes.mp4", "wide.mp4"}) { // with sound, and silent
+        SCOPED_TRACE(name);
+        Player player{fileSource(name), Player::Options{}};
+        bool rendered = true;
+        int updates = 0;
+        imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
+            .width = 60, .height = 40, .textureBackend = true, .keepTextures = true, .afterTree = [&] {
+                player.update(++updates / 60.0);
+                if (rendered) player.present();
+            }}};
+        const auto until = [&](const std::function<bool()>& done) {
+            for (int i = 0; i < 5000 && player.error().empty(); ++i) {
+                if (done()) return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                (void)audio::renderOffline(800);
+                runPosted();
+                h.renderFrame("nothing");
+            }
+            return false;
+        };
+        const auto updated = [&](int times) { return until([&, last = updates + times] { return updates >= last; }); };
+        const auto shown = [&] {
+            return player.picture().shownGeneration() != 0 && player.status() == Player::Status::Ready;
+        };
+        player.setPlaying(true);
+        EXPECT_TRUE(until([&] { return player.takeEnded(); })) << "seen: " << player.error();
+        EXPECT_TRUE(updated(30)) << "at its end: " << player.error();
+        player.seek(player.duration());
+        EXPECT_TRUE(updated(30) && until(shown)) << "sought: " << player.error();
+        player.setPlaying(true);
+        EXPECT_TRUE(updated(5)) << "again: " << player.error();
+        rendered = false;
+        EXPECT_TRUE(until([&] { return player.takeEnded(); })) << "hidden: " << player.error();
+        rendered = true;
+        EXPECT_TRUE(updated(30) && until(shown)) << "shown again: " << player.error();
+        EXPECT_EQ(player.position(), player.duration());
+    }
+    shutdownPlayers();
+    audio::setOffline(false);
+    setDecoderFactory({});
+    runPosted();
+    clearFrameRequests();
+}
+
 #if defined(__ANDROID__)
 // cancel() at any step of an open, a seek, a change of the sound or of the decoder: it fails, and no other step is
 // taken. How long the one under way takes is up to the device, so no time is measured.

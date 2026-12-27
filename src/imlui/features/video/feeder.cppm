@@ -12,8 +12,8 @@
 // After a seek the sound waits a second (soundPatience) for the first picture.
 //
 // The decoder lands at or before a place, and the thread skips what lies between. A loop needs no generation: the
-// thread goes back to the start by itself and the times rise on, the clock's rounds telling where in the video they
-// are.
+// thread goes back to the start by itself (a source that can't seek is opened again: SourceReader::startOver()) and the
+// times rise on, the clock's rounds telling where in the video they are.
 //
 // Another sound track goes on in the same ring: the decoder is sent back to where the sound written ends, or to the
 // last picture it gave if that is before, and what came already is skipped. The pictures that wait are shown meanwhile,
@@ -146,6 +146,7 @@ private:
     double m_seenPicture = -infinite; ///< the time of the last one the decoder gave: none before it is taken again
     double m_begun = 0;               ///< steadySeconds() of the generation
     bool m_soundAhead = false;        ///< soundFirst() was, in this generation
+    bool m_sounded = false;           ///< the generation has sound
     bool m_pictured = false;          ///< the decoder gave a picture, ever
 };
 
@@ -185,6 +186,7 @@ bool Feeder::nextGeneration() {
     m_offset = 0;
     m_over = false;
     m_soundAhead = false;
+    m_sounded = false;
     m_begun = steadySeconds();
     return true;
 }
@@ -249,10 +251,7 @@ bool Feeder::feed() {
             return true;
         }
     }
-    if (m_stays && m_reader.ended() && look()) { // nothing comes after the end
-        (void)takeEnd();
-        return !m_failed;
-    }
+    if (m_stays && m_reader.ended() && look() && !takeEnd()) return !m_failed; // nothing comes after the end
     while (!m_over && look()) {
         if (m_wishes.track && !switchTrack()) return false;
         auto item = m_reader.next();
@@ -392,10 +391,15 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
     const double until = SourceReader::endOf(chunk) + m_offset;
     m_lastEnd = std::max(m_lastEnd, until);
     if (until <= m_from) return true;
+    // Without pictures, whose first asks for a frame by itself: the place is there, and another seek may wait for it.
+    const auto taken = [&] {
+        if (!info().hasVideo && !std::exchange(m_sounded, true)) tellMainThread();
+        return true;
+    };
     if (!soundPaces()) {
         if (!waitForClock(time)) return false;
         if (!info().hasVideo) fed(until);
-        return true;
+        return taken();
     }
     const double expected = m_ring->writtenUntil();
     std::span<const float> samples = chunk.samples;
@@ -407,7 +411,7 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
     } else if (time - expected > jitter && !writeSilenceUntil(time)) {
         return false;
     }
-    return !soundPaces() || writeSound(samples);
+    return (!soundPaces() || writeSound(samples)) && taken();
 }
 
 bool Feeder::takeEnd() {
@@ -426,7 +430,15 @@ bool Feeder::takeEnd() {
     fed(m_lastEnd);
     // Rounds with nothing in them would go by faster than the clock, and the one that plays be forgotten.
     if (m_wishes.loop && !waitForClock(m_lastEnd)) return false;
-    if (m_wishes.loop && m_lastEnd - m_from > shortestRound && m_reader.startOver()) {
+    // A generation that begins at the end has the round before it.
+    const auto over = m_wishes.loop && (m_stays || m_lastEnd - m_from > shortestRound) ? m_reader.startOver()
+                                                                                       : SourceReader::Sought::Refused;
+    if (over == SourceReader::Sought::Failed) {
+        m_failed = true;
+        return false;
+    }
+    if (over == SourceReader::Sought::Done) {
+        m_stays = false;
         m_from = m_lastEnd;
         m_offset = m_lastEnd;
         const std::scoped_lock lock{m_shared->mutex};
@@ -440,6 +452,7 @@ bool Feeder::takeEnd() {
     if (m_ring) m_ring->finish();
     {
         const std::scoped_lock lock{m_shared->mutex};
+        if (m_wishes.loop) m_shared->loopEnds = true;
         if (m_shared->generation != m_generation) return true;
         m_shared->end = m_lastEnd;
         m_shared->loaded = infinite; // all of it was read

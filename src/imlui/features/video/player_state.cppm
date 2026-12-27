@@ -80,6 +80,7 @@ struct PlayerState {
     double loaded = 0;                     ///< Decoder::loadedUntil(), of a URL
     Decoding decoding = Decoding::Unknown; ///< what made the last picture
     bool seekable = true;
+    bool loopEnds = false;          ///< a loop was asked for, and there can be no other round
     std::optional<Refusal> refusal; ///< of `generation`, which is over with it
     bool refusalTold = false;       ///< in the log, by either thread
 

@@ -3405,9 +3405,12 @@ more (its page was left); one video at a time has it. The app's own keys are out
 browser lets a page go full screen only on its user's click or key, so there set it from one.
 
 **A source that can't seek** (a live stream, on Linux and in a browser also a file on a server that doesn't answer in
-ranges) plays on when `position` is set: `position` goes back to where the video is, and the log says so, once. The same
-holds for `audioTrack` (not in a browser, which needs no seek for it), and `loop` ends such a video as if it weren't set.
-At its end `play()` opens the source again.
+ranges) plays on when `position` is set: `position` goes back to where the video is, and the log says so, once. The
+slider of its `controls` is disabled as soon as that is known, on Android with the first try. The same
+holds for `audioTrack` (not in a browser, which needs no seek for it). For a `loop` the source is opened again at each
+end, which a slow server may make noticeable (`"buffering"`); when that fails it is an `onError`. One whose length isn't
+known, a live stream, ends as if `loop` weren't set, with `onEnded` and a line in the log. At its end `play()` opens the
+source again. A browser loops by itself, as well as it can.
 
 **HLS** (an `.m3u8` address) plays **on Linux**, through FFmpeg: in one quality from start to end, whose sounds alone
 `audioTracks` lists, and slow to open; and **in a current Chrome**, by the browser itself, which adapts the quality.
@@ -3508,9 +3511,9 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `playbackRate` | number | `1` | How fast it plays, the sound's pitch kept, as [`AudioPlayer`](#audioplayer)'s: `2` twice as fast, `0.5` half. Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds. |
 | `audioTrack` | `"default"`, integer | `"default"` | **two-way.** The sound that is heard: an `index` of `audioTracks` (above). `"default"`, the file's own choice, becomes that one's `index` as soon as the video is known. A number that isn't there, or a sound the system can't decode, changes nothing: the one that plays is written back. Another `source` starts with its default, unless this is set with it. A function binding is only read. |
 | `decoder` | string | `"auto"` | What is to decode the pictures (above): `"auto"`, the GPU where it can, else software, or `"software"` alone. Nothing in a browser. |
-| `loop` | bool | `false` | Starts over at the end, the sound without a gap (a browser may leave a short one). A looping video never sends `onEnded`. |
+| `loop` | bool | `false` | Starts over at the end, the sound without a gap (a browser may leave a short one). A looping video never sends `onEnded`, but for a live stream, which can't start over (above). |
 | `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
-| `controls` | bool | `false` | Draws the transport below the picture. After an error its play button tries again, and its slider is disabled. |
+| `controls` | bool | `false` | Draws the transport below the picture. After an error its play button tries again, and its slider is disabled, as it is for a source that can't seek (above): it only shows the position then. |
 | `alt` | string | `""` | What a [terminal](terminal.md#what-doesnt-show) shows in place of the picture. |
 | `playing` | bool | `false` | **two-way.** Set it to play or pause. Turns `false` at the end (with `onEnded`), with an error, and in a browser that doesn't let it play (above). Under a function binding an ended or failed video stays stopped until the function has returned `false` and then `true` again (a failed one also until its `source` changes). |
 | `position` | number | `0` | **two-way.** Seconds, read about 15 times a second while it plays. Setting it seeks, held to the video, and shows the picture there, also while paused; set together with `source`, it is where the video starts. On a source that can't seek it goes back to where the video is (above). |

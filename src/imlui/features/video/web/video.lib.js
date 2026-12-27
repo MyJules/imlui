@@ -103,13 +103,17 @@ addToLibrary({
             ].find(([begins]) => begins.test(start))?.[1] ?? '';
         },
 
-        // False where the source can't go there: a live stream, a server that gives no parts of a file. Asked all the
-        // same, Chrome would play it from the start again.
+        // Whether there is a place to go to: not in a live stream, nor from a server that gives no parts of a file.
+        seekable({ element: { seekable } }) {
+            for (let i = 0; i < seekable.length; ++i) if (seekable.end(i) > seekable.start(i)) return true;
+            return false;
+        },
+
+        // False where the source can't go there. Asked all the same, Chrome would play it from the start again.
         seek(video, place) {
             const { element } = video;
-            const { seekable } = element;
-            let can = place === 0 && seekable.length > 0; // the start alone, for a loop
-            for (let i = 0; i < seekable.length; ++i) can ||= seekable.end(i) > seekable.start(i);
+            const can = imluiVideo.seekable(video) ||
+                (place === 0 && element.seekable.length > 0); // the start alone, for a loop
             if (can) element.currentTime = place;
             else video.seekRefused = true;
             return can;
@@ -351,6 +355,7 @@ addToLibrary({
             video.error,
             element.requestVideoFrameCallback,
             video.seekRefused,
+            imluiVideo.seekable(video),
         ].reduce((bits, is, i) => bits | (is ? 1 << i : 0), 0);
         video.ended = video.stopped = video.seekRefused = false;
         return state;

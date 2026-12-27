@@ -455,6 +455,7 @@ TEST_F(PlayerTest, ASourceThatCantSeekPlaysOn) {
     }
     eachTick = {};
     EXPECT_FALSE(s.player->mustReopen());
+    EXPECT_FALSE(s.player->seekable());
     ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
     EXPECT_EQ(s.red, lumaOf(99));
     EXPECT_EQ(s.player->error(), "");
@@ -545,6 +546,36 @@ TEST_F(PlayerTest, AnotherSoundIsRefusedWithTheSeek) {
     }
 }
 
+// Sound alone, a file of it or in a terminal: ready as soon as there is some, and sought again and again.
+TEST_F(PlayerTest, SoundAloneIsReadyAndSeeks) {
+    video->seconds = video->soundSeconds = video->duration = 30;
+    for (const bool file : {true, false}) {
+        SCOPED_TRACE(file);
+        video->hasVideo = !file;
+        Seen& s = open({.pictures = file});
+        ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Ready; }));
+        decodeAhead();
+        play(0.5);
+        EXPECT_EQ(s.player->status(), Player::Status::Ready) << "paused";
+        patient = true;
+        s.player->setPlaying(true);
+        eachTick = [&] { EXPECT_EQ(s.player->status(), Player::Status::Ready); };
+        play(0.5);
+        eachTick = {};
+        for (const double place : {8.0, 4.0, 6.0}) {
+            s.player->seek(place);
+            EXPECT_TRUE(playUntil([&] { return heardTime() > place && heardTime() < place + 1; }, 3)) << place;
+        }
+        s.player->setPlaying(false);
+        patient = false;
+        for (const double place : {5.0, 3.0})
+            s.player->seek(place);
+        EXPECT_TRUE(playUntil([&] { return video->seeksSoFar().back() == 3; }, 3));
+        EXPECT_EQ(s.player->position(), 3);
+        s.player.reset();
+    }
+}
+
 TEST_F(PlayerTest, ASeekThatFailsIsAnError) {
     video->seeking = FakeVideo::Seeks::Broken;
     Seen& s = openReady();
@@ -553,6 +584,30 @@ TEST_F(PlayerTest, ASeekThatFailsIsAnError) {
     ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Error; }));
     EXPECT_FALSE(s.player->playing());
     EXPECT_EQ(s.player->error(), "can't go to another place in it");
+}
+
+// It ends while nobody sees it: the last picture is sought when somebody does, before the end, which decoders refuse.
+TEST_F(PlayerTest, SeenAgainAfterItsEndItShowsTheLastPicture) {
+    video->seconds = video->soundSeconds = video->duration = 1.2;
+    for (const bool sound : {true, false}) {
+        SCOPED_TRACE(sound);
+        video->hasAudio = sound;
+        Seen& s = openReady();
+        s.player->setPlaying(true);
+        s.rendered = false;
+        ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        play(0.1);
+        s.rendered = true;
+        requestFrame();
+        ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(29); }));
+        EXPECT_EQ(s.player->position(), 1.2);
+        EXPECT_FALSE(s.player->playing());
+        EXPECT_FALSE(s.player->takeEnded());
+        EXPECT_EQ(s.player->error(), "");
+        for (const double place : video->seeksSoFar())
+            EXPECT_LT(place, 1.2);
+        s.player.reset();
+    }
 }
 
 TEST_F(PlayerTest, HiddenASilentOneThatCantSeekWaits) {
@@ -902,6 +957,140 @@ TEST_F(PlayerTest, LoopsWithWhateverItHas) {
                 s.player.reset();
                 ASSERT_TRUE(eventually([] { return closingThreadCount() == 0; }));
             }
+}
+
+// A server that gives no parts of a file: the next round is another decoder's, opened while the end still plays.
+TEST_F(PlayerTest, LoopsASourceThatCantSeekByOpeningItAgain) {
+    for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate})
+        for (const bool sound : {true, false})
+            for (const bool pictures : {true, false}) {
+                SCOPED_TRACE(std::format("late {}, sound {}, pictures {}", seeking == FakeVideo::Seeks::RefusedLate,
+                                         sound, pictures));
+                video->seeking = seeking;
+                video->hasAudio = sound;
+                video->made = 0;
+                Seen& s = open({.loop = true, .pictures = pictures});
+                ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Ready; }));
+                patient = sound;
+                s.player->setPlaying(true);
+                int rounds = 0;
+                double before = 0;
+                eachTick = [&] {
+                    const double now = s.player->position();
+                    if (now < before) {
+                        EXPECT_GT(before, 0.8);
+                        ++rounds;
+                    }
+                    before = now;
+                    if (rounds > 0) EXPECT_FALSE(s.player->seekable()) << "known of each decoder";
+                    if (sound && heardTime() > 0) EXPECT_NEAR(std::remainder(now - heardTime(), 1.0), 0, 0.08);
+                };
+                EXPECT_TRUE(playUntil([&] { return rounds == 3; }));
+                EXPECT_FALSE(s.player->takeEnded());
+                EXPECT_GE(video->made, 4);
+                EXPECT_LE(video->made, 5) << "no further ahead than it needs";
+                EXPECT_LE(video->decoders, 2);
+                s.player->setLoop(false);
+                EXPECT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+                EXPECT_EQ(rounds, 3);
+                EXPECT_EQ(s.player->error(), "");
+                EXPECT_TRUE(s.player->mustReopen());
+                eachTick = nullptr;
+                patient = false;
+                s.player.reset();
+                ASSERT_TRUE(eventually([] { return closingThreadCount() == 0; }));
+            }
+}
+
+// When all of it is decoded already: the round that plays is the last, or isn't, as the loop says when it ends.
+TEST_F(PlayerTest, ASourceThatCantSeekLoopsAsSaidAtItsEnd) {
+    video->seeking = FakeVideo::Seeks::Refused;
+    video->seconds = video->soundSeconds = video->duration = 0.2; // as much as waits
+    Seen& s = openReady();
+    decodeAhead();
+    s.player->setPlaying(true);
+    play(0.05);
+    s.player->setLoop(true);
+    int rounds = 0;
+    double before = 0;
+    eachTick = [&] {
+        if (s.player->position() < before) ++rounds;
+        before = s.player->position();
+    };
+    ASSERT_TRUE(playUntil([&] { return rounds == 3; }));
+    EXPECT_FALSE(s.player->takeEnded());
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.05; }));
+    decodeAhead();
+    s.player->setLoop(false);
+    rounds = 0;
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(rounds, 0);
+    EXPECT_EQ(s.player->position(), 0.2);
+    EXPECT_EQ(s.player->error(), "");
+}
+
+// Its length isn't known: opened again a live stream would be another.
+TEST_F(PlayerTest, ALiveStreamEndsWhereItWouldLoop) {
+    video->duration = 0;
+    for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
+        video->seeking = seeking;
+        video->made = 0;
+        ::testing::internal::CaptureStderr();
+        Seen& s = openReady({.loop = true});
+        s.player->setPlaying(true);
+        EXPECT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        play(0.3);
+        const std::string log = ::testing::internal::GetCapturedStderr();
+        const std::size_t first = log.find("doesn't loop");
+        ASSERT_NE(first, std::string::npos) << log;
+        EXPECT_EQ(log.find("doesn't loop", first + 1), std::string::npos) << log;
+        EXPECT_FALSE(s.player->playing());
+        EXPECT_FALSE(s.player->takeEnded());
+        EXPECT_EQ(s.player->error(), "");
+        EXPECT_EQ(video->made, 1);
+        s.player.reset();
+    }
+    // Asked for when all of it is decoded.
+    video->seeking = FakeVideo::Seeks::Refused;
+    video->seconds = video->soundSeconds = 0.2;
+    Seen& s = openReady();
+    decodeAhead();
+    s.player->setPlaying(true);
+    play(0.05);
+    s.player->setLoop(true);
+    EXPECT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_FALSE(s.player->playing());
+    EXPECT_EQ(s.player->error(), "");
+}
+
+TEST_F(PlayerTest, ALoopThatFailsIsAnError) {
+    {
+        video->seeking = FakeVideo::Seeks::Broken;
+        Seen& s = openReady({.loop = true});
+        s.player->setPlaying(true);
+        EXPECT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Error; }));
+        EXPECT_EQ(s.player->error(), "can't go back to its start");
+        EXPECT_FALSE(s.player->takeEnded());
+        s.player.reset();
+    }
+    // Opened again, it is gone.
+    video->seeking = FakeVideo::Seeks::Refused;
+    Seen& s = openReady({.loop = true});
+    video->openError = "no such file any more";
+    s.player->setPlaying(true);
+    EXPECT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Error; }));
+    EXPECT_EQ(s.player->error(), "no such file any more");
+}
+
+TEST_F(PlayerTest, ClosedWhileItIsOpenedAgain) {
+    video->seeking = FakeVideo::Seeks::Refused;
+    Seen& s = openReady({.loop = true});
+    video->set(&FakeVideo::stallsOpen, true);
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return video->decoders == 2; }));
+    ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Buffering; }));
+    s.player.reset();
+    EXPECT_TRUE(eventually([&] { return video->decoders == 0; }));
 }
 
 TEST_F(PlayerTest, LoopTurnedOnNearTheEnd) {

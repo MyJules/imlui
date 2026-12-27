@@ -54,14 +54,15 @@ namespace imlui::video {
 namespace {
 
 enum StateBits : int {
-    Opened = 1,       ///< its length and size are known
-    Starved = 2,      ///< it should play and has nothing to
-    Ended = 4,        ///< news
-    Stopped = 8,      ///< news: paused, not by the app
-    Refused = 16,     ///< with Stopped: the browser didn't let it start
-    Failed = 32,      ///< for good
+    Opened = 1,         ///< its length and size are known
+    Starved = 2,        ///< it should play and has nothing to
+    Ended = 4,          ///< news
+    Stopped = 8,        ///< news: paused, not by the app
+    Refused = 16,       ///< with Stopped: the browser didn't let it start
+    Failed = 32,        ///< for good
     TellsPictures = 64, ///< the browser says when a new picture is there
-    SeekRefused = 128   ///< news: it can't go to the place asked for, and is where it was
+    SeekRefused = 128,  ///< news: it can't go to the place asked for, and is where it was
+    Seekable = 256      ///< it can go to another place, once it is opened
 };
 
 struct Numbers {
@@ -97,6 +98,7 @@ public:
     void setRate(double rate) override { imlui_web_video_rate(m_video, audio::heldRate(rate)); }
     void setSoundTrack(std::optional<std::size_t> track) override;
     void seek(double seconds) override;
+    [[nodiscard]] bool seekable() const override { return !m_opened || m_seekable; }
     void update(double now) override;
     Picture present(int maxTextureSize) override;
     [[nodiscard]] std::expected<ShownPicture, std::string> capture() const override;
@@ -131,6 +133,7 @@ private:
     float m_volume = -1; ///< what the browser was told; -1: nothing yet
     int m_updatesUnseen = 0;
     bool m_opened = false;
+    bool m_seekable = true;
     bool m_playing = false;
     bool m_starved = false;
     bool m_atEnd = false;
@@ -234,6 +237,7 @@ void BrowserPlayback::readState() {
                   m_name);
     m_tellsPictures = (state & TellsPictures) != 0;
     m_starved = (state & Starved) != 0;
+    m_seekable = (state & Seekable) != 0;
     if ((state & Opened) == 0) return;
     if (!std::exchange(m_opened, true)) {
         readTracks(numbers.track);

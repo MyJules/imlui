@@ -628,6 +628,21 @@ const checks = {
         await lua('v.volume = 1');
     },
 
+    async 'its slider seeks, and is disabled where the source can\'t'() {
+        const slider = async () => (await lua('local r = rectOf(v, "position") ' +
+            'return (r.x + r.width * 0.75) .. " " .. (r.y + r.height / 2)')).split(' ').map(Number);
+        for (const [file, seeks] of [['plain.mp4', true], ['whole.mp4', false]]) {
+            await video(`"${site.url}/${file}", controls = true, width = 480`);
+            await until('v.status == "ready"');
+            await wait(200);
+            await page.click(...await slider());
+            await wait(200);
+            const at = await number('v.position / v.duration');
+            if (seeks) near(at, 0.75, 0.1, file);
+            else assert.equal(at, 0, file);
+        }
+    },
+
     async 'its subtitles\' button hides them and brings them back'() {
         const button = () => lua('local r = rectOf(v, "subtitles") return r and r.x + r.width / 2 or "none"');
         assert.equal(await button(), 'none');

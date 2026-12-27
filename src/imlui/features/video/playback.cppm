@@ -64,6 +64,8 @@ public:
     /// can't (a live stream) stays where it is, as position() then says; the log tells it once. A Player's sound track
     /// stays as well then.
     virtual void seek(double seconds) = 0;
+    /// Whether it can, as far as it is known: true until it is opened, and a source may show that it can't by refusing.
+    [[nodiscard]] virtual bool seekable() const = 0;
 
     /// In each tick of the app, rendered or not.
     virtual void update(double now) = 0;

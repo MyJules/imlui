@@ -465,19 +465,23 @@ void Video::declare(TypeBuilder<Video>& type) {
             "nothing, nor does any on a source that can't seek (a live stream). Another `source` starts with its "
             "default, unless this is set with it.")
         .property("decoder", &Video::decoder, &Video::setDecoder)
-        .doc("What is to decode the pictures: `\"auto\"` (default), the GPU where it can and software where it can't, or "
+        .doc("What is to decode the pictures: `\"auto\"` (default), the GPU where it can and software where it can't, "
+             "or "
              "`\"software\"` alone, the way out when a GPU's driver shows wrong pictures. `decoding` says what does. "
              "Changed while a video is open, it goes on from where it is after a moment; one that can't seek (a live "
              "stream) follows when it is opened again. A browser chooses by itself.")
         .property("loop", &Video::loop, &Video::setLoop)
-        .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`.")
+        .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`, but for a "
+             "live stream, which can't start over and ends.")
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
         .doc("Starts playing as soon as it is there (`false`), and again whenever `source` changes.")
         .property("controls", &Video::controls, &Video::setControls)
-        .doc("Draws a transport below the picture (`false`), as `AudioPlayer`'s: a play / pause button, the time, a "
-             "position slider, the length, mute, a volume slider where it is wide enough, subtitles where there are "
-             "some, and full screen, from the skin's own controls. After an error its button tries again. `height` "
-             "counts it in.")
+        .doc(
+            "Draws a transport below the picture (`false`), as `AudioPlayer`'s: a play / pause button, the time, a "
+            "position slider, the length, mute, a volume slider where it is wide enough, subtitles where there are "
+            "some, and full screen, from the skin's own controls. After an error its button tries again. The slider is "
+            "disabled then, and for a source that can't seek (a live stream), where it only shows the position. "
+            "`height` counts it in.")
         .property("alt", &Video::alt, &Video::setAlt)
         .doc("The line of text a terminal shows in place of the picture; without it the picture takes no space there. "
              "Not shown in a window.")
@@ -1033,7 +1037,7 @@ void Video::renderControls(const imlui::Frame& frame, float width) {
                                       .position = m_position,
                                       .duration = m_duration,
                                       .enabled = m_playback || m_status == Status::Error,
-                                      .seekable = m_status != Status::Error,
+                                      .seekable = m_status != Status::Error && (!m_playback || m_playback->seekable()),
                                       .volume = m_volume,
                                       .muted = m_muted,
                                       .subtitles = m_subtitlesThere ? std::optional{m_showSubtitles} : std::nullopt,

@@ -251,6 +251,31 @@ TEST_F(LuaVideoTest, ASourceThatCantSeekPlaysOn) {
     }
 }
 
+// The app hears what `loop` can't do: a live stream ends, a failure is an error.
+TEST_F(LuaVideoTest, ALoopThatCantBeIsTold) {
+    video->seeking = FakeVideo::Seeks::Refused;
+    run(R"(function play()
+               v = Video { "clip.mp4", loop = true, autoplay = true, onEnded = function() ended = ended + 1 end,
+                           onError = function(self, message) errors[#errors + 1] = message end }
+               root = Column { v }
+           end
+           play())");
+    for (int round = 0; round < 2; ++round) { // the file of a server that gives no parts of it
+        ASSERT_TRUE(until("v.position > 0.7"));
+        ASSERT_TRUE(until("v.position < 0.3"));
+        check("v.playing and v.status == 'ready' and v.duration == 1 and ended == 0 and #errors == 0");
+    }
+    video->duration = 0;
+    run("play()");
+    ASSERT_TRUE(until("ended == 1"));
+    check("v.playing == false and v.status == 'ready' and #errors == 0");
+    video->duration = 1;
+    video->seeking = FakeVideo::Seeks::Broken;
+    run("play()");
+    ASSERT_TRUE(until("#errors == 1"));
+    check("v.playing == false and v.status == 'error' and ended == 1 and errors[1] == \"can't go back to its start\"");
+}
+
 TEST_F(LuaVideoTest, BindsToState) {
     run(R"(st = state { pos = 0, on = false, file = "clip.mp4" }
            v = Video { source = bind(st, "file"), position = bind(st, "pos"), playing = bind(st, "on"),
@@ -1149,6 +1174,53 @@ TEST_F(LuaVideoTest, ItsControlsPlayAndSeek) {
     frames(3);
     EXPECT_LT(last->size().y, 60);
     EXPECT_EQ(last->size().x, 320);
+}
+
+// Its slider shows the place and takes neither the pointer nor the keyboard, as soon as it is known, in every design
+// and in a terminal.
+TEST_F(LuaVideoTest, ItsSliderIsDisabledWhereItCantSeek) {
+    video->seconds = video->soundSeconds = video->duration = 60;
+    const auto clickSlider = [&] {
+        run("r = ui.rectOf(v, 'position'); x, y = r.x + r.width * 0.75, r.y + r.height / 2");
+        for (const std::string_view down : {"false", "true", "false"}) {
+            run(std::format("ui.native.injectMouse(x, y, {})", down));
+            frame();
+        }
+        frames(10);
+    };
+    for (const std::string_view where : {"material", "fluent", "terminal"})
+        for (const auto seeking : {FakeVideo::Seeks::Work, FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
+            SCOPED_TRACE(std::format("{}, {}", where, static_cast<int>(seeking)));
+            video->seeking = seeking;
+            m_h.renderer().setCharacters(where == "terminal");
+            run(std::format("ui.inTerminal = {}", where == "terminal"));
+            if (where != "terminal") run(std::format("theme {{ design = '{}' }}", where));
+            run(R"(if v then v:pause() end
+                   v = Video { "clip.mp4", controls = true, width = 360, height = 200, playing = true }
+                   root = Column { v })");
+            ASSERT_TRUE(until("v.position > 0.2"));
+            if (seeking == FakeVideo::Seeks::RefusedLate) { // found out by the first try
+                clickSlider();
+                ASSERT_TRUE(until("v.position < 30"));
+            }
+            const std::size_t sought = video->seeksSoFar().size();
+            run("moved = 0; v.onPositionChanged = function(self, at) if at > 30 then moved = moved + 1 end end");
+            clickSlider();
+            if (seeking == FakeVideo::Seeks::Work) {
+                check("moved > 0 and v.position > 40");
+                continue;
+            }
+            check("moved == 0 and v.playing and v.position > 0.2 and v.position < 30 and v.status == 'ready'");
+            EXPECT_EQ(video->seeksSoFar().size(), sought);
+            run("r = ui.rectOf(v, 'play'); x, y = r.x + r.width / 2, r.y + r.height / 2");
+            for (const std::string_view down : {"false", "true", "false"}) {
+                run(std::format("ui.native.injectMouse(x, y, {})", down));
+                frame();
+            }
+            check("not v.playing"); // the others are as ever
+        }
+    m_h.renderer().setCharacters(false);
+    run("ui.inTerminal = nil");
 }
 
 TEST_F(LuaVideoTest, ItsControlsTurnTheSubtitlesOffAndOn) {
