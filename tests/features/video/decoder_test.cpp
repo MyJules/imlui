@@ -602,6 +602,70 @@ TEST_P(DecoderTest, AFileWithoutAnyPictureIsAnError) {
 }
 
 #if defined(__ANDROID__)
+// cancel() at any step of an open, a seek, a change of the sound or of the decoder: it fails, and no other step is
+// taken. How long the one under way takes is up to the device, so no time is measured.
+TEST_P(DecoderTest, CancelledItTakesNoOtherStep) {
+    if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
+    int steps = 0;
+    int cancelAt = 0; // 0: never
+    const auto stepsOf = [&](const std::string& name, const std::function<bool()>& prepare,
+                             const std::function<bool()>& work) {
+        const auto start = [&] {
+            decoder = platformDecoder({.gpu = GetParam(),
+                                       .step =
+                                           [&] {
+                                               if (++steps == cancelAt) decoder->cancel();
+                                           }})
+                          .value();
+            cancelAt = 0;
+            return prepare();
+        };
+        for (int at = 1;; ++at) { // up to a round that is through before it
+            SCOPED_TRACE(std::format("{}, step {}", name, at));
+            if (!start()) {
+                ADD_FAILURE() << why;
+                return 0;
+            }
+            steps = 0;
+            cancelAt = at;
+            const bool worked = work();
+            if (steps < at) return steps;
+            EXPECT_FALSE(worked);
+            EXPECT_EQ(steps, at);
+            EXPECT_TRUE(decoder->seekable()) << "a cancelled seek says nothing about the source";
+            const auto after = decoder->next();
+            EXPECT_EQ(after.error_or(""), "cancelled");
+            EXPECT_EQ(steps, at);
+            if (::testing::Test::HasFailure()) return 0;
+        }
+    };
+    const auto opens = [&](const char* name) {
+        return [&, name] {
+            const auto opened = decoder->open(fileSource(name));
+            if (!opened) why = opened.error();
+            if (cancelAt != 0 && steps >= cancelAt) EXPECT_EQ(opened.error_or(""), "cancelled");
+            return opened.has_value();
+        };
+    };
+    const auto nothing = [] { return true; };
+    EXPECT_GE(stepsOf("an open", nothing, opens("plain.mp4")), 7)
+        << "the file, two codecs made and started, two streams";
+    (void)stepsOf("an open of 10 bits", nothing, opens("deep.mp4")); // more ways to its pictures
+    const auto plays = [&] { return opens("plain.mp4")() && readAll(*decoder).ended; };
+    EXPECT_GE(stepsOf("a seek", plays, [&] { return decoder->seek(0.7); }), 3) << "the file, two codecs";
+    EXPECT_GE(stepsOf("a seek to the start", plays, [&] { return decoder->seek(0); }), 3);
+    EXPECT_GE(stepsOf("another sound", opens("tracks.mp4"), [&] { return decoder->chooseSound(0); }), 3)
+        << "its codec made and started, the stream";
+    // No decoder gives a picture of it: each makes way for the next.
+    EXPECT_GE(stepsOf("a change of decoder", opens("no-pictures.mp4"),
+                      [&] {
+                          const Heard h = readAll(*decoder);
+                          if (steps >= cancelAt) EXPECT_EQ(h.error, "cancelled");
+                          return h.ended;
+                      }),
+              6);
+}
+
 // What Android's own decoder doesn't do, or breaks off at, and the device's does, plays when software was asked for.
 TEST(VideoDecoderChoice, SoftwareMakesWayForTheDevicesDecoder) {
     answerTheSystem();
