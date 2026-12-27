@@ -65,9 +65,9 @@ float leadWidth() { return dp(24) + dp(12); }
 
 /// The part of the row at `p`, `w` x `h`, that opens a submenu: from `x0` (0: the whole row) to the row's end. ImGui's
 /// BeginMenu (`label`) under it is invisible, with the menu styling; the part's state layer, its arrow, `pad` from the
-/// row's end, and its focus ring are drawn here (`dis`: the row is disabled, and stays closed). The submenu's top is at
-/// the row's (Material Web's sub-menu: its start corner at the row's end corner). Leaves the parent's cursor at the
-/// next row; returns whether the submenu is open.
+/// row's end, and its focus ring are drawn here (`dis`: the row is disabled). The submenu's top is at the
+/// row's (Material Web's sub-menu: its start corner at the row's end corner). Leaves the parent's cursor at the next
+/// row; returns whether the submenu is open.
 bool submenuPart(const char* label, ImVec2 p, float x0, float w, float h, float pad, bool dis) {
     const Scheme& s = widgets::scheme();
     const ImGuiContext& g = *ImGui::GetCurrentContext();
@@ -77,7 +77,7 @@ bool submenuPart(const char* label, ImVec2 p, float x0, float w, float h, float 
 
     pushMenuStyle();
     ImGui::PopStyleVar(); // beginSubmenuOver() has its own item spacing
-    const bool open = widgets::beginSubmenuOver(label, a, b, p.y, submenuGap(), !dis);
+    const bool open = widgets::beginSubmenuOver(label, a, b, p.y, submenuGap(), x0 > 0.0f);
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
@@ -205,18 +205,14 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // The main part's ID in the row's scope; the chevron part is ImGui's BeginMenu item of the title, so the submenu
-    // keeps a plain submenu's ID (and its popup ID stack: BeginMenu leaves the child menu's window current).
-    ImGui::PushID(label);
     ImGui::PushStyleColor(ImGuiCol_Header, s.secondaryContainer.vec4());
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(look().hoverOpacity).vec4());
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(look().pressedOpacity).vec4());
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
-    const bool clicked = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {mainW, h});
+    const bool clicked = widgets::splitLabel(label, {mainW, h});
     ImGui::PopStyleColor(4);
     const bool dis = widgets::itemDisabled();
     const bool mainFocused = widgets::focusVisible();
-    ImGui::PopID();
     const bool open = submenuPart(label, p, mainW + line, w, h, pad, dis);
 
     const float cy = p.y + h * 0.5f;
@@ -242,7 +238,7 @@ bool beginMenu(const char* label, float minWidth) {
         pushMenuStyle();
         ImGui::PopStyleVar(); // keep the menubar's own item spacing
         // ImGui draws the title: the text verbatim, a "##" in it too.
-        const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+        const bool open = widgets::beginBarMenu(label);
         if (open) windows::note(); // the menu's window, the element's
         ImGui::PopStyleVar(3);
         ImGui::PopStyleColor(2);

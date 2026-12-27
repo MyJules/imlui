@@ -142,7 +142,7 @@ float labelStart(const Look& look, bool lead, bool checks) {
 bool beginMenuItemOver(const Look& look, const char* label, ImVec2 p, float x0, float w, float h) {
     pushFlyoutStyle(look, menuPadding());
     const bool open = widgets::beginSubmenuOver(label, {p.x + x0, p.y}, {p.x + w, p.y + h}, highlight(p, w, h).first.y,
-                                                submenuGap(look));
+                                                submenuGap(look), x0 > 0.0f);
     if (open) windows::note(); // the submenu's window, the element's
     popFlyoutStyle();
     return open;
@@ -239,7 +239,7 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
         // A menu bar's title: ImGui's item, the menu bar keeping its own item spacing.
         pushFlyoutStyle(look, menuPadding());
         // ImGui draws the title: the text verbatim, a "##" in it too.
-        const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+        const bool open = widgets::beginBarMenu(label);
         popFlyoutStyle();
         if (open) {
             windows::note(); // the submenu's window, the element's
@@ -295,18 +295,14 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
     const auto [a, b] = highlight(p, w, h);
     const float split = b.x - trigger; // the divider's x: the main part's end, the trigger's start
 
-    ImGui::PushID(label);
     constexpr ImVec4 none{0, 0, 0, 0};
     ImGui::PushStyleColor(ImGuiCol_Header, none);
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none);
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, none);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, none);
-    const bool clicked = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {split - p.x, h});
+    const bool clicked = widgets::splitLabel(label, {split - p.x, h});
     ImGui::PopStyleColor(4);
     const ItemState main = itemState();
-    ImGui::PopID();
-    // The trigger is ImGui's BeginMenu item of the title, as a plain submenu's (BeginMenu leaves the child menu's
-    // window current, with its own ID stack).
     const bool open = beginMenuItemOver(look, label, p, split - p.x, w, h);
     const ItemState part =
         open ? ItemState{.id = 0, .hovered = false, .pressed = false, .disabled = main.disabled, .focused = false}
