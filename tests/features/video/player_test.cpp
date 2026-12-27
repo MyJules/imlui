@@ -545,6 +545,36 @@ TEST_F(PlayerTest, AnotherSoundIsRefusedWithTheSeek) {
     }
 }
 
+// Sound alone, a file of it or in a terminal: ready as soon as there is some, and sought again and again.
+TEST_F(PlayerTest, SoundAloneIsReadyAndSeeks) {
+    video->seconds = video->soundSeconds = video->duration = 10;
+    for (const bool file : {true, false}) {
+        SCOPED_TRACE(file);
+        video->hasVideo = !file;
+        Seen& s = open({.pictures = file});
+        ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Ready; }));
+        decodeAhead();
+        play(0.5);
+        EXPECT_EQ(s.player->status(), Player::Status::Ready) << "paused";
+        patient = true;
+        s.player->setPlaying(true);
+        eachTick = [&] { EXPECT_EQ(s.player->status(), Player::Status::Ready); };
+        play(0.5);
+        eachTick = {};
+        for (const double place : {8.0, 4.0, 6.0}) {
+            s.player->seek(place);
+            EXPECT_TRUE(playUntil([&] { return heardTime() > place && heardTime() < place + 1; }, 3)) << place;
+        }
+        s.player->setPlaying(false);
+        patient = false;
+        for (const double place : {5.0, 3.0})
+            s.player->seek(place);
+        EXPECT_TRUE(playUntil([&] { return video->seeksSoFar().back() == 3; }, 3));
+        EXPECT_EQ(s.player->position(), 3);
+        s.player.reset();
+    }
+}
+
 TEST_F(PlayerTest, ASeekThatFailsIsAnError) {
     video->seeking = FakeVideo::Seeks::Broken;
     Seen& s = openReady();

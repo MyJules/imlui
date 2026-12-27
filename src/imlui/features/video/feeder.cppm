@@ -146,6 +146,7 @@ private:
     double m_seenPicture = -infinite; ///< the time of the last one the decoder gave: none before it is taken again
     double m_begun = 0;               ///< steadySeconds() of the generation
     bool m_soundAhead = false;        ///< soundFirst() was, in this generation
+    bool m_sounded = false;           ///< the generation has sound
     bool m_pictured = false;          ///< the decoder gave a picture, ever
 };
 
@@ -185,6 +186,7 @@ bool Feeder::nextGeneration() {
     m_offset = 0;
     m_over = false;
     m_soundAhead = false;
+    m_sounded = false;
     m_begun = steadySeconds();
     return true;
 }
@@ -389,10 +391,15 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
     const double until = SourceReader::endOf(chunk) + m_offset;
     m_lastEnd = std::max(m_lastEnd, until);
     if (until <= m_from) return true;
+    // Without pictures, whose first asks for a frame by itself: the place is there, and another seek may wait for it.
+    const auto taken = [&] {
+        if (!info().hasVideo && !std::exchange(m_sounded, true)) tellMainThread();
+        return true;
+    };
     if (!soundPaces()) {
         if (!waitForClock(time)) return false;
         if (!info().hasVideo) fed(until);
-        return true;
+        return taken();
     }
     const double expected = m_ring->writtenUntil();
     std::span<const float> samples = chunk.samples;
@@ -404,7 +411,7 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
     } else if (time - expected > jitter && !writeSilenceUntil(time)) {
         return false;
     }
-    return !soundPaces() || writeSound(samples);
+    return (!soundPaces() || writeSound(samples)) && taken();
 }
 
 bool Feeder::takeEnd() {

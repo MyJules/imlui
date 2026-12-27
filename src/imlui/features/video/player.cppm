@@ -289,7 +289,7 @@ Player::Status Player::status() const {
 bool Player::settled() const {
     if (m_feedEnd || m_hidden) return true;
     if (m_info.hasVideo) return m_presenter.shownGeneration() == m_generation;
-    return m_fedUntil > m_target;
+    return (m_clock.soundPaces() ? m_ring->writtenUntil() : m_fedUntil) > m_target;
 }
 
 void Player::seek(double seconds) {
