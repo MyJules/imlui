@@ -15,6 +15,9 @@ struct DecoderOptions {
     bool gpu = true;
     /// Tests, on Windows: the ID3D11Device to decode with, a reference of the decoder's own; nullptr: there is none.
     std::function<void*()> gpuDevice{};
+    /// Tests, on Windows: called on the decode thread before each step of an open, a read or the change to software,
+    /// which isn't taken after a cancel().
+    std::function<void()> step{};
 };
 
 /// A decoder of the platform's, not opened. The message when it has none: a platform this feature has no backend for

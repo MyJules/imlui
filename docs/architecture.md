@@ -4089,7 +4089,10 @@ window ticks without rendering. The hold asks for one more tick when it may be o
   `cancel()` queues an error in the source (`QueueEvent(MEError)`), which every wait of the reader takes, on a
   thread of the system's pool, as that may take its time (a new thread each time left a few KB of Media Foundation's in
   the process). The source is shut down after the reader is released, never while it reads: a
-  shutdown drops the events and wakes nobody, and the read, or the reader's release, could hang for good.
+  shutdown drops the events and wakes nobody, and the read, or the reader's release, could hang for good. Not all can
+  be cut short: a decoder that is made, or a new reader's first read, which takes the error only late. So `cancel()` is
+  looked for before each such step of an open, a read and the change to software (`goesOn()`), and at most the one under
+  way is waited for: that read some 10 to 40 ms, 5 s were seen with every core of the PC taken.
 - **It decodes on the GPU where it can.** The reader gets a Direct3D 11 device, with which Windows' own decoders use the
   GPU's. It is one for all open videos, apart from the renderer's, made when the first opens (`d3d11.dll` is loaded then)
   and gone with the last. The pictures come back to memory through a staging texture that is kept for the next ones, so

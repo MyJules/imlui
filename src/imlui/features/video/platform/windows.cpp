@@ -37,6 +37,10 @@
 // it.) Shutting the source down instead is no way out: it drops the events the reader is about to wait for and says
 // nothing, so a ReadSample, or the reader's release after a seek, now and then never returned (seen on Windows 11
 // 26300, on a busy PC). The source is shut down last, by the destructor.
+//
+// Not all can be cut short: a decoder that is made, or a new reader's first read, which takes the error only late. So
+// cancel() is looked for before each such step (goesOn()), and only the one under way is waited for: that read some 10
+// to 40 ms, 5 s with every core of the PC taken, nearly all of it waiting for Media Foundation's threads.
 module;
 
 #define WIN32_LEAN_AND_MEAN
@@ -588,6 +592,11 @@ private:
     };
 
     [[nodiscard]] bool cancelled() const { return WaitForSingleObject(m_cancelEvent, 0) == WAIT_OBJECT_0; }
+    /// Before each step that may take its time: false after cancel(), and it isn't taken.
+    [[nodiscard]] bool goesOn() const {
+        if (m_options.step) m_options.step();
+        return !cancelled();
+    }
     [[nodiscard]] std::expected<void, std::string> connect(const MediaSource& source);
     /// Waits for `task`, which was begun with `hr`; nullopt when cancel() ended that.
     [[nodiscard]] std::optional<HRESULT> wait(HRESULT hr, const Finished& task) const;
@@ -786,8 +795,8 @@ std::expected<void, std::string> WindowsDecoder::connect(const MediaSource& sour
             if (FAILED(stream->SetCurrentPosition(0))) stream.Reset();
             m_bytes = stream;
         }
-        if (this->cancelled()) return cancelled();
     }
+    if (!goesOn()) return cancelled();
 
     ComPtr<Opened> opened;
     if (stream) {
@@ -900,9 +909,11 @@ HRESULT WindowsDecoder::createReader() {
 
 std::expected<MediaInfo, std::string> WindowsDecoder::prepare() {
     const std::string what = "can't play '" + m_name + "'";
+    const auto cancelled = [] { return std::unexpected{std::string{"cancelled"}}; };
+    if (!goesOn()) return cancelled();
     HRESULT hr = createReader();
     if (FAILED(hr)) return std::unexpected{because(what, hr)};
-    if (cancelled()) return std::unexpected{std::string{"cancelled"}}; // the reader before may have taken its event
+    if (!goesOn()) return cancelled(); // the reader before may have taken its event
     MediaInfo info;
     m_sounds.clear();
     m_sound = 0;
@@ -931,6 +942,7 @@ std::expected<MediaInfo, std::string> WindowsDecoder::prepare() {
     }
     info.hasAudio = !m_sounds.empty();
     if (info.hasAudio) {
+        if (!goesOn()) return cancelled();
         hr = chooseAudio(m_sounds[info.soundTrack]);
         for (std::size_t i = 0; FAILED(hr) && i < m_sounds.size(); ++i)
             if (SUCCEEDED(chooseAudio(m_sounds[i]))) {
@@ -939,6 +951,7 @@ std::expected<MediaInfo, std::string> WindowsDecoder::prepare() {
             }
         m_sound = info.soundTrack;
         if (FAILED(hr)) {
+            if (this->cancelled()) return cancelled();
             if (!info.hasVideo) return std::unexpected{because(what + ", its sound", hr)};
             log::warn("video: {}", because("'" + m_name + "' plays without its sound", hr));
             info.hasAudio = false;
@@ -957,6 +970,7 @@ std::expected<MediaInfo, std::string> WindowsDecoder::prepare() {
     PropVariantClear(&duration);
     m_duration = info.duration;
     correctTimes(info.duration);
+    if (this->cancelled()) return cancelled(); // the first pictures and sounds weren't read
     return info;
 }
 
@@ -1151,6 +1165,7 @@ HRESULT WindowsDecoder::readAhead(Stream& stream, DWORD index) {
 
 HRESULT WindowsDecoder::readSamples(Stream& stream, DWORD index) {
     while (!stream.waiting && !stream.over) {
+        if (!goesOn()) return E_ABORT;
         DWORD flags = 0;
         LONGLONG time = 0;
         ComPtr<IMFSample> data;
