@@ -132,6 +132,48 @@ TEST_F(InputsTest, SliderClickWritesBackAndEmitsValueChangedThenReleased) {
     EXPECT_DOUBLE_EQ(m_h.instance<Slider>("slider")->value(), 10.0);
 }
 
+// A drag gives the same values wherever the layout puts the slider, at half a pixel too: over an 80 dp track every
+// tenth is one of them, both ends included. A click gives what a drag to that pixel does.
+TEST_F(InputsTest, SliderAtHalfAPixelReachesTheSameValues) {
+    for (const char* design : {"material", "fluent"}) {
+        for (const float zoom : {1.0f, 1.25f, 1.5f, 2.0f}) {
+            for (const float left : {10.0f, 10.5f}) {
+                SCOPED_TRACE(std::format("{}, zoom {}, {} px from the left", design, zoom, left));
+                run(std::format(R"(
+                    theme {{ design = "{}" }}
+                    window.zoom = {}
+                    s = state {{ v = 0.123 }}
+                    root = nil; collectgarbage()
+                    root = Row {{ paddingLeft = {},
+                                 Probe {{ id = "probe", Slider {{ value = bind(s, "v"), width = 100 }} }} }})",
+                                design, zoom, left / zoom));
+                frames(3);
+                const Probe& slider = *m_h.instance<Probe>("probe");
+                const float x0 = slider.min().x + dp(10), y = std::round((slider.min().y + slider.max().y) * 0.5f);
+                // Half a pixel for one of the two.
+                ASSERT_NEAR(std::fmod(x0, 1.0f), std::fmod(left + dp(10), 1.0f), 0.01f);
+                const int first = static_cast<int>(std::floor(x0 + 0.01f)), length = static_cast<int>(dp(80));
+                const auto move = [&](int pixel, bool down) {
+                    run(std::format("native.injectMouse({}, {}, {})", pixel, y, down));
+                    frames();
+                };
+                move(first, false);
+                frames(2);
+                for (int i = 0; i <= length; ++i) {
+                    move(first + i, true);
+                    run(std::format("assert(math.abs(s.v - {0} / {1}) < 1e-6, 'pixel {0} of {1}: ' .. s.v)", i,
+                                    length));
+                }
+                move(first, false);
+                m_h.click("root", static_cast<float>(first + length * 3 / 10), y);
+                run("assert(math.abs(s.v - 0.3) < 1e-6, 'a click: ' .. s.v)");
+            }
+        }
+    }
+    run(R"(window.zoom = 1; theme { design = "material" })");
+    frames();
+}
+
 // `format` as a function: the label's text, asked for while the label shows only; an error is reported and the unset
 // format shows.
 TEST_F(InputsTest, SliderFormatTakesAFunction) {

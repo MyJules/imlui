@@ -776,16 +776,18 @@ TEST_F(WidgetsTest, SliderValueLogic) {
     EXPECT_EQ(v, 0.8);
     EXPECT_FALSE(widgets::sliderDragTo(&v, r, 100.0f, 0.0f, 100.0f)); // 1.0 is no step: still 0.8, no change
     EXPECT_FLOAT_EQ(widgets::sliderFraction(v, r), 0.8f);
-    EXPECT_EQ(widgets::sliderStops(r), 2); // 0, 0.4, 0.8
+    EXPECT_EQ(widgets::sliderStops(r, dp(100)), 2); // 0, 0.4, 0.8
     EXPECT_FLOAT_EQ(widgets::sliderStopAt(r, 2), 0.8f);
     const widgets::SliderRange tenths = widgets::sliderRange(0.0, 1.0, 0.1);
-    EXPECT_EQ(widgets::sliderStops(tenths), 10); // 1 / 0.1 = 9.999...: the last tick stays
+    EXPECT_EQ(widgets::sliderStops(tenths, dp(100)), 10); // 1 / 0.1 = 9.999...: the last tick stays
     EXPECT_TRUE(widgets::sliderDragTo(&v, tenths, 30.0f, 0.0f, 100.0f));
     EXPECT_EQ(v, 0.3); // without binary noise
     // Continuous (a step that isn't finite, or <= 0): no ticks.
     for (const double step : {0.0, -1.0, nan, inf})
-        EXPECT_EQ(widgets::sliderStops(widgets::sliderRange(0.0, 1.0, step)), -1) << step;
-    EXPECT_EQ(widgets::sliderStops(widgets::sliderRange(0.0, 100.0, 1.0)), -1); // more than 40 steps
+        EXPECT_EQ(widgets::sliderStops(widgets::sliderRange(0.0, 1.0, step), dp(1000)), -1) << step;
+    EXPECT_EQ(widgets::sliderStops(widgets::sliderRange(0.0, 100.0, 1.0), dp(1000)), -1); // more than 40 steps
+    EXPECT_EQ(widgets::sliderStops(tenths, dp(40)), 10);
+    EXPECT_EQ(widgets::sliderStops(tenths, dp(39)), -1); // less than 4dp apart
     // No range: the value is left alone.
     for (const auto& [lo, hi] : {std::pair{1.0, 1.0}, std::pair{2.0, 1.0}, std::pair{0.0, inf}, std::pair{nan, 1.0}}) {
         const widgets::SliderRange empty = widgets::sliderRange(lo, hi, 0.0);

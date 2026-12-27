@@ -43,7 +43,9 @@ struct SliderRange {
 };
 [[nodiscard]] SliderRange sliderRange(double vmin, double vmax, double step);
 /// Moves `*v` to the value under `mouseX` on a track from `x0` to `x1`: snapped to the step, clamped to the range,
-/// written only when it differs. Returns whether it did; nothing happens without a range.
+/// written only when it differs. Returns whether it did; nothing happens without a range. The pointer is on whole
+/// pixels (ImGui floors it), so the track is measured in whole pixels too: a slider laid out at half a pixel gives the
+/// values one at a whole pixel does.
 bool sliderDragTo(double* v, const SliderRange& r, float mouseX, float x0, float x1);
 /// Whether the last item, a slider held down (`active`), follows the pointer this frame: the pointer's x while it
 /// drags, none otherwise. A touch press that a scroll view may still take (touch::pressHeld()) doesn't drag yet, so a
@@ -51,9 +53,12 @@ bool sliderDragTo(double* v, const SliderRange& r, float mouseX, float x0, float
 [[nodiscard]] std::optional<float> sliderPointerX(bool active);
 /// Where `v` lies on the track, 0..1 (0 without a range).
 [[nodiscard]] float sliderFraction(double v, const SliderRange& r);
-/// The last tick: ticks 0..sliderStops() mark the whole steps inside the range (range 1, step 0.4: 0, 0.4, 0.8);
-/// -1 when there are none (continuous, no range, or more than 40 steps).
-[[nodiscard]] int sliderStops(const SliderRange& r);
+/// The last tick on a track `length` pixels long: ticks 0..sliderStops() mark the whole steps inside the range (range
+/// 1, step 0.4: 0, 0.4, 0.8); -1 when there are none (continuous, no range, more than 40 steps, or steps less than
+/// sliderStopGapDp apart).
+[[nodiscard]] int sliderStops(const SliderRange& r, float length);
+/// The least distance between two ticks: closer, they make a dashed line of the track.
+inline constexpr float sliderStopGapDp = 4.0f;
 /// Where tick `i` lies on the track, 0..1.
 [[nodiscard]] float sliderStopAt(const SliderRange& r, int i);
 /// The keyboard of the last item, a slider, while it has the nav focus (after Tab, the arrows, or a click) and isn't
@@ -148,7 +153,9 @@ std::optional<float> sliderPointerX(bool active) {
 
 bool sliderDragTo(double* v, const SliderRange& r, float mouseX, float x0, float x1) {
     if (!r.ranged) return false;
-    const float mt = std::clamp((mouseX - x0) / std::max(1.0f, x1 - x0), 0.0f, 1.0f);
+    // Floored as the pointer is; the slack keeps a start that rounding errors left just below a whole pixel.
+    const float start = std::floor(x0 + 0.01f), length = std::max(1.0f, std::round(x1 - x0));
+    const float mt = std::clamp((mouseX - start) / length, 0.0f, 1.0f);
     double nv = r.vmin + static_cast<double>(mt) * r.range;
     if (r.step > 0) nv = snapToStep(nv, r.vmin, r.vmax, r.step);
     nv = std::clamp(nv, r.vmin, r.vmax); // the last step's slack
@@ -161,8 +168,9 @@ float sliderFraction(double v, const SliderRange& r) {
     return r.ranged ? static_cast<float>(std::clamp((v - r.vmin) / r.range, 0.0, 1.0)) : 0.0f;
 }
 
-int sliderStops(const SliderRange& r) {
+int sliderStops(const SliderRange& r, float length) {
     if (!(r.step > 0 && r.ranged && r.range / r.step <= 40)) return -1;
+    if (static_cast<double>(length) * r.step / r.range < static_cast<double>(dp(sliderStopGapDp)) - 1e-3) return -1;
     // The small slack keeps the last tick when the division comes out just below a whole number (1 / 0.1 = 9.999...).
     return static_cast<int>(std::floor(r.range / r.step + 1e-6));
 }
