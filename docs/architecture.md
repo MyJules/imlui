@@ -3933,6 +3933,7 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.decoder_maker` | `DecoderMaker`: which decoder a player gets, by the `DecoderChoice`, `IMLUI_VIDEO_DECODING` and `setDecoderFactory` (tests), as they were when it was opened |
 | `imlui.features.video.player_state` | `PlayerState`: what a player's main thread and its decode thread share under one mutex: what the first wants, what the second did. How each tells the other: `tellThread`, `tellThreadToEnd`, `tellMainThread`, `tellError`, and a `Refusal`, when the source can't go to a place (`tellRefusal`: the log's line) |
 | `imlui.features.video.feeder` | `runFeeder(state, choice)`: the decode thread's work. Pictures into the `FrameQueue` and sound into the `SoundRing`, each where there is room, one generation after the other; the skipping up to a place, the loop, and what gives way on a slow PC (`pictureGivesWay`, the decoder's `Pace`) |
+| `imlui.features.video.source_reader` | `SourceReader`: a source as the decode thread has it open: `open`, `next`, and what a seek, another sound track (`changeTrack`) and another way to decode (`changeDecoder`) do to its decoder, each done, refused or an error. It tells how far a URL has loaded and what decodes the pictures |
 | `imlui.features.video.decode_threads` | The decode threads from their start to their end: `startDecodeThread`, `closeDecodeThread` (never waits), `closingThreadCount`, `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once (`PlaybackClock::hold`), where the ring's runs on to the end of what the device had taken. |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
@@ -3985,9 +3986,9 @@ back at once), the presenter uploads them, and `shaders/picture.slang` converts 
   so either side may go first. The cache registry's `video.frames` counts what waits.
 
 **How a video plays.** Two threads: the main one has the `Player`, the clock and the presenter, the decode thread the
-feeder and the decoder. The main thread says what it wants (playing, a place, loop, hidden) under a short lock
-(`PlayerState`); the decode thread takes items from the decoder in the order of their times and puts each where there is
-room, waiting otherwise. The audio thread reads the ring, without a lock.
+feeder and, in its `SourceReader`, the decoder. The main thread says what it wants (playing, a place, loop, hidden)
+under a short lock (`PlayerState`); the decode thread takes items from the decoder in the order of their times and puts
+each where there is room, waiting otherwise. The audio thread reads the ring, without a lock.
 
 - **The clock is the sound's.** Each read of the ring by the audio thread tells which seconds it handed out, and the
   ring's `time()` goes through them, never past them: a ring that ran dry (a slow connection), a device that stopped
