@@ -181,8 +181,8 @@ The steps, each landing alone with tests that need no hardware (a generated clip
      it): until then an app refuses that version.
    - **Looking up a server's name** can't be cancelled: closing such a video doesn't wait, its thread ends when the
      system gives up.
-   - **A server that doesn't answer in ranges** plays once; a seek or a loop is an error that speaks of a lost
-     connection.
+   - **A server that doesn't answer in ranges**: a seek is refused and a loop opens the video again; the loop wasn't
+     tried with FFmpeg.
    - **GStreamer** as a fallback, if it is asked for.
 6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
    [`camera` permission](lua-api.md#permissions).

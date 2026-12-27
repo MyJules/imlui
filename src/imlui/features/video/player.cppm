@@ -18,6 +18,8 @@
 // A source that can't seek (Decoder::seekable(): a live stream) refuses, and the video plays on: at once where that is
 // known, so nothing is lost. What starts a generation all the same (a decoder that finds out by trying, a video shown
 // again) gets the place the decoder stands at from the thread (Refusal), and a generation from there that doesn't seek.
+// Its loop is the thread's, which opens the source again. A round that is decoded when the loop is turned off can't be
+// taken back, so the clock ends before it (m_lastRoundEnds); one turned on when all is decoded begins with the end.
 //
 // Not rendered (a hidden page, culled), a video goes on with its sound as an AudioPlayer does, without a picture
 // converted or a frame of the app's asked for, but one at its end. Its silent like has nothing to decode for: the clock
@@ -106,6 +108,8 @@ private:
     void runClockTo(double now);
     [[nodiscard]] double end() const;
     void finishAtEnd();
+    /// At the end, with a loop turned on too late for the thread to have gone on by itself.
+    [[nodiscard]] bool mustLoopFromEnd() const { return m_loop && !m_seekable && m_feedEnd && !m_loopEnds; }
     void fail(std::string message);
     void lookAgain(double seconds);
 
@@ -139,6 +143,8 @@ private:
     bool m_opened = false;
     bool m_playing = false;
     bool m_loop = false;
+    bool m_loopEnds = false;               ///< PlayerState::loopEnds
+    std::optional<double> m_lastRoundEnds; ///< on the clock: where to end though the next round is decoded
     DecoderChoice m_decoder = DecoderChoice::Auto;
     bool m_decoderPending = false; ///< setDecoder(), until changeDecoder()
     bool m_hidden = false;
@@ -191,6 +197,7 @@ void Player::start(double target, bool stays) {
     m_wantedPlace.reset();
     m_refusal.reset();
     m_atEnd = false;
+    m_lastRoundEnds.reset();
     m_target = target;
     m_fedUntil = target;
     m_feedEnd.reset();
@@ -244,7 +251,9 @@ void Player::takeFeed() {
     m_loaded = m_shared->loaded;
     m_decoding = m_shared->decoding;
     m_seekable = m_shared->seekable;
+    m_loopEnds = m_shared->loopEnds;
     m_refusal = m_shared->refusal;
+    if (!m_loop && !m_seekable && !m_lastRoundEnds) m_lastRoundEnds = m_clock.nextRound();
     if (m_feedEnd && m_info.duration <= 0) m_info.duration = m_clock.placeAt(*m_feedEnd);
     m_shared->clock = m_clock.now();
     if (m_shared->clock >= m_shared->wakeAt) m_shared->changed.notify_all();
@@ -328,10 +337,11 @@ void Player::setLoop(bool loop) {
     if (loop == m_loop) return;
     const double place = position();
     m_loop = loop;
+    m_lastRoundEnds.reset();
     tellThread(*m_shared, [&](PlayerState& shared) { shared.loop = loop; });
     if (!m_opened || m_atEnd || !m_error.empty()) return;
     takeFeed();
-    if (!m_seekable) return; // it ends then
+    if (!m_seekable) return; // m_lastRoundEnds, or mustLoopFromEnd()
     // Decoded past the video's end already, the other way: again from here.
     if (loop ? m_feedEnd.has_value() : m_clock.lastRound().at > m_clock.now()) start(place);
 }
@@ -433,6 +443,7 @@ void Player::runClockTo(double now) {
 
 /// Where the clock ends; infinite when it isn't known or doesn't.
 double Player::end() const {
+    if (m_lastRoundEnds) return *m_lastRoundEnds;
     if (m_feedEnd) return *m_feedEnd;
     if (m_loop || m_clock.soundPaces() || !m_hidden || m_info.duration <= 0) return infinite;
     return m_clock.lastRound().at + m_info.duration - m_clock.lastRound().place; // the decoder waits: it won't say
@@ -493,7 +504,10 @@ void Player::update(double now) {
     if (!m_playing) return; // nothing moves: no frames
     const double clockNow = m_clock.look(now);
     if (clockNow >= end() - FrameQueue::dueTolerance) {
-        finishAtEnd();
+        if (mustLoopFromEnd())
+            start(m_info.duration, true);
+        else
+            finishAtEnd();
         return;
     }
     if (!m_hidden) {

@@ -251,6 +251,31 @@ TEST_F(LuaVideoTest, ASourceThatCantSeekPlaysOn) {
     }
 }
 
+// The app hears what `loop` can't do: a live stream ends, a failure is an error.
+TEST_F(LuaVideoTest, ALoopThatCantBeIsTold) {
+    video->seeking = FakeVideo::Seeks::Refused;
+    run(R"(function play()
+               v = Video { "clip.mp4", loop = true, autoplay = true, onEnded = function() ended = ended + 1 end,
+                           onError = function(self, message) errors[#errors + 1] = message end }
+               root = Column { v }
+           end
+           play())");
+    for (int round = 0; round < 2; ++round) { // the file of a server that gives no parts of it
+        ASSERT_TRUE(until("v.position > 0.7"));
+        ASSERT_TRUE(until("v.position < 0.3"));
+        check("v.playing and v.status == 'ready' and v.duration == 1 and ended == 0 and #errors == 0");
+    }
+    video->duration = 0;
+    run("play()");
+    ASSERT_TRUE(until("ended == 1"));
+    check("v.playing == false and v.status == 'ready' and #errors == 0");
+    video->duration = 1;
+    video->seeking = FakeVideo::Seeks::Broken;
+    run("play()");
+    ASSERT_TRUE(until("#errors == 1"));
+    check("v.playing == false and v.status == 'error' and ended == 1 and errors[1] == \"can't go back to its start\"");
+}
+
 TEST_F(LuaVideoTest, BindsToState) {
     run(R"(st = state { pos = 0, on = false, file = "clip.mp4" }
            v = Video { source = bind(st, "file"), position = bind(st, "pos"), playing = bind(st, "on"),

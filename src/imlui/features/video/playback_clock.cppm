@@ -52,6 +52,8 @@ public:
     [[nodiscard]] double placeAt(double time) const;
     void setRounds(const std::vector<Round>& rounds) { m_rounds = rounds; }
     [[nodiscard]] const Round& lastRound() const { return m_rounds.back(); }
+    /// Where on the clock the round after the one it is in begins; nullopt when none is known yet.
+    [[nodiscard]] std::optional<double> nextRound() const;
 
     /// now(), and notes whether it moved since the last look().
     double look(double appTime);
@@ -113,6 +115,12 @@ double PlaybackClock::placeAt(double time) const {
     for (const Round& round : m_rounds)
         if (round.at <= time) now = round;
     return now.place + std::max(0.0, time - now.at);
+}
+
+std::optional<double> PlaybackClock::nextRound() const {
+    const double time = now();
+    const auto next = std::ranges::find_if(m_rounds, [&](const Round& round) { return round.at > time; });
+    return next == m_rounds.end() ? std::nullopt : std::optional{next->at};
 }
 
 double PlaybackClock::look(double appTime) {

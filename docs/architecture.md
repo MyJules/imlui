@@ -3933,7 +3933,7 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.decoder_maker` | `DecoderMaker`: which decoder a player gets, by the `DecoderChoice`, `IMLUI_VIDEO_DECODING` and `setDecoderFactory` (tests), as they were when it was opened |
 | `imlui.features.video.player_state` | `PlayerState`: what a player's main thread and its decode thread share under one mutex: what the first wants, what the second did. How each tells the other: `tellThread`, `tellThreadToEnd`, `tellMainThread`, `tellError`, and a `Refusal`, when the source can't go to a place (`tellRefusal`: the log's line) |
 | `imlui.features.video.feeder` | `runFeeder(state, choice)`: the decode thread's work. Pictures into the `FrameQueue` and sound into the `SoundRing`, each where there is room, one generation after the other; the skipping up to a place, the loop, and what gives way on a slow PC (`pictureGivesWay`, the decoder's `Pace`) |
-| `imlui.features.video.source_reader` | `SourceReader`: a source as the decode thread has it open: `open`, `next`, and what a seek, another sound track (`changeTrack`) and another way to decode (`changeDecoder`) do to its decoder, each done, refused or an error. It tells how far a URL has loaded and what decodes the pictures |
+| `imlui.features.video.source_reader` | `SourceReader`: a source as the decode thread has it open: `open`, `next`, and what a seek, another round of a loop (`startOver`), another sound track (`changeTrack`) and another way to decode (`changeDecoder`) do to its decoder, each done, refused or an error. It tells how far a URL has loaded and what decodes the pictures |
 | `imlui.features.video.decode_threads` | The decode threads from their start to their end: `startDecodeThread`, `closeDecodeThread` (never waits), `closingThreadCount`, `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once (`PlaybackClock::hold`), where the ring's runs on to the end of what the device had taken. |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
@@ -4030,7 +4030,11 @@ each where there is room, waiting otherwise. The audio thread reads the ring, wi
   end such a video is opened again to play again (`mustReopen()`, the element's part). In a browser a place outside of
   what `seekable` holds isn't asked for: Chrome would go to the start.
 - **A loop** is one unbroken stretch of the clock: the decoder starts over while the end still plays, and the rounds say
-  which place in the video a time is. A full queue or ring keeps the thread from running ahead; where neither is filled
+  which place in the video a time is. A source that can't seek is opened again by another decoder meanwhile
+  (`SourceReader::startOver()`), unless its length isn't known: then the video ends, and the log says why. A `seek()` to
+  the start that fails otherwise is an error, and so is a source that doesn't open again. A loop turned off when the next
+  round is decoded ends at that round's start for such a source, which can't go back (`PlaybackClock::nextRound()`), and
+  one turned on when all is decoded goes on from the end. A full queue or ring keeps the thread from running ahead; where neither is filled
   (a silent video in a terminal, whose decoder has nothing to give) it waits for the clock (`waitForClock`).
 - **Hidden** (two updates without a `present()`): with sound, pictures are thrown away unconverted and the app renders
   no frames for it, but for one at the end. Without, the clock goes on alone and the player seeks when it's seen again;

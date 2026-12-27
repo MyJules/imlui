@@ -465,12 +465,14 @@ void Video::declare(TypeBuilder<Video>& type) {
             "nothing, nor does any on a source that can't seek (a live stream). Another `source` starts with its "
             "default, unless this is set with it.")
         .property("decoder", &Video::decoder, &Video::setDecoder)
-        .doc("What is to decode the pictures: `\"auto\"` (default), the GPU where it can and software where it can't, or "
+        .doc("What is to decode the pictures: `\"auto\"` (default), the GPU where it can and software where it can't, "
+             "or "
              "`\"software\"` alone, the way out when a GPU's driver shows wrong pictures. `decoding` says what does. "
              "Changed while a video is open, it goes on from where it is after a moment; one that can't seek (a live "
              "stream) follows when it is opened again. A browser chooses by itself.")
         .property("loop", &Video::loop, &Video::setLoop)
-        .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`.")
+        .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`, but for a "
+             "live stream, which can't start over and ends.")
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
         .doc("Starts playing as soon as it is there (`false`), and again whenever `source` changes.")
         .property("controls", &Video::controls, &Video::setControls)

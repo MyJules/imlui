@@ -6,9 +6,14 @@
 // the sound track goes back to the one before, and refuse() tells the main thread where that is, for a generation from
 // there (Refusal). A seek that fails on one that can is an error.
 //
+// For another round of a loop such a source is opened again, with another decoder that takes the old one's place, as
+// the element does to play it again after its end. Not one whose length isn't known: opened again, a live stream would
+// go on somewhere else.
+//
 // Another way to decode is another decoder, which opens the source, takes the sound track and goes to the place before
-// it takes the old one's. When it can't, the old one goes on, and it isn't tried again. For that moment there are two
-// (PlayerState::opening).
+// it takes the old one's. When it can't, the old one goes on, and it isn't tried again.
+//
+// While another decoder opens the source there are two (PlayerState::opening).
 //
 // It tells the main thread what is read: how far a URL has loaded, asked now and then, and what decodes the pictures.
 export module imlui.features.video.source_reader;
@@ -49,8 +54,9 @@ public:
 
     /// Has the decoder go to a place in the video, held to it.
     [[nodiscard]] Sought seekTo(double place);
-    /// To the start, for another round. False: it can't.
-    [[nodiscard]] bool startOver();
+    /// To the start, for another round, opened again where the source can't seek. Refused: the video ends here, and the
+    /// log says why.
+    [[nodiscard]] Sought startOver();
     /// `generation` can't start where it should: the main thread is told where another can.
     void refuse(std::uint64_t generation);
     /// Puts another decoder in place when another way is wanted, at `place` already. False: the one there stays.
@@ -71,6 +77,15 @@ public:
 private:
     /// A place in the video a decoder takes.
     [[nodiscard]] double heldPlace(double place) const;
+    [[nodiscard]] bool seekable() const { return !m_onlyOnce && m_decoder->seekable(); }
+    [[nodiscard]] Sought openAgain();
+    /// Has another decoder open the source, as PlayerState::opening.
+    [[nodiscard]] std::expected<MediaInfo, std::string> openAnother(DecoderChoice choice);
+    /// Puts it in m_decoder's place, at the start of the source or where it was sent. False: the player is closed.
+    bool takeOpened(const MediaInfo& opened);
+    /// Lets go of it. False: the player is closed.
+    bool dropOpened();
+    [[nodiscard]] std::size_t soundTrack() const;
 
     PlayerState* m_shared;
     Pace* m_pace;
@@ -78,6 +93,8 @@ private:
     DecoderChoice m_choice;
     MediaInfo m_info;
     bool m_ended = false;
+    bool m_onlyOnce = false;                 ///< it was opened again as it can't seek: known of the new decoder too
+    bool m_endTold = false;                  ///< in the log: why it doesn't loop
     double m_stands = 0;                     ///< in the video: where what it gave since the last seek ends
     bool m_loading = false;                  ///< a URL, not there to its end as far as is known
     double m_nextLook = 0;                   ///< lookAtLoaded()'s
@@ -154,7 +171,7 @@ void SourceReader::lookAtLoaded(std::uint64_t generation) {
     bool tell = false;
     {
         const std::scoped_lock lock{m_shared->mutex};
-        m_shared->seekable = m_decoder->seekable();
+        m_shared->seekable = seekable();
         if (m_shared->generation != generation) return; // of another place
         const bool news = loaded != m_shared->loaded && !(std::abs(loaded - m_shared->loaded) < loadedStep);
         const bool unasked = m_shared->playing || m_shared->hidden; // renders anyway, or nobody sees it
@@ -186,7 +203,7 @@ SourceReader::Sought SourceReader::seekTo(double place) {
         m_stands = 0;
         return Sought::Done;
     }
-    if (!m_decoder->seekable()) {
+    if (!seekable()) {
         {
             const std::scoped_lock lock{m_shared->mutex};
             m_shared->seekable = false;
@@ -198,11 +215,92 @@ SourceReader::Sought SourceReader::seekTo(double place) {
     return Sought::Failed;
 }
 
-bool SourceReader::startOver() {
-    if (!m_decoder->seek(0)) return false;
+SourceReader::Sought SourceReader::startOver() {
+    const bool could = seekable();
+    if (m_decoder->seek(0)) {
+        m_ended = false;
+        m_stands = 0;
+        return Sought::Done;
+    }
+    if (!could || !seekable()) return openAgain();
+    tellError(*m_shared, "can't go back to its start");
+    return Sought::Failed;
+}
+
+SourceReader::Sought SourceReader::openAgain() {
+    m_onlyOnce = true;
+    DecoderChoice wanted{};
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        m_shared->seekable = false;
+        wanted = m_shared->wantedDecoder;
+    }
+    const auto ends = [&](std::string_view why) {
+        if (!std::exchange(m_endTold, true))
+            log::warn("video: '{}' doesn't loop: it can't go back to its start, and {}", m_shared->source.name, why);
+        return Sought::Refused;
+    };
+    if (m_info.duration <= 0) return ends("its length isn't known (a live stream)");
+    const auto opened = openAnother(wanted);
+    if (!opened) {
+        tellError(*m_shared, opened.error());
+        return Sought::Failed;
+    }
+    if (opened->hasVideo != m_info.hasVideo || opened->hasAudio != m_info.hasAudio ||
+        opened->soundTracks.size() != m_info.soundTracks.size()) {
+        (void)dropOpened();
+        return ends("opened again it is another video");
+    }
+    m_choice = wanted;
+    if (!takeOpened(*opened)) return Sought::Failed;
+    const std::scoped_lock lock{m_shared->mutex};
+    m_shared->soundTrack = opened->soundTrack; // another takes a seek
+    return Sought::Done;
+}
+
+std::expected<MediaInfo, std::string> SourceReader::openAnother(DecoderChoice choice) {
+    std::unique_ptr<Decoder> other = m_shared->decoders.make(choice);
+    Decoder* const next = other.get();
+    next->setPace(m_pace);
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        if (m_shared->closed) return std::unexpected{std::string{"closed"}};
+        m_shared->opening = std::move(other);
+    }
+    auto opened = next->open(m_shared->source);
+    if (opened && !m_shared->pictures) {
+        next->dropPictures();
+        opened->hasVideo = false;
+    }
+    return opened;
+}
+
+bool SourceReader::takeOpened(const MediaInfo& opened) {
+    std::unique_ptr<Decoder> before; // destroyed without the lock
+    const std::scoped_lock lock{m_shared->mutex};
+    if (m_shared->closed) return false; // both go with the thread
+    before = std::exchange(m_shared->decoder, std::move(m_shared->opening));
+    m_decoder = m_shared->decoder.get();
+    m_shared->seekable = seekable();
+    m_info.planes = opened.planes;
+    m_loading = m_shared->source.kind == MediaSource::Kind::Url;
+    m_nextLook = 0;
     m_ended = false;
     m_stands = 0;
     return true;
+}
+
+bool SourceReader::dropOpened() {
+    std::unique_ptr<Decoder> other; // destroyed without the lock
+    const std::scoped_lock lock{m_shared->mutex};
+    if (m_shared->closed) return false;
+    other = std::move(m_shared->opening);
+    return true;
+}
+
+std::size_t SourceReader::soundTrack() const {
+    const std::scoped_lock lock{m_shared->mutex};
+    return m_shared->soundTrack;
 }
 
 void SourceReader::refuse(std::uint64_t generation) {
@@ -215,25 +313,17 @@ void SourceReader::refuse(std::uint64_t generation) {
 }
 
 bool SourceReader::changeDecoder(double place) {
-    if (!m_decoder->seekable()) return false;
+    if (!seekable()) return false;
     DecoderChoice wanted{};
-    std::size_t track = 0;
     {
         const std::scoped_lock lock{m_shared->mutex};
         wanted = m_shared->wantedDecoder;
-        track = m_shared->soundTrack;
     }
     // Tried once: what fails now fails at the next seek too.
     if (std::exchange(m_choice, wanted) == wanted || !m_info.hasVideo || !m_shared->decoders.mayUseGpu()) return false;
-    std::unique_ptr<Decoder> other = m_shared->decoders.make(wanted);
-    Decoder* const next = other.get();
-    next->setPace(m_pace);
-    {
-        const std::scoped_lock lock{m_shared->mutex};
-        if (m_shared->closed) return false;
-        m_shared->opening = std::move(other);
-    }
-    const auto opened = next->open(m_shared->source);
+    const auto opened = openAnother(wanted);
+    Decoder* const next = m_shared->opening.get(); // this thread's to change
+    const std::size_t track = soundTrack();
     std::string why;
     if (!opened)
         why = opened.error();
@@ -244,27 +334,11 @@ bool SourceReader::changeDecoder(double place) {
         why = "it doesn't play its sound";
     else if (!next->seek(heldPlace(place)))
         why = "it can't go to the place";
-    {
-        const std::scoped_lock lock{m_shared->mutex};
-        if (m_shared->closed) return false; // both go with the thread
-        if (why.empty()) {
-            std::swap(m_shared->decoder, m_shared->opening);
-            m_shared->seekable = next->seekable();
-        }
-        other = std::move(m_shared->opening);
-    }
-    if (!why.empty()) {
+    if (why.empty()) return takeOpened(*opened);
+    if (dropOpened())
         log::warn("video: '{}' goes on with the decoder it has, the other one doesn't take it: {}",
                   m_shared->source.name, why);
-        return false;
-    }
-    m_decoder = next;
-    m_info.planes = opened->planes;
-    m_loading = m_shared->source.kind == MediaSource::Kind::Url;
-    m_nextLook = 0;
-    m_ended = false;
-    m_stands = 0;
-    return true;
+    return false;
 }
 
 std::optional<std::size_t> SourceReader::changeTrack() {
@@ -277,8 +351,8 @@ std::optional<std::size_t> SourceReader::changeTrack() {
     }
     if (!wanted) return std::nullopt;
     const bool another = *wanted != track && *wanted < m_info.soundTracks.size();
-    if (another && !m_decoder->seekable()) tellRefusal(*m_shared);
-    const bool changed = another && m_decoder->seekable() && m_decoder->chooseSound(*wanted);
+    if (another && !seekable()) tellRefusal(*m_shared);
+    const bool changed = another && seekable() && m_decoder->chooseSound(*wanted);
     const std::scoped_lock lock{m_shared->mutex};
     if (changed) m_shared->soundTrack = *wanted;
     if (m_shared->wantedTrack == wanted) m_shared->wantedTrack.reset();
