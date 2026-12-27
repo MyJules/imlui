@@ -476,10 +476,12 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
         .doc("Starts playing as soon as it is there (`false`), and again whenever `source` changes.")
         .property("controls", &Video::controls, &Video::setControls)
-        .doc("Draws a transport below the picture (`false`), as `AudioPlayer`'s: a play / pause button, the time, a "
-             "position slider, the length, mute, a volume slider where it is wide enough, subtitles where there are "
-             "some, and full screen, from the skin's own controls. After an error its button tries again. `height` "
-             "counts it in.")
+        .doc(
+            "Draws a transport below the picture (`false`), as `AudioPlayer`'s: a play / pause button, the time, a "
+            "position slider, the length, mute, a volume slider where it is wide enough, subtitles where there are "
+            "some, and full screen, from the skin's own controls. After an error its button tries again. The slider is "
+            "disabled then, and for a source that can't seek (a live stream), where it only shows the position. "
+            "`height` counts it in.")
         .property("alt", &Video::alt, &Video::setAlt)
         .doc("The line of text a terminal shows in place of the picture; without it the picture takes no space there. "
              "Not shown in a window.")
@@ -1035,7 +1037,7 @@ void Video::renderControls(const imlui::Frame& frame, float width) {
                                       .position = m_position,
                                       .duration = m_duration,
                                       .enabled = m_playback || m_status == Status::Error,
-                                      .seekable = m_status != Status::Error,
+                                      .seekable = m_status != Status::Error && (!m_playback || m_playback->seekable()),
                                       .volume = m_volume,
                                       .muted = m_muted,
                                       .subtitles = m_subtitlesThere ? std::optional{m_showSubtitles} : std::nullopt,

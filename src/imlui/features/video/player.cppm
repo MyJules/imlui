@@ -69,6 +69,7 @@ public:
     void setSoundTrack(std::optional<std::size_t> track) override;
     void setDecoder(DecoderChoice choice) override;
     void seek(double seconds) override;
+    [[nodiscard]] bool seekable() const override { return m_seekable; }
 
     void update(double now) override;
     Picture present(int maxTextureSize) override;

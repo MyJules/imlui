@@ -455,6 +455,7 @@ TEST_F(PlayerTest, ASourceThatCantSeekPlaysOn) {
     }
     eachTick = {};
     EXPECT_FALSE(s.player->mustReopen());
+    EXPECT_FALSE(s.player->seekable());
     ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
     EXPECT_EQ(s.red, lumaOf(99));
     EXPECT_EQ(s.player->error(), "");
@@ -547,7 +548,7 @@ TEST_F(PlayerTest, AnotherSoundIsRefusedWithTheSeek) {
 
 // Sound alone, a file of it or in a terminal: ready as soon as there is some, and sought again and again.
 TEST_F(PlayerTest, SoundAloneIsReadyAndSeeks) {
-    video->seconds = video->soundSeconds = video->duration = 10;
+    video->seconds = video->soundSeconds = video->duration = 30;
     for (const bool file : {true, false}) {
         SCOPED_TRACE(file);
         video->hasVideo = !file;
@@ -981,6 +982,7 @@ TEST_F(PlayerTest, LoopsASourceThatCantSeekByOpeningItAgain) {
                         ++rounds;
                     }
                     before = now;
+                    if (rounds > 0) EXPECT_FALSE(s.player->seekable()) << "known of each decoder";
                     if (sound && heardTime() > 0) EXPECT_NEAR(std::remainder(now - heardTime(), 1.0), 0, 0.08);
                 };
                 EXPECT_TRUE(playUntil([&] { return rounds == 3; }));
