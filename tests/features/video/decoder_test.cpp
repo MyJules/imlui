@@ -561,6 +561,51 @@ TEST_P(DecoderTest, StopsInTheMiddleOfARead) {
     }
 }
 
+// A script's Video that plays, given the platform's other decoder and back.
+TEST(VideoDecoderChoice, ChangesWhileItPlays) {
+    if (const auto made = platformDecoder(); !made) GTEST_SKIP() << made.error();
+    if (const std::string missing = missingLibraries(); !missing.empty()) GTEST_SKIP() << missing;
+#if defined(__ANDROID__)
+    answerTheSystem();
+#endif
+    if (auto opened = platformDecoder().value()->open(fileSource("plain.mp4")); !opened) GTEST_SKIP() << opened.error();
+    audio::newState();
+    audio::setOffline(true);
+    luaui::clearErrors();
+    {
+        imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
+            .width = 300, .height = 300, .builtins = true, .textureBackend = true, .keepTextures = true}};
+        h.resources().mount("app:/", std::make_shared<DirectoryMount>(videoData));
+        const auto until = [&](const std::string& condition) {
+            for (int i = 0; i < 5000; ++i) {
+                if (h.run("assert(" + condition + ")").empty()) return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                (void)audio::renderOffline(800);
+                runPosted();
+                h.renderFrame("root");
+            }
+            return false;
+        };
+        EXPECT_EQ(h.run("v = Video { 'plain.mp4', playing = true, loop = true, "
+                        "onError = function(_, m) problem = m end }; root = Column { v }"),
+                  "");
+        EXPECT_TRUE(until("v.position > 0.2"));
+        EXPECT_EQ(h.run("first = v.decoding; v.decoder = 'software'"), "");
+        EXPECT_TRUE(until("v.decoding == 'software' and v.position > 0.2"));
+        EXPECT_EQ(h.run("v.decoder = 'auto'"), "");
+        EXPECT_TRUE(until("v.decoding == first"));
+        EXPECT_EQ(h.run("at = v.position"), "");
+        EXPECT_TRUE(until("v.position ~= at"));
+        EXPECT_EQ(h.run("assert(v.playing and not problem, problem)"), "");
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+    shutdownPlayers();
+    EXPECT_EQ(closingThreadCount(), 0U);
+    audio::setOffline(false);
+    runPosted();
+    clearFrameRequests();
+}
+
 // The whole way: a script's Video, this platform's decoder, the pixels on screen.
 TEST_P(DecoderTest, AVideoPlays) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
