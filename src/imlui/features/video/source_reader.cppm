@@ -33,8 +33,8 @@ public:
         Failed   ///< over, after an error
     };
 
-    /// Reads with PlayerState::decoder, made for `choice`. `pace` outlives it: every decoder's.
-    SourceReader(std::shared_ptr<PlayerState> shared, DecoderChoice choice, Pace& pace);
+    /// Reads with PlayerState::decoder, made for `choice`. `pace`: every decoder's. Both outlive it.
+    SourceReader(PlayerState& shared, DecoderChoice choice, Pace& pace);
 
     /// False: over, after an error.
     [[nodiscard]] bool open();
@@ -72,7 +72,7 @@ private:
     /// A place in the video a decoder takes.
     [[nodiscard]] double heldPlace(double place) const;
 
-    std::shared_ptr<PlayerState> m_shared;
+    PlayerState* m_shared;
     Pace* m_pace;
     Decoder* m_decoder; ///< PlayerState::decoder
     DecoderChoice m_choice;
@@ -99,14 +99,14 @@ constexpr double loadedStep = 0.1;
 
 } // namespace
 
-SourceReader::SourceReader(std::shared_ptr<PlayerState> shared, DecoderChoice choice, Pace& pace)
-    : m_shared{std::move(shared)}, m_pace{&pace}, m_decoder{m_shared->decoder.get()}, m_choice{choice} {}
+SourceReader::SourceReader(PlayerState& shared, DecoderChoice choice, Pace& pace)
+    : m_shared{&shared}, m_pace{&pace}, m_decoder{m_shared->decoder.get()}, m_choice{choice} {}
 
 bool SourceReader::open() {
     m_decoder->setPace(m_pace);
     auto opened = m_decoder->open(m_shared->source);
     if (!opened) {
-        tellError(*m_shared, std::move(opened.error()));
+        tellError(*m_shared, opened.error());
         return false;
     }
     if (!m_shared->pictures) {

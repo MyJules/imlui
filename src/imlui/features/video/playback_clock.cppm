@@ -29,7 +29,7 @@ public:
 
     /// Runs from `place` on, which is its time there too. `ring`: the sound from there, once there is any; null for a
     /// source without.
-    void start(double place, std::shared_ptr<SoundRing> ring, double appTime);
+    void start(double place, const std::shared_ptr<SoundRing>& ring, double appTime);
     /// Whether there is sound to follow; false at first.
     void setHasSound(bool has) { m_hasSound = has; }
     /// No output device takes the sound: the app's clock goes on from where it is. False: one may be there by now,
@@ -78,13 +78,13 @@ module :private;
 
 namespace imlui::video {
 
-void PlaybackClock::start(double place, std::shared_ptr<SoundRing> ring, double appTime) {
+void PlaybackClock::start(double place, const std::shared_ptr<SoundRing>& ring, double appTime) {
     m_held.reset();
     m_steady = place;
     m_rounds.assign(1, {.at = place, .place = place});
     m_lastLook = place;
     m_movedAt = appTime;
-    m_ring = std::move(ring);
+    m_ring = ring;
     if (m_ring) m_ring->setRate(m_rate);
 }
 

@@ -68,7 +68,7 @@ void joinFinished() {
 }
 
 void decodeThread(const std::shared_ptr<PlayerState>& shared, DecoderChoice choice) {
-    runFeeder(shared, choice);
+    runFeeder(*shared, choice);
     std::unique_ptr<Decoder> decoder;
     std::unique_ptr<Decoder> opening;
     bool tell = false;

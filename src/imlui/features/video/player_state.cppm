@@ -37,7 +37,7 @@ struct Refusal {
 /// The last to let go destroys it.
 struct PlayerState {
     /// `showsPictures`: Playback::Options::pictures. Main thread.
-    PlayerState(MediaSource from, bool showsPictures)
+    PlayerState(MediaSource&& from, bool showsPictures)
         : source{std::move(from)}, pictures{showsPictures}, decoders{showsPictures} {}
 
     // Not changed once the thread runs.
@@ -101,7 +101,7 @@ void tellThreadToEnd(PlayerState& state);
 /// There is news: asks for a frame of the app's, whose update looks at it.
 void tellMainThread();
 /// Why the video can't be played; "" has a message too. For good, and nobody is told once the player is closed.
-void tellError(PlayerState& state, std::string message);
+void tellError(PlayerState& state, std::string_view message);
 
 // ---- either
 
@@ -148,11 +148,11 @@ void tellThreadToEnd(PlayerState& state) {
 
 void tellMainThread() { post(&askFrameForPlayer); }
 
-void tellError(PlayerState& state, std::string message) {
+void tellError(PlayerState& state, std::string_view message) {
     {
         const std::scoped_lock lock{state.mutex};
         if (state.closed) return; // cancelled: nobody to tell
-        state.error = message.empty() ? "can't play it" : std::move(message);
+        state.error = message.empty() ? "can't play it" : message;
     }
     tellMainThread();
 }

@@ -35,7 +35,7 @@ export namespace imlui::video {
 
 /// The decode thread's work: opens the source with PlayerState::decoder, made for `choice`, and feeds each generation,
 /// until the player is closed or it can't go on. The decoder is still there then.
-void runFeeder(const std::shared_ptr<PlayerState>& shared, DecoderChoice choice);
+void runFeeder(PlayerState& shared, DecoderChoice choice);
 
 /// Whether a picture is left out for the sound's sake, on a PC too slow for every one: getting one ready takes `cost`
 /// seconds of the thread that also feeds the sound, `ahead` is how long what is fed lasts, `sinceLast` how much of the
@@ -73,8 +73,7 @@ constexpr std::size_t keptRounds = 32;
 class Feeder final : public Pace {
 public:
     /// `choice`: what the decoder there was made for.
-    Feeder(std::shared_ptr<PlayerState> shared, DecoderChoice choice)
-        : m_shared{std::move(shared)}, m_reader{m_shared, choice, *this} {}
+    Feeder(PlayerState& shared, DecoderChoice choice) : m_shared{&shared}, m_reader{shared, choice, *this} {}
 
     void run() {
         if (!m_reader.open()) return;
@@ -98,7 +97,7 @@ private:
         std::optional<std::size_t> track{};
     };
 
-    void fail(std::string message);
+    void fail(std::string_view message);
     bool nextGeneration();
     /// Decodes the generation to its end or its successor's start. False: over, after an error.
     bool feed();
@@ -126,7 +125,7 @@ private:
     /// generation is over, or the player.
     bool waitForClock(double time);
 
-    std::shared_ptr<PlayerState> m_shared;
+    PlayerState* m_shared;
     SourceReader m_reader;
     Wishes m_wishes;
     std::uint64_t m_generation = 0;
@@ -166,9 +165,9 @@ bool Feeder::soundFirst() {
 
 double Feeder::late() const { return m_soundAhead ? m_ring->time() - m_offset : -infinite; }
 
-void Feeder::fail(std::string message) {
+void Feeder::fail(std::string_view message) {
     m_failed = true;
-    tellError(*m_shared, std::move(message));
+    tellError(*m_shared, message);
 }
 
 bool Feeder::nextGeneration() {
@@ -259,7 +258,7 @@ bool Feeder::feed() {
         auto item = m_reader.next();
         if (!look()) break; // it may have taken long
         if (!item) {
-            fail(std::move(item.error()));
+            fail(item.error());
             return false;
         }
         const bool goesOn = std::visit(
@@ -451,6 +450,6 @@ bool Feeder::takeEnd() {
 
 } // namespace
 
-void runFeeder(const std::shared_ptr<PlayerState>& shared, DecoderChoice choice) { Feeder{shared, choice}.run(); }
+void runFeeder(PlayerState& shared, DecoderChoice choice) { Feeder{shared, choice}.run(); }
 
 } // namespace imlui::video
