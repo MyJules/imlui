@@ -45,15 +45,14 @@ import imlui.features.audio.service;
 import imlui.features.audio.time_stretch;
 import imlui.features.video.convert;
 import imlui.features.video.decoder;
+import imlui.features.video.decoder_maker;
 import imlui.features.video.frame;
-import imlui.features.video.platform;
 import imlui.features.video.playback_clock;
 import imlui.features.video.playback;
 import imlui.features.video.picture;
 import imlui.features.video.planes;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
-import imlui.features.video.sound_decoder;
 import imlui.features.video.sound_ring;
 import imlui.image.stream_texture;
 import imlui.log;
@@ -169,11 +168,6 @@ private:
     bool m_endedNews = false;
 };
 
-/// `gpu`: DecoderOptions::gpu.
-using DecoderFactory = std::function<std::unique_ptr<Decoder>(bool gpu)>;
-/// Tests: what makes the decoders of the players from now on, on any thread, in platformDecoder()'s place; empty: that
-/// one.
-void setDecoderFactory(DecoderFactory factory);
 /// Whether a picture is left out for the sound's sake, on a PC too slow for every one: getting one ready takes `cost`
 /// seconds of the thread that also feeds the sound, `ahead` is how long what is fed lasts, `sinceLast` how much of the
 /// video passed since the last one shown. Some always come: at most every other moment goes into them.
@@ -233,11 +227,6 @@ double steadySeconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-DecoderFactory& decoderFactory() {
-    static DecoderFactory factory;
-    return factory;
-}
-
 void askFrameForPlayer() { requestFrame(); }
 
 /// Where a chunk's sound ends, in the video.
@@ -245,25 +234,19 @@ double endOf(const SoundChunk& chunk) {
     return chunk.time + static_cast<double>(chunk.samples.size() / sampleCount(1)) / audio::mixRate;
 }
 
-/// IMLUI_VIDEO_DECODING=software: every video as with DecoderChoice::Software, to tell whether a problem is the GPU's.
-bool softwareByEnvironment() {
-    // MSVC's CRT deprecates getenv in favor of _dupenv_s; nothing changes the environment.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    const char* const asked = std::getenv("IMLUI_VIDEO_DECODING");
-#pragma clang diagnostic pop
-    return asked && std::string_view{asked} == "software";
-}
-
 } // namespace
 
 /// What the main thread and the decode thread share; the last to let go destroys it.
 struct Player::Shared {
+    /// `showsPictures`: Options::pictures. Main thread.
+    Shared(MediaSource from, bool showsPictures)
+        : source{std::move(from)}, pictures{showsPictures}, decoders{showsPictures} {}
+
+    // Not changed once the thread runs.
     std::shared_ptr<FrameQueue> queue = std::make_shared<FrameQueue>();
     MediaSource source;
-    bool pictures = true;
-    bool mayUseGpu = true;  ///< there are pictures, and the environment doesn't say otherwise
-    DecoderFactory factory; ///< setDecoderFactory()'s when it was opened
+    bool pictures;
+    DecoderMaker decoders;
 
     std::mutex mutex; ///< guards what follows, but for `finished`
     std::condition_variable changed;
@@ -308,11 +291,6 @@ struct Player::Shared {
 namespace {
 
 using Shared = Player::Shared;
-
-std::unique_ptr<Decoder> makeDecoder(const Shared& shared, DecoderChoice choice) {
-    const bool gpu = shared.mayUseGpu && choice == DecoderChoice::Auto;
-    return withOwnSound(shared.factory ? shared.factory(gpu) : platformDecoder({.gpu = gpu}));
-}
 
 /// What was asked for isn't done, as the source can't seek: a line in the log, the first time.
 void tellRefusal(Shared& shared) {
@@ -592,8 +570,8 @@ bool Feeder::changeDecoder() {
         track = m_shared->soundTrack;
     }
     // Tried once: what fails now fails at the next seek too.
-    if (std::exchange(m_choice, wanted) == wanted || !m_info.hasVideo || !m_shared->mayUseGpu) return false;
-    std::unique_ptr<Decoder> other = makeDecoder(*m_shared, wanted);
+    if (std::exchange(m_choice, wanted) == wanted || !m_info.hasVideo || !m_shared->decoders.mayUseGpu()) return false;
+    std::unique_ptr<Decoder> other = m_shared->decoders.make(wanted);
     Decoder* const next = other.get();
     next->setPace(this);
     {
@@ -985,8 +963,6 @@ void close(const std::shared_ptr<Shared>& shared) {
 
 } // namespace
 
-void setDecoderFactory(DecoderFactory factory) { decoderFactory() = std::move(factory); }
-
 std::size_t closingThreadCount() { return closingThreads().size(); }
 
 void shutdownPlayers() {
@@ -1012,17 +988,13 @@ void shutdownPlayers() {
 }
 
 Player::Player(MediaSource source, const Options& options)
-    : m_shared{std::make_shared<Shared>()}, m_presenter{m_shared->queue}, m_clock{audio::heldRate(options.rate)},
+    : m_shared{std::make_shared<Shared>(std::move(source), options.pictures)}, m_presenter{m_shared->queue}, m_clock{audio::heldRate(options.rate)},
       m_lastUpdate{clockTime()}, m_gain{options.gain}, m_loop{options.loop}, m_decoder{options.decoder} {
-    m_shared->source = std::move(source);
-    m_shared->pictures = options.pictures;
     m_shared->loop = options.loop;
     m_shared->rate = m_clock.rate();
     m_shared->wantedTrack = m_wantedTrack = options.soundTrack;
     m_shared->wantedDecoder = options.decoder;
-    m_shared->mayUseGpu = options.pictures && !softwareByEnvironment();
-    m_shared->factory = decoderFactory();
-    m_shared->decoder = makeDecoder(*m_shared, options.decoder);
+    m_shared->decoder = m_shared->decoders.make(options.decoder);
     start(std::max(0.0, options.start));
     runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared, options.decoder}, .shared = m_shared});
 }
@@ -1222,7 +1194,7 @@ void Player::setSoundTrack(std::optional<std::size_t> track) {
 void Player::setDecoder(DecoderChoice choice) {
     if (choice == m_decoder || !m_error.empty()) return;
     m_decoder = choice;
-    m_decoderPending = m_shared->mayUseGpu; // else both are software
+    m_decoderPending = m_shared->decoders.mayUseGpu(); // else both are software
     command([&](Shared& shared) { shared.wantedDecoder = choice; });
     requestFrame();
 }

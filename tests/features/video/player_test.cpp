@@ -10,6 +10,7 @@ import imgui;
 import imlui.features.audio.mixer;
 import imlui.features.audio.service;
 import imlui.features.video.decoder;
+import imlui.features.video.decoder_maker;
 import imlui.features.video.frame;
 import imlui.features.video.player;
 import imlui.features.video.sound_ring;
