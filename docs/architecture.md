@@ -3932,6 +3932,7 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.playback_clock` | `PlaybackClock`: the time the pictures follow, on the main thread: the sound's (a `SoundRing`), or without any the app's (`advance`), held while paused (`hold`), at the video's rate. `placeAt(time)`: where in the video that is, by the `Round`s of a loop. `look`, `movedAt`: whether it stands. Knows no decoder and no file |
 | `imlui.features.video.decoder_maker` | `DecoderMaker`: which decoder a player gets, by the `DecoderChoice`, `IMLUI_VIDEO_DECODING` and `setDecoderFactory` (tests), as they were when it was opened |
 | `imlui.features.video.player_state` | `PlayerState`: what a player's main thread and its decode thread share under one mutex: what the first wants, what the second did. How each tells the other: `tellThread`, `tellThreadToEnd`, `tellMainThread`, `tellError`, and a `Refusal`, when the source can't go to a place (`tellRefusal`: the log's line) |
+| `imlui.features.video.feeder` | `runFeeder(state, choice)`: the decode thread's work. Pictures into the `FrameQueue` and sound into the `SoundRing`, each where there is room, one generation after the other; the skipping up to a place, the loop, and what gives way on a slow PC (`pictureGivesWay`, the decoder's `Pace`) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once (`PlaybackClock::hold`), where the ring's runs on to the end of what the device had taken. `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
 | `imlui.features.video.subtitles` | `Subtitles::parse(bytes)`: the cues (`Cue`: start, end, parts that look the same) of an `.srt` or `.vtt`; `at(seconds)`, `nextChange(seconds)`. Knows no element and no file |
@@ -3982,8 +3983,10 @@ back at once), the presenter uploads them, and `shaders/picture.slang` converts 
 - **Ending**: `close()` lets a waiting producer return, before its thread is joined. The queue is shared (`shared_ptr`),
   so either side may go first. The cache registry's `video.frames` counts what waits.
 
-**How a video plays.** The main thread says what it wants (playing, a place, loop, hidden) under a short lock; the decode
-thread takes items from the decoder in the order of their times and puts each where there is room, waiting otherwise.
+**How a video plays.** Two threads: the main one has the `Player`, the clock and the presenter, the decode thread the
+feeder and the decoder. The main thread says what it wants (playing, a place, loop, hidden) under a short lock
+(`PlayerState`); the decode thread takes items from the decoder in the order of their times and puts each where there is
+room, waiting otherwise. The audio thread reads the ring, without a lock.
 
 - **The clock is the sound's.** Each read of the ring by the audio thread tells which seconds it handed out, and the
   ring's `time()` goes through them, never past them: a ring that ran dry (a slow connection), a device that stopped
