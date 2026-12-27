@@ -3,11 +3,8 @@
 // (imlui.features.video.video) is its look; a platform adds a Decoder and nothing else, and what sound that can't open
 // the audio feature's decoders play (imlui.features.video.sound_decoder).
 //
-// The clock. With sound that plays, the picture follows it (SoundRing::time()) and never the other way round. Without
-// (no sound track, no output device) the app's clock drives the picture, held while the decoder is late. Both are the
-// video's time and run at its rate: the ring stretches the sound. What is asked for in real time (the next frame, a
-// wait) is divided by it. A pause holds the clock where it is (m_heldClock): the ring's own runs on through the sound
-// the device had already taken.
+// The clock is imlui.features.video.playback_clock's: the sound's, or without any the app's, held while the decoder is
+// late.
 //
 // A decoder slower than the video. One that follows the player's Pace lets the sound go ahead when it is about to run
 // out, and leaves out pictures from key frame to key frame: the sound plays on with fewer pictures, shown late rather
@@ -50,6 +47,7 @@ import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.platform;
+import imlui.features.video.playback_clock;
 import imlui.features.video.playback;
 import imlui.features.video.picture;
 import imlui.features.video.planes;
@@ -107,11 +105,6 @@ public:
     [[nodiscard]] bool mustReopen() const override { return m_atEnd && !m_seekable && m_error.empty(); }
     [[nodiscard]] bool takeStopped() override { return false; } // nobody else does
 
-    /// A stretch of the clock along which the video's time goes on: from the generation's start, then one per loop.
-    struct Round {
-        double at = 0;    ///< on the clock
-        double place = 0; ///< in the video
-    };
     /// The decoder couldn't go where a generation starts.
     struct Refusal {
         double at = 0;      ///< in the video: where what it gave so far ends
@@ -128,9 +121,6 @@ private:
     void command(const std::function<void(Shared&)>& change);
     void takeFeed();
     [[nodiscard]] bool settled() const;
-    [[nodiscard]] bool soundPaces() const { return m_info.hasAudio && !m_silent; }
-    [[nodiscard]] double clock() const;
-    [[nodiscard]] double placeAt(double clock) const;
     void hide();
     void show();
     void followVoice();
@@ -144,6 +134,7 @@ private:
 
     std::shared_ptr<Shared> m_shared;
     FramePresenter m_presenter;
+    PlaybackClock m_clock; ///< silent(): no output device took its sound
     std::shared_ptr<SoundRing> m_ring;
     audio::VoiceId m_voice = 0;
     MediaInfo m_info;
@@ -152,7 +143,6 @@ private:
     // The decoder's word on the generation that plays, as of the last takeFeed().
     double m_fedUntil = 0;
     std::optional<double> m_feedEnd;
-    std::vector<Round> m_rounds;
     std::size_t m_soundTrack = 0;
     std::optional<std::size_t> m_wantedTrack; ///< until the thread did it, or can't
     double m_loaded = 0;
@@ -163,22 +153,16 @@ private:
     std::uint64_t m_generation = 0;
     double m_target = 0;                 ///< where the generation starts
     std::optional<double> m_wantedPlace; ///< the next seek's, waiting for this one's picture
-    double m_steadyClock = 0;            ///< the clock without sound
-    std::optional<double> m_heldClock;   ///< where a pause stopped it, until it plays or seeks
     double m_lastUpdate = 0;
-    double m_lastClock = 0;
-    double m_clockMovedAt = 0; ///< app time
-    double m_startedAt = 0;    ///< app time: the generation, or when it was opened
-    double m_lookAt = 0;       ///< the app time lookAgain() asked for
-    int m_updatesUnseen = 0;   ///< since present()
+    double m_startedAt = 0;  ///< app time: the generation, or when it was opened
+    double m_lookAt = 0;     ///< the app time lookAgain() asked for
+    int m_updatesUnseen = 0; ///< since present()
     float m_gain = 1;
-    double m_rate = 1;
     bool m_opened = false;
     bool m_playing = false;
     bool m_loop = false;
     DecoderChoice m_decoder = DecoderChoice::Auto;
     bool m_decoderPending = false; ///< setDecoder(), until changeDecoder()
-    bool m_silent = false;       ///< no output device took its sound
     bool m_hidden = false;
     bool m_movedHidden = false;  ///< the picture shown isn't the place's any more
     bool m_atEnd = false;
@@ -310,7 +294,7 @@ struct Player::Shared {
     std::string error;
     double fedUntil = 0;
     std::optional<double> end;
-    std::vector<Round> rounds;
+    std::vector<PlaybackClock::Round> rounds;
     std::size_t soundTrack = 0;
     double loaded = 0; ///< Decoder::loadedUntil(), of a URL
     Decoding decoding = Decoding::Unknown; ///< what made the last picture
@@ -1028,13 +1012,12 @@ void shutdownPlayers() {
 }
 
 Player::Player(MediaSource source, const Options& options)
-    : m_shared{std::make_shared<Shared>()}, m_presenter{m_shared->queue}, m_lastUpdate{clockTime()},
-      m_clockMovedAt{m_lastUpdate}, m_gain{options.gain}, m_rate{audio::heldRate(options.rate)}, m_loop{options.loop},
-      m_decoder{options.decoder} {
+    : m_shared{std::make_shared<Shared>()}, m_presenter{m_shared->queue}, m_clock{audio::heldRate(options.rate)},
+      m_lastUpdate{clockTime()}, m_gain{options.gain}, m_loop{options.loop}, m_decoder{options.decoder} {
     m_shared->source = std::move(source);
     m_shared->pictures = options.pictures;
     m_shared->loop = options.loop;
-    m_shared->rate = m_rate;
+    m_shared->rate = m_clock.rate();
     m_shared->wantedTrack = m_wantedTrack = options.soundTrack;
     m_shared->wantedDecoder = options.decoder;
     m_shared->mayUseGpu = options.pictures && !softwareByEnvironment();
@@ -1065,16 +1048,12 @@ void Player::start(double target, bool stays) {
     m_refusal.reset();
     m_atEnd = false;
     m_target = target;
-    m_heldClock.reset();
-    m_steadyClock = target;
     m_fedUntil = target;
     m_feedEnd.reset();
-    m_rounds.assign(1, {.at = target, .place = target});
-    m_lastClock = target;
-    m_clockMovedAt = m_startedAt = clockTime();
+    m_startedAt = clockTime();
     if (m_hidden) m_movedHidden = true;
     m_ring = std::make_shared<SoundRing>(target, audio::isOffline() ? &clockTime : &steadySeconds);
-    m_ring->setRate(m_rate);
+    m_clock.start(target, m_ring, m_startedAt);
     m_generation = m_shared->queue->newGeneration();
     command([&](Shared& shared) {
         shared.generation = m_generation;
@@ -1082,7 +1061,7 @@ void Player::start(double target, bool stays) {
         shared.stays = stays;
         shared.refusal.reset();
         shared.ring = m_ring;
-        shared.silent = m_silent;
+        shared.silent = m_clock.silent();
         shared.clock = target;
         shared.fedUntil = target;
         shared.loaded = target;
@@ -1098,7 +1077,7 @@ void Player::goOnAfter(const Refusal& refusal) {
 }
 
 void Player::fail(std::string message) {
-    m_heldClock = clock();
+    m_clock.hold();
     m_error = std::move(message);
     m_playing = false;
     stopVoice();
@@ -1110,39 +1089,28 @@ void Player::takeFeed() {
         m_opened = true;
         m_startedAt = m_lastUpdate;
         m_info = *m_shared->info;
+        m_clock.setHasSound(m_info.hasAudio);
     }
     if (!m_shared->error.empty() && m_error.empty()) m_error = m_shared->error;
     m_fedUntil = m_shared->fedUntil;
     m_feedEnd = m_shared->end;
-    m_rounds = m_shared->rounds;
+    m_clock.setRounds(m_shared->rounds);
     m_soundTrack = m_shared->soundTrack;
     m_wantedTrack = m_shared->wantedTrack;
     m_loaded = m_shared->loaded;
     m_decoding = m_shared->decoding;
     m_seekable = m_shared->seekable;
     m_refusal = m_shared->refusal;
-    if (m_feedEnd && m_info.duration <= 0) m_info.duration = placeAt(*m_feedEnd);
-    m_shared->clock = clock();
+    if (m_feedEnd && m_info.duration <= 0) m_info.duration = m_clock.placeAt(*m_feedEnd);
+    m_shared->clock = m_clock.now();
     if (m_shared->clock >= m_shared->wakeAt) m_shared->changed.notify_all();
-}
-
-double Player::clock() const {
-    if (m_heldClock) return *m_heldClock;
-    return soundPaces() && m_ring ? m_ring->time() : m_steadyClock;
-}
-
-double Player::placeAt(double clock) const {
-    Round now = m_rounds.empty() ? Round{} : m_rounds.front();
-    for (const Round& round : m_rounds)
-        if (round.at <= clock) now = round;
-    return now.place + std::max(0.0, clock - now.at);
 }
 
 double Player::position() const {
     if (m_wantedPlace) return *m_wantedPlace;
     if (!m_opened) return m_target;
     if (m_atEnd) return m_info.duration;
-    const double place = placeAt(clock());
+    const double place = m_clock.placeAt(m_clock.now());
     if (m_info.duration <= 0) return place;
     // A silent one that isn't seen runs on past the round the decoder waits in.
     if (m_hidden && m_loop && place > m_info.duration) return std::fmod(place, m_info.duration);
@@ -1160,7 +1128,7 @@ double Player::loadedUntil() const {
 Player::Status Player::status() const {
     if (!m_error.empty()) return Status::Error;
     if (!m_opened) return Status::Loading;
-    if (m_playing && !m_hidden && m_lastUpdate - m_clockMovedAt > bufferingAfter) return Status::Buffering;
+    if (m_playing && !m_hidden && m_lastUpdate - m_clock.movedAt() > bufferingAfter) return Status::Buffering;
     if (!settled() && m_lastUpdate - m_startedAt > bufferingAfter) return Status::Buffering;
     return Status::Ready;
 }
@@ -1188,16 +1156,16 @@ void Player::seek(double seconds) {
 
 void Player::setPlaying(bool playing) {
     if (playing == m_playing || !m_error.empty()) return;
-    const bool wasSilent = m_silent;
+    const bool wasSilent = m_clock.silent();
     const double place = position();
     if (playing)
-        m_heldClock.reset();
+        m_clock.release();
     else
-        m_heldClock = clock();
+        m_clock.hold();
     m_playing = playing;
-    m_clockMovedAt = clockTime();
+    m_clock.setMovedAt(clockTime());
     if (playing) {
-        m_silent = false; // an output may be there by now
+        m_clock.setSilent(false); // an output may be there by now
         if (m_opened && m_info.duration > 0 && place >= m_info.duration - beforeEnd)
             start(0);
         else if (wasSilent)
@@ -1219,7 +1187,7 @@ void Player::setLoop(bool loop) {
     takeFeed();
     if (!m_seekable) return; // it ends then
     // Decoded past the video's end already, the other way: again from here.
-    if (loop ? m_feedEnd.has_value() : m_rounds.back().at > clock()) start(place);
+    if (loop ? m_feedEnd.has_value() : m_clock.lastRound().at > m_clock.now()) start(place);
 }
 
 void Player::setGain(float gain) {
@@ -1229,9 +1197,8 @@ void Player::setGain(float gain) {
 
 void Player::setRate(double rate) {
     rate = audio::heldRate(rate);
-    if (rate == m_rate) return;
-    m_rate = rate;
-    m_ring->setRate(rate);
+    if (rate == m_clock.rate()) return;
+    m_clock.setRate(rate);
     command([&](Shared& shared) { shared.rate = rate; });
     requestFrame(); // the next picture is due at another time
 }
@@ -1278,15 +1245,14 @@ void Player::stopVoice() {
 }
 
 void Player::goSilent() {
-    m_steadyClock = clock();
-    m_silent = true;
+    m_clock.setSilent(true);
     stopVoice();
     command([](Shared& shared) { shared.silent = true; });
 }
 
 /// The voice is there while it plays: a paused one's would hold the ring, and a new one goes on in it as well.
 void Player::followVoice() {
-    if (!m_playing || !soundPaces()) {
+    if (!m_playing || !m_clock.soundPaces()) {
         stopVoice();
         return;
     }
@@ -1311,16 +1277,14 @@ void Player::followVoice() {
 /// Without sound: the clock goes on, no further than the pictures that came unless nobody sees them and it can seek to
 /// where it got.
 void Player::advance(double seconds) {
-    if (!m_playing || soundPaces() || seconds <= 0) return;
-    const double next = m_steadyClock + seconds * m_rate;
-    m_steadyClock = m_hidden && m_seekable ? next : std::clamp(m_fedUntil, m_steadyClock, next);
+    if (m_playing) m_clock.advance(seconds, m_hidden && m_seekable ? infinite : m_fedUntil);
 }
 
 /// Where the clock ends; infinite when it isn't known or doesn't.
 double Player::end() const {
     if (m_feedEnd) return *m_feedEnd;
-    if (m_loop || soundPaces() || !m_hidden || m_info.duration <= 0) return infinite;
-    return m_rounds.back().at + m_info.duration - m_rounds.back().place; // the decoder waits: it won't say
+    if (m_loop || m_clock.soundPaces() || !m_hidden || m_info.duration <= 0) return infinite;
+    return m_clock.lastRound().at + m_info.duration - m_clock.lastRound().place; // the decoder waits: it won't say
 }
 
 void Player::finishAtEnd() {
@@ -1336,7 +1300,7 @@ void Player::hide() {
     m_hidden = true;
     m_movedHidden = m_playing || !settled();
     command([](Shared& shared) { shared.hidden = true; });
-    if (soundPaces() && m_playing) m_shared->queue->clear();
+    if (m_clock.soundPaces() && m_playing) m_shared->queue->clear();
 }
 
 void Player::show() {
@@ -1345,12 +1309,12 @@ void Player::show() {
     m_hidden = false;
     command([](Shared& shared) { shared.hidden = false; });
     if (!m_opened || !m_error.empty() || !std::exchange(m_movedHidden, false)) return;
-    if (soundPaces() && m_playing) {
+    if (m_clock.soundPaces() && m_playing) {
         m_shared->queue->clear();
         m_presenter.showNextAtOnce();
         return;
     }
-    if (!m_seekable && !soundPaces()) return; // its clock and its pictures waited
+    if (!m_seekable && !m_clock.soundPaces()) return; // its clock and its pictures waited
     start(place);
     m_atEnd = atEnd;
 }
@@ -1365,7 +1329,7 @@ void Player::update(double now) {
         return;
     }
     if (!m_opened) {
-        m_clockMovedAt = now;
+        m_clock.setMovedAt(now);
         return;
     }
     if (m_refusal) goOnAfter(Refusal{*m_refusal});
@@ -1376,8 +1340,7 @@ void Player::update(double now) {
     // To tell that it waits for its picture, which wakes the app itself when it comes.
     if (!settled() && now - m_startedAt <= bufferingAfter) lookAgain(m_startedAt + bufferingAfter + 0.01 - now);
     if (!m_playing) return; // nothing moves: no frames
-    const double clockNow = clock();
-    if (clockNow != std::exchange(m_lastClock, clockNow)) m_clockMovedAt = now;
+    const double clockNow = m_clock.look(now);
     if (clockNow >= end() - FrameQueue::dueTolerance) {
         finishAtEnd();
         return;
@@ -1390,7 +1353,7 @@ void Player::update(double now) {
     // One frame, at the end: as soon as it is known, or when the file says.
     double left = end() - clockNow;
     if (!std::isfinite(left) && !m_loop && m_info.duration > 0) left = m_info.duration - position();
-    if (std::isfinite(left)) lookAgain(std::max(left / m_rate, positionInterval));
+    if (std::isfinite(left)) lookAgain(std::max(left / m_clock.rate(), positionInterval));
 }
 
 Playback::Picture Player::present(int maxTextureSize) {
@@ -1429,7 +1392,7 @@ void Player::present() {
     m_updatesUnseen = 0;
     if (m_hidden) show();
     if (!m_error.empty() || !m_opened) return;
-    const double clockNow = clock();
+    const double clockNow = m_clock.now();
     m_presenter.present(clockNow, false);
     if (!m_presenter.error().empty()) {
         fail("its picture can't be shown: " + m_presenter.error());
@@ -1438,8 +1401,8 @@ void Player::present() {
     }
     if (m_wantedPlace && settled()) requestFrame();
     if (!m_playing) return;
-    const double next = m_shared->queue->secondsUntilNext(clockNow) / m_rate;
-    if (m_clockMovedAt != m_lastUpdate)
+    const double next = m_shared->queue->secondsUntilNext(clockNow) / m_clock.rate();
+    if (m_clock.movedAt() != m_lastUpdate)
         lookAgain(heldInterval);
     else if (next < positionInterval)
         requestFrameAfter(next);
@@ -1454,6 +1417,6 @@ void Player::lookAgain(double seconds) {
     requestFrameAfter(m_lookAt - m_lastUpdate);
 }
 
-double Player::soundAhead() const { return soundPaces() ? m_ring->writtenUntil() - m_ring->handedUntil() : 0; }
+double Player::soundAhead() const { return m_clock.soundPaces() ? m_ring->writtenUntil() - m_ring->handedUntil() : 0; }
 
 } // namespace imlui::video
