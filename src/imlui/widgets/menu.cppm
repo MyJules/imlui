@@ -46,12 +46,15 @@ void popMenuBox();
 /// at its left when the right has no room: ImGui's own covers the menu's last ItemInnerSpacing.x, and its scrollbar.
 /// The pointer crosses the gap freely: ImGui closes a submenu only while the pointer is over its menu and not on the
 /// way to it, and in the gap it is over neither.
-bool beginSubmenu(const char* label, float right, float gap);
+///
+/// `enabled`: false keeps the submenu closed. ImGui opens one on hover under BeginDisabled() alone too, so a skin whose
+/// row is disabled says it here.
+bool beginSubmenu(const char* label, float right, float gap, bool enabled = true);
 /// The same for a row the skin draws itself: BeginMenu's item is invisible and covers [a, b] (screen pixels), the
 /// submenu's top edge is at the screen y `top` (ImGui's own is the window padding above the item's text). The style
 /// of the submenu's window is the caller's to push, its padding included. Leaves the menu's cursor below the row, and
 /// the menu no wider than it.
-bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap);
+bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap, bool enabled = true);
 /// The width ImGui gives a submenu's row of `label` (its label and mark columns), for a skin that lets ImGui draw it.
 [[nodiscard]] float submenuRowWidth(const char* label);
 
@@ -104,7 +107,7 @@ void popMenuBox() {
     layout::popBox();
 }
 
-bool beginSubmenu(const char* label, float right, float gap) {
+bool beginSubmenu(const char* label, float right, float gap, bool enabled) {
     ImGuiWindow* parent = ImGui::GetCurrentWindow();
     const float workRight = parent->WorkRect.Max.x, scrollbar = parent->ScrollbarSizes.x;
     parent->WorkRect.Max.x = std::min(workRight, right);
@@ -112,14 +115,14 @@ bool beginSubmenu(const char* label, float right, float gap) {
     // negative one is a gap. Only the placement reads it here (a menu's window has no title bar).
     parent->ScrollbarSizes.x = 0.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, {-gap, ImGui::GetStyle().ItemInnerSpacing.y});
-    const bool open = ImGui::BeginMenu(imguiLabel(label).c_str());
+    const bool open = ImGui::BeginMenu(imguiLabel(label).c_str(), enabled);
     ImGui::PopStyleVar();
     parent->ScrollbarSizes.x = scrollbar;
     parent->WorkRect.Max.x = workRight;
     return open;
 }
 
-bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap) {
+bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap, bool enabled) {
     ImGuiWindow* parent = ImGui::GetCurrentWindow();
     const ImVec2 max = parent->DC.CursorMaxPos;
     const ImRect clip = parent->ClipRect;
@@ -134,7 +137,7 @@ bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float ga
                                 ImGuiCol_NavCursor};
     for (const ImGuiCol color : hidden)
         ImGui::PushStyleColor(color, ImVec4{0, 0, 0, 0});
-    const bool open = beginSubmenu(label, b.x, gap);
+    const bool open = beginSubmenu(label, b.x, gap, enabled);
     ImGui::PopStyleColor(static_cast<int>(hidden.size()));
     ImGui::PopStyleVar();
     // ImGui::PopClipRect() would pop the submenu's, the current window now.

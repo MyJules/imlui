@@ -1935,8 +1935,8 @@ width, and the menu shrinks back when its rows get shorter.
 
 A submenu lies beside the menu it opens from and covers nothing of it: at its right, or at its left when the right has
 no room, edge to edge. `theme { tokens = { submenuGap = 8 } }` sets a gap between them
-([Tokens](theming.md#tokens)); the pointer crosses it without the submenu closing. It starts at its row, and moves up
-when the bottom edge is too near.
+([Tokens](theming.md#tokens)); the pointer crosses it without the submenu closing. Its top is at its row's,
+and it moves up when the bottom edge is too near.
 
 | `Menu` prop | Type | Default | Notes |
 |---|---|---|---|

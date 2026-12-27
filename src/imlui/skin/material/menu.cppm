@@ -36,8 +36,9 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth);
 /// Full-width divider between menu rows.
 void menuDivider();
 /// Begins a menu-bar menu (`label` is its title) or, inside a menu, a submenu, with the menu styling; its content is
-/// in a menu box at least `minWidth` wide. The menu bar keeps its own item spacing. Returns true while open; then call
-/// endMenu().
+/// in a menu box at least `minWidth` wide. A submenu's row is a menuItem() row with a trailing arrow (Material Web's
+/// sub-menu: 24dp, onSurfaceVariant), which keeps its hover layer while the submenu is open. The menu bar keeps its own
+/// item spacing. Returns true while open; then call endMenu().
 bool beginMenu(const char* label, float minWidth);
 void endMenu();
 /// Begins a dropdown-style popup anchored to [a, b] (below it, kept inside the main viewport), at least `minWidth`
@@ -58,17 +59,51 @@ void popMenuStyle();
 
 namespace {
 
-/// A submenu row's ImGui BeginMenu (`label`), as an invisible item over [p.x + x0, p.x + w] x [p.y, p.y + h]: the menu
-/// styling, the submenu's top at the row's (Material Web's sub-menu: its start corners at the row's end corners).
-/// Leaves the parent's cursor at the next row.
-bool beginMenuItemOver(const char* label, ImVec2 p, float x0, float w, float h) {
+/// A menu row's leading icon slot, with the space after it: a row's label starts there while the menu has a checkable
+/// row (or the row an icon).
+float leadWidth() { return dp(24) + dp(12); }
+
+/// The part of the row at `p`, `w` x `h`, that opens a submenu: from `x0` (0: the whole row) to the row's end. ImGui's
+/// BeginMenu (`label`) under it is invisible, with the menu styling; the part's state layer, its arrow, `pad` from the
+/// row's end, and its focus ring are drawn here (`dis`: the row is disabled, and stays closed). The submenu's top is at
+/// the row's (Material Web's sub-menu: its start corner at the row's end corner). Leaves the parent's cursor at the
+/// next row; returns whether the submenu is open.
+bool submenuPart(const char* label, ImVec2 p, float x0, float w, float h, float pad, bool dis) {
+    const Scheme& s = widgets::scheme();
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 a{p.x + x0, p.y}, b{p.x + w, p.y + h};
+    const ImGuiID hoveredBefore = g.HoveredId;
+
     pushMenuStyle();
     ImGui::PopStyleVar(); // beginSubmenuOver() has its own item spacing
-    const bool open = widgets::beginSubmenuOver(label, {p.x + x0, p.y}, {p.x + w, p.y + h}, p.y, submenuGap());
+    const bool open = widgets::beginSubmenuOver(label, a, b, p.y, submenuGap(), !dis);
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
+
+    // Open, the part keeps its hover layer; the last item is then the child menu, not the part. BeginMenu never holds
+    // its item active: pressed is the button down over it.
+    const bool pressed = g.HoveredId != 0 && g.HoveredId != hoveredBefore && ImGui::IsMouseHoveringRect(a, b, false) &&
+                         ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const bool hovered = open || ImGui::IsItemHovered();
+    const bool focused = !open && widgets::focusVisible();
+    if ((hovered || pressed) && !dis)
+        draw::fillRoundRect(dl, a, b, 0.0f,
+                            s.onSurface.withAlpha(pressed ? look().pressedOpacity : look().hoverOpacity));
+    draw::drawIcon(dl, "chevron_right", {b.x - pad - dp(12), p.y + h * 0.5f}, 24.0f,
+                   dis ? md::disabledContent() : s.onSurfaceVariant);
+    if (focused) {
+        const float in = focusRingOffset() + focusRingWidth();
+        focusRing(dl, {a.x + in, a.y + in}, {b.x - in, b.y - in}, 0.0f);
+    }
     return open;
+}
+
+/// The content of a menu that opened: its rows touch, in a menu box at least `minWidth` wide.
+void beginMenuContent(float minWidth) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    widgets::pushMenuBox(minWidth);
 }
 
 } // namespace
@@ -109,7 +144,7 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     const std::string_view icon = o.checkable && o.checked ? std::string_view{"check"} : o.icon;
     const float textW = std::max(draw::measure(TextStyle::BodyLarge, o.label).x,
                                  two ? draw::measure(TextStyle::BodyMedium, o.supporting).x : 0.0f);
-    float natural = pad + (lead ? dp(24) + dp(12) : 0.0f) + textW + pad;
+    float natural = pad + (lead ? leadWidth() : 0.0f) + textW + pad;
     if (!o.keys.empty()) natural += dp(32) + draw::measure(TextStyle::LabelLarge, o.keys).x;
     natural = std::max(natural, dp(160));
     const float w = layout::claimWidth(natural);
@@ -132,7 +167,7 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     if (lead) {
         draw::drawIcon(dl, icon, {x + dp(12), cy}, 24.0f,
                        dis ? md::disabledContent() : (o.selected ? fg : s.onSurfaceVariant));
-        x += dp(24) + dp(12);
+        x += leadWidth();
     }
     if (two) {
         // The label and its supporting text (bodyMedium, onSurfaceVariant) as one block, centered in the row.
@@ -163,9 +198,8 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     // The chevron part: the 24dp chevron with the row's padding on each side, after a 1dp divider.
     const float trigger = dp(24) + 2.0f * pad, line = dp(1);
     const std::string_view text = widgets::visibleLabel(label);
-    const bool lead = widgets::menuHasChecks();
-    const float natural = std::max(dp(160), pad + (lead ? dp(24) + dp(12) : 0.0f) +
-                                                draw::measure(TextStyle::BodyLarge, text).x + pad + line + trigger);
+    const float start = pad + (widgets::menuHasChecks() ? leadWidth() : 0.0f);
+    const float natural = std::max(dp(160), start + draw::measure(TextStyle::BodyLarge, text).x + pad + line + trigger);
     const float w = layout::claimWidth(natural);
     const float mainW = w - trigger - line;
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -183,28 +217,15 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     const bool dis = widgets::itemDisabled();
     const bool mainFocused = widgets::focusVisible();
     ImGui::PopID();
-    const bool open = beginMenuItemOver(label, p, mainW + line, w, h);
-    // Open, the chevron part keeps its hover layer; the last item is then the child menu, not the part.
-    const bool partHovered = open || ImGui::IsItemHovered();
-    const bool partFocused = !open && widgets::focusVisible();
+    const bool open = submenuPart(label, p, mainW + line, w, h, pad, dis);
 
     const float cy = p.y + h * 0.5f;
-    const ImVec2 t{p.x + mainW + line, p.y};
-    if (partHovered && !dis) draw::fillRoundRect(dl, t, {p.x + w, p.y + h}, 0.0f, s.onSurface.withAlpha(look().hoverOpacity));
-    const Color fg = dis ? md::disabledContent() : s.onSurface;
-    const float x = p.x + pad + (lead ? dp(24) + dp(12) : 0.0f);
-    draw::drawTextV(dl, TextStyle::BodyLarge, x, cy, fg, text);
+    draw::drawTextV(dl, TextStyle::BodyLarge, p.x + start, cy, dis ? md::disabledContent() : s.onSurface, text);
     draw::vLine(dl, p.x + mainW, cy - dp(12), cy + dp(12), dis ? md::disabledContent() : s.outlineVariant, line);
-    draw::drawIcon(dl, "chevron_right", {t.x + trigger * 0.5f, cy}, 24.0f,
-                   dis ? md::disabledContent() : s.onSurfaceVariant);
     const float in = focusRingOffset() + focusRingWidth();
     if (mainFocused) focusRing(dl, {p.x + in, p.y + in}, {p.x + mainW - in, p.y + h - in}, 0.0f);
-    if (partFocused) focusRing(dl, {t.x + in, p.y + in}, {p.x + w - in, p.y + h - in}, 0.0f);
 
-    if (open) {
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-        widgets::pushMenuBox(minWidth);
-    }
+    if (open) beginMenuContent(minWidth);
     return {open, clicked};
 }
 
@@ -217,23 +238,31 @@ void menuDivider() {
 }
 
 bool beginMenu(const char* label, float minWidth) {
-    pushMenuStyle();
-    ImGui::PopStyleVar(); // keep the menubar's own item spacing
-    // ImGui draws the title (in a menu bar) or the row (in a menu): the text verbatim, a "##" in it too.
-    bool open = false;
-    if (ImGui::GetCurrentWindow()->DC.MenuBarAppending) {
-        open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
-    } else {
-        const float w = layout::claimWidth(widgets::submenuRowWidth(label));
-        open = widgets::beginSubmenu(label, ImGui::GetCursorScreenPos().x + w, submenuGap());
+    if (ImGui::GetCurrentContext()->CurrentWindow->DC.MenuBarAppending) {
+        pushMenuStyle();
+        ImGui::PopStyleVar(); // keep the menubar's own item spacing
+        // ImGui draws the title: the text verbatim, a "##" in it too.
+        const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+        if (open) windows::note(); // the menu's window, the element's
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor(2);
+        if (open) beginMenuContent(minWidth);
+        return open;
     }
-    if (open) windows::note(); // the submenu's window, the element's
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
-    if (open) {
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-        widgets::pushMenuBox(minWidth);
-    }
+
+    // A submenu's row: a menuItem() row that opens the submenu, with an arrow at its end.
+    const float h = controlHeight(8), pad = controlPadding(12);
+    const std::string_view text = widgets::visibleLabel(label);
+    const float start = pad + (widgets::menuHasChecks() ? leadWidth() : 0.0f);
+    const float natural = std::max(dp(160), start + draw::measure(TextStyle::BodyLarge, text).x + pad + dp(24) + pad);
+    const float w = layout::claimWidth(natural);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool dis = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+    const bool open = submenuPart(label, p, 0.0f, w, h, pad, dis);
+    draw::drawTextV(dl, TextStyle::BodyLarge, p.x + start, p.y + h * 0.5f,
+                    dis ? md::disabledContent() : widgets::scheme().onSurface, text);
+    if (open) beginMenuContent(minWidth);
     return open;
 }
 
@@ -251,10 +280,7 @@ bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) 
     if (open) windows::note(); // the menu's window, the element's
     popMenuStyle();
     widgets::trackAnchoredPopup(popup, open);
-    if (open) {
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-        widgets::pushMenuBox(minWidth);
-    }
+    if (open) beginMenuContent(minWidth);
     return open;
 }
 
