@@ -589,7 +589,7 @@ every size is Material 3's.
 
 | Token | Under Material |
 |---|---|
-| `controlHeight` | Buttons (40dp), segmented buttons, the checkbox, radio button and switch rows (and their state layer); `+ 8dp`: the icon button's touch target (its container is `controlHeight`), a button's minimum width, menu rows (48dp; 64dp with `supportingText`, `+ 24dp`), tabs (48dp), a `Section` header (48dp; 64dp with `supportingText`, `+ 24dp`); `+ 16dp`: text fields, spin boxes, combo boxes and color pickers (56dp), one-line list items (56dp; two-line 72dp, `+ 32dp`), navigation drawer items (56dp), the FAB (56dp), table headers; `+ 24dp`: tabs with icons (64dp). |
+| `controlHeight` | Buttons (40dp), segmented buttons, the checkbox, radio button and switch rows (and their state layer); `+ 8dp`: the icon button's touch target (its container is `controlHeight`), a button's minimum width, menu rows, a submenu's too (48dp; 64dp with `supportingText`, `+ 24dp`), tabs (48dp), a `Section` header (48dp; 64dp with `supportingText`, `+ 24dp`); `+ 16dp`: text fields, spin boxes, combo boxes and color pickers (56dp), one-line list items (56dp; two-line 72dp, `+ 32dp`), navigation drawer items (56dp), the FAB (56dp), table headers; `+ 24dp`: tabs with icons (64dp). |
 | `compactHeight` | Chips (32dp). |
 | `controlRadius` | Buttons, icon buttons, segmented buttons and navigation drawer items. At half of `controlHeight` or more (Material's 20 of 40) the corners are full: a pill (a circle for icon buttons) whatever the control's actual height. The other corners follow `shape` (chips `small`, cards and list items `medium`, text fields and menus `extraSmall`, the FAB `large`). |
 | `overlayRadius` | Dialogs. Its default is `shape.extraLarge`, so `shape` still sets it. |
@@ -1383,5 +1383,9 @@ and shows a focus rectangle for keyboard focus (see [The Fluent design](#the-flu
   indicator, a 3dp ring in `secondary` 2dp outside it, while the focus came from the keyboard (not after a click), and
   with it comes before an app's [`Shortcut`](elements.md#shortcut) on its keys;
   text fields and menu items show ImGui's nav rectangle in the same color.
+- **Submenus.** The row of a `Menu` inside a menu is a `MenuItem`'s row: as high, with its paddings, `bodyLarge` label,
+  check mark slot, state layers and disabled colors, and a trailing 24dp `chevron_right` in `onSurfaceVariant` (Material
+  Web's sub-menu), the row's padding from its end. It keeps the hover layer while its submenu is open. A `split` one has
+  a divider before the arrow. The submenu's top is at the row's, its side `submenuGap` from the menu's edge.
 - **Focus and selection.** Text fields switch to `primary` (or `error`) for the indicator, label and caret.
   Selected list, navigation and segmented items use `secondaryContainer` / `onSecondaryContainer`.

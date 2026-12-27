@@ -164,10 +164,8 @@ protected:
         const float top = open(depth)->Pos.y;
         if (fluent())
             EXPECT_NEAR(top, row.Min.y + dp(1.0f), 1.0f); // the row's highlight
-        else if (split())
-            EXPECT_NEAR(top, row.Min.y, 1.0f);
         else
-            EXPECT_NEAR(top, row.Min.y - dp(8.0f), 1.0f); // ImGui's row: its text and the first row's menu padding
+            EXPECT_NEAR(top, row.Min.y, 1.0f);
     }
     /// Moves the pointer to `to` in steps of `step` pixels, a frame each: a hand's way there.
     void travel(ImVec2 to, float step = 8.0f) {
@@ -189,6 +187,7 @@ protected:
         EXPECT_NEAR(open(0)->Size.x, row.GetWidth(), 1.0f);
         const ImRect sub = rect(name + "Sub");
         EXPECT_NEAR(sub.GetWidth(), row.GetWidth(), 1.0f);
+        EXPECT_NEAR(sub.GetHeight(), row.GetHeight(), 1.0f);
         hover(sub);
         ASSERT_NO_FATAL_FAILURE(expectBeside(0, left));
         EXPECT_NEAR(open(0)->Size.x, row.GetWidth(), 1.0f);
