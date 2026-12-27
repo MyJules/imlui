@@ -1,6 +1,6 @@
 // Tests for the platform's own decoder (imlui.features.video.platform) on tiny files (data/, README.md there): what
 // they hold, each picture's color and time, seeks, sound, a turned video, bytes instead of a file, errors; and a Video
-// that plays one. Offline sound. Skipped where the platform has no decoder. On Windows all of it twice, on the GPU (where
+// that plays one. Offline sound. Skipped where the platform has no decoder. All of it twice, on the GPU (where
 // it can, else what is there instead: gpu_decoder_test.cpp has what is the GPU's own) and in software.
 #include <gtest/gtest.h>
 
@@ -175,12 +175,8 @@ protected:
     std::string why;
 };
 
-#if defined(_WIN32)
-INSTANTIATE_TEST_SUITE_P(Windows, DecoderTest, ::testing::Bool(),
+INSTANTIATE_TEST_SUITE_P(Platform, DecoderTest, ::testing::Bool(),
                          [](const auto& param) { return param.param ? "Gpu" : "Software"; });
-#else
-INSTANTIATE_TEST_SUITE_P(Platform, DecoderTest, ::testing::Values(true), [](const auto&) { return "Default"; });
-#endif
 
 } // namespace
 
@@ -222,6 +218,7 @@ TEST_P(DecoderTest, GivesEachPictureAndTheSound) {
     EXPECT_NEAR(static_cast<double>(h.soundFrames), audio::mixRate, audio::mixRate * 0.06);
     EXPECT_GT(h.peak, 0.05F);
     EXPECT_LT(h.peak, 0.3F);
+    if (!GetParam()) EXPECT_EQ(decoder->decoding(), Decoding::Software);
 }
 
 // 90 rows, stored as 96: the padding isn't shown, and U and V are found after it. The first picture is stored two
@@ -564,10 +561,55 @@ TEST_P(DecoderTest, StopsInTheMiddleOfARead) {
     }
 }
 
+// A script's Video that plays, given the platform's other decoder and back.
+TEST(VideoDecoderChoice, ChangesWhileItPlays) {
+    if (const auto made = platformDecoder(); !made) GTEST_SKIP() << made.error();
+    if (const std::string missing = missingLibraries(); !missing.empty()) GTEST_SKIP() << missing;
+#if defined(__ANDROID__)
+    answerTheSystem();
+#endif
+    if (auto opened = platformDecoder().value()->open(fileSource("plain.mp4")); !opened) GTEST_SKIP() << opened.error();
+    audio::newState();
+    audio::setOffline(true);
+    luaui::clearErrors();
+    {
+        imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
+            .width = 300, .height = 300, .builtins = true, .textureBackend = true, .keepTextures = true}};
+        h.resources().mount("app:/", std::make_shared<DirectoryMount>(videoData));
+        const auto until = [&](const std::string& condition) {
+            for (int i = 0; i < 5000; ++i) {
+                if (h.run("assert(" + condition + ")").empty()) return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                (void)audio::renderOffline(800);
+                runPosted();
+                h.renderFrame("root");
+            }
+            return false;
+        };
+        EXPECT_EQ(h.run("v = Video { 'plain.mp4', playing = true, loop = true, "
+                        "onError = function(_, m) problem = m end }; root = Column { v }"),
+                  "");
+        EXPECT_TRUE(until("v.position > 0.2"));
+        EXPECT_EQ(h.run("first = v.decoding; v.decoder = 'software'"), "");
+        EXPECT_TRUE(until("v.decoding == 'software' and v.position > 0.2"));
+        EXPECT_EQ(h.run("v.decoder = 'auto'"), "");
+        EXPECT_TRUE(until("v.decoding == first"));
+        EXPECT_EQ(h.run("at = v.position"), "");
+        EXPECT_TRUE(until("v.position ~= at"));
+        EXPECT_EQ(h.run("assert(v.playing and not problem, problem)"), "");
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+    shutdownPlayers();
+    EXPECT_EQ(closingThreadCount(), 0U);
+    audio::setOffline(false);
+    runPosted();
+    clearFrameRequests();
+}
+
 // The whole way: a script's Video, this platform's decoder, the pixels on screen.
 TEST_P(DecoderTest, AVideoPlays) {
     if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
-    setDecoderFactory(&another);
+    setDecoderFactory([](bool) { return another(); });
     audio::newState();
     audio::setOffline(true);
     luaui::clearErrors();

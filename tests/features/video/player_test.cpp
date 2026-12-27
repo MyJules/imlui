@@ -55,7 +55,7 @@ protected:
     void SetUp() override {
         audio::newState();
         audio::setOffline(true);
-        setDecoderFactory([this] { return std::make_unique<FakeDecoder>(video); });
+        setDecoderFactory([this](bool gpu) { return std::make_unique<FakeDecoder>(video, gpu); });
         frame();
         runPosted();
         clearFrameRequests();
@@ -648,6 +648,124 @@ TEST_F(PlayerTest, SwitchesItsSoundWhilePaused) {
     ASSERT_TRUE(playUntil([&] { return heardTime() >= 0; }));
     EXPECT_EQ(heardTrack(), 0);
     EXPECT_NEAR(heardTime(), at + step, 0.01);
+}
+
+TEST_F(PlayerTest, GoesOnWithAnotherDecoder) {
+    video->hasGpu = patient = true;
+    video->seconds = video->soundSeconds = video->duration = 3;
+    video->soundTracks.resize(2);
+    Seen& s = openReady({.rate = 1.5, .soundTrack = 1});
+    EXPECT_EQ(s.player->decoding(), Decoding::Gpu);
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.6; }));
+    s.player->setDecoder(DecoderChoice::Software);
+    s.player->setDecoder(DecoderChoice::Software); // once is enough
+    double last = s.player->position();
+    eachTick = [&] {
+        EXPECT_GE(s.player->position(), last - 0.001);
+        EXPECT_LE(s.player->position(), last + 0.1);
+        last = s.player->position();
+        EXPECT_GE(pictureTime(s), 0.5) << "the picture stays until the other decoder's";
+    };
+    ASSERT_TRUE(playUntil([&] { return s.player->decoding() == Decoding::Software; }));
+    EXPECT_LT(s.player->position(), 0.8);
+    EXPECT_TRUE(s.player->playing());
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 1.2; }));
+    EXPECT_NEAR(pictureTime(s), s.player->position(), 0.1);
+    EXPECT_EQ(heardTrack(), 1);
+    EXPECT_EQ(s.player->soundTrack(), 1U);
+    EXPECT_EQ(video->made, 2);
+    EXPECT_EQ(video->decoders, 1) << "the one before is closed";
+    // And back; another seek afterwards changes nothing about it.
+    s.player->setDecoder(DecoderChoice::Auto);
+    ASSERT_TRUE(playUntil([&] { return s.player->decoding() == Decoding::Gpu; }));
+    eachTick = {};
+    s.player->seek(0.2);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(video->made, 3);
+}
+
+TEST_F(PlayerTest, PausedItGetsAnotherDecodersPicture) {
+    video->hasGpu = true;
+    video->hasAudio = false;
+    Seen& s = openReady({.start = 0.5});
+    s.player->setDecoder(DecoderChoice::Software);
+    ASSERT_TRUE(playUntil([&] { return s.player->decoding() == Decoding::Software; }));
+    play(0.1);
+    EXPECT_FALSE(s.player->playing());
+    EXPECT_DOUBLE_EQ(s.player->position(), 0.5);
+    EXPECT_NEAR(pictureTime(s), 0.5, 0.05);
+    // At its end it stays there.
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    s.player->setDecoder(DecoderChoice::Auto);
+    ASSERT_TRUE(playUntil([&] { return s.player->decoding() == Decoding::Gpu; }));
+    play(0.1);
+    EXPECT_DOUBLE_EQ(s.player->position(), 1);
+    EXPECT_FALSE(s.player->takeEnded());
+}
+
+TEST_F(PlayerTest, AnotherDecoderBeforeItIsOpened) {
+    video->hasGpu = video->stallsOpen = true;
+    Seen& s = open();
+    s.player->setDecoder(DecoderChoice::Software);
+    play(0.05);
+    video->set(&FakeVideo::stallsOpen, false);
+    ASSERT_TRUE(playUntil([&] { return s.player->decoding() == Decoding::Software && s.red == lumaOf(0); }));
+    EXPECT_EQ(video->made, 2);
+}
+
+TEST_F(PlayerTest, KeepsItsDecoderWhenTheOtherDoesntTakeIt) {
+    video->hasGpu = true;
+    video->softwareError = "no such codec";
+    video->seconds = video->soundSeconds = video->duration = 2;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3; }));
+    s.player->setDecoder(DecoderChoice::Software);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(s.player->decoding(), Decoding::Gpu);
+    EXPECT_TRUE(s.player->error().empty()) << s.player->error();
+    EXPECT_EQ(video->made, 2);
+    EXPECT_EQ(video->decoders, 1);
+}
+
+TEST_F(PlayerTest, ASourceThatCantSeekKeepsItsDecoder) {
+    video->hasGpu = true;
+    video->seconds = video->soundSeconds = video->duration = 2;
+    for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
+        video->seeking = seeking;
+        video->made = 0;
+        Seen& s = openReady();
+        s.player->setPlaying(true);
+        ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3; }));
+        s.player->setDecoder(DecoderChoice::Software);
+        ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        EXPECT_EQ(s.player->decoding(), Decoding::Gpu);
+        EXPECT_TRUE(s.player->error().empty()) << s.player->error();
+        EXPECT_EQ(video->made, seeking == FakeVideo::Seeks::Refused ? 1 : 2);
+        s.player.reset();
+    }
+}
+
+TEST_F(PlayerTest, ClosesWhileAnotherDecoderOpens) {
+    video->hasGpu = true;
+    Seen& s = openReady();
+    video->set(&FakeVideo::stallsOpen, true);
+    s.player->setDecoder(DecoderChoice::Software);
+    ASSERT_TRUE(playUntil([&] { return video->made == 2; }));
+    s.player.reset();
+    EXPECT_TRUE(eventually([&] { return closingThreadCount() == 0 && video->decoders == 0; }));
+}
+
+TEST_F(PlayerTest, WithoutPicturesNothingIsOpenedAgain) {
+    video->hasGpu = true;
+    Seen& s = open({.pictures = false});
+    ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Ready; }));
+    s.player->setDecoder(DecoderChoice::Software);
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_EQ(video->made, 1);
 }
 
 TEST_F(PlayerTest, OpensWithASoundAndKeepsItInALoop) {

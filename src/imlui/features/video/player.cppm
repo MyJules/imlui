@@ -19,6 +19,9 @@
 // picture it gave if that is before, and what came already is skipped. The pictures that wait are shown meanwhile, so
 // only one far behind its key frame, or a slow server, is noticed. Paused, it is a seek to where it stands.
 //
+// Another way to decode (setDecoder()) is a seek to where it stands with another decoder: the thread opens the source
+// with that one first, and goes on with the old one if it can't.
+//
 // A source that can't seek (Decoder::seekable(): a live stream) refuses, and the video plays on: at once where that is
 // known, so nothing is lost. What starts a generation all the same (a decoder that finds out by trying, a video shown
 // again) gets the place the decoder stands at from the thread (Refusal), and a generation from there that doesn't seek.
@@ -73,6 +76,7 @@ public:
     void setGain(float gain) override;
     void setRate(double rate) override;
     void setSoundTrack(std::optional<std::size_t> track) override;
+    void setDecoder(DecoderChoice choice) override;
     void seek(double seconds) override;
 
     void update(double now) override;
@@ -113,6 +117,8 @@ private:
     /// `stays`: the decoder goes on where it is, which is `target`.
     void start(double target, bool stays = false);
     void goOnAfter(const Refusal& refusal);
+    /// setDecoder(), once it is known whether the source can seek.
+    void changeDecoder();
     void command(const std::function<void(Shared&)>& change);
     void takeFeed();
     [[nodiscard]] bool settled() const;
@@ -163,6 +169,8 @@ private:
     bool m_opened = false;
     bool m_playing = false;
     bool m_loop = false;
+    DecoderChoice m_decoder = DecoderChoice::Auto;
+    bool m_decoderPending = false; ///< setDecoder(), until changeDecoder()
     bool m_silent = false;       ///< no output device took its sound
     bool m_hidden = false;
     bool m_movedHidden = false;  ///< the picture shown isn't the place's any more
@@ -170,8 +178,10 @@ private:
     bool m_endedNews = false;
 };
 
-using DecoderFactory = std::function<std::unique_ptr<Decoder>()>;
-/// Tests: what makes the decoders of the players from now on, in platformDecoder()'s place; empty: that one.
+/// `gpu`: DecoderOptions::gpu.
+using DecoderFactory = std::function<std::unique_ptr<Decoder>(bool gpu)>;
+/// Tests: what makes the decoders of the players from now on, on any thread, in platformDecoder()'s place; empty: that
+/// one.
 void setDecoderFactory(DecoderFactory factory);
 /// Whether a picture is left out for the sound's sake, on a PC too slow for every one: getting one ready takes `cost`
 /// seconds of the thread that also feeds the sound, `ahead` is how long what is fed lasts, `sinceLast` how much of the
@@ -240,15 +250,14 @@ double endOf(const SoundChunk& chunk) {
     return chunk.time + static_cast<double>(chunk.samples.size() / sampleCount(1)) / audio::mixRate;
 }
 
-/// The platform's decoder, on the GPU where it can and there are `pictures` to show. IMLUI_VIDEO_DECODING=software:
-/// never there, to tell whether a problem is the GPU's.
-std::expected<std::unique_ptr<Decoder>, std::string> systemDecoder(bool pictures) {
+/// IMLUI_VIDEO_DECODING=software: every video as with DecoderChoice::Software, to tell whether a problem is the GPU's.
+bool softwareByEnvironment() {
     // MSVC's CRT deprecates getenv in favor of _dupenv_s; nothing changes the environment.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     const char* const asked = std::getenv("IMLUI_VIDEO_DECODING");
 #pragma clang diagnostic pop
-    return platformDecoder({.gpu = pictures && (!asked || std::string_view{asked} != "software")});
+    return asked && std::string_view{asked} == "software";
 }
 
 } // namespace
@@ -258,11 +267,14 @@ struct Player::Shared {
     std::shared_ptr<FrameQueue> queue = std::make_shared<FrameQueue>();
     MediaSource source;
     bool pictures = true;
+    bool mayUseGpu = true;  ///< there are pictures, and the environment doesn't say otherwise
+    DecoderFactory factory; ///< setDecoderFactory()'s when it was opened
 
     std::mutex mutex; ///< guards what follows, but for `finished`
     std::condition_variable changed;
     /// The decode thread's; under the mutex for cancel() alone, and to let it go.
     std::unique_ptr<Decoder> decoder;
+    std::unique_ptr<Decoder> opening; ///< the one to take its place, as long as it isn't known whether it can
 
     // What the main thread wants.
     std::uint64_t revision = 0; ///< of these
@@ -280,6 +292,7 @@ struct Player::Shared {
     double clock = 0; ///< of the last update(), for a thread nothing else holds back
     double wakeAt = std::numeric_limits<double>::infinity(); ///< that thread sleeps until the clock is there
     std::optional<std::size_t> wantedTrack; ///< another sound, until the thread did it
+    DecoderChoice wantedDecoder = DecoderChoice::Auto; ///< from the next generation on
 
     // What the decode thread did.
     std::optional<MediaInfo> info;
@@ -301,6 +314,11 @@ namespace {
 
 using Shared = Player::Shared;
 
+std::unique_ptr<Decoder> makeDecoder(const Shared& shared, DecoderChoice choice) {
+    const bool gpu = shared.mayUseGpu && choice == DecoderChoice::Auto;
+    return withOwnSound(shared.factory ? shared.factory(gpu) : platformDecoder({.gpu = gpu}));
+}
+
 /// What was asked for isn't done, as the source can't seek: a line in the log, the first time.
 void tellRefusal(Shared& shared) {
     {
@@ -314,7 +332,9 @@ void tellRefusal(Shared& shared) {
 /// The decode thread.
 class Feeder {
 public:
-    explicit Feeder(std::shared_ptr<Shared> shared) : m_shared{std::move(shared)}, m_decoder{*m_shared->decoder} {}
+    /// `choice`: what the decoder there was made for.
+    Feeder(std::shared_ptr<Shared> shared, DecoderChoice choice)
+        : m_shared{std::move(shared)}, m_decoder{m_shared->decoder.get()}, m_choice{choice} {}
 
     void run() {
         if (!open()) return;
@@ -355,6 +375,9 @@ private:
     bool writeSound(std::span<const float> samples);
     bool writeSilenceUntil(double time);
     void fed(double until);
+    /// Puts another decoder in place when another way is wanted, at the generation's start already. False: the one there
+    /// stays.
+    bool changeDecoder();
     /// Has the decoder take the sound track that is wanted: the one before, when it is to seek for it; nullopt when it
     /// goes on as it is.
     std::optional<std::size_t> changeTrack();
@@ -373,6 +396,8 @@ private:
         Refused, ///< the source can't: the decoder is where it was
         Failed   ///< over, after an error
     };
+    /// A place in the video a decoder takes.
+    [[nodiscard]] double heldPlace(double place) const;
     /// Has the decoder go to a place in the video, held to it.
     [[nodiscard]] Sought seekTo(double place);
     /// How long a wait lasts that nothing but the main thread ends.
@@ -383,7 +408,8 @@ private:
     bool waitForClock(double time);
 
     std::shared_ptr<Shared> m_shared;
-    Decoder& m_decoder;
+    Decoder* m_decoder; ///< Shared::decoder
+    DecoderChoice m_choice;
     MediaInfo m_info;
     Wishes m_wishes;
     std::uint64_t m_generation = 0;
@@ -410,13 +436,13 @@ private:
 };
 
 bool Feeder::open() {
-    auto opened = m_decoder.open(m_shared->source);
+    auto opened = m_decoder->open(m_shared->source);
     if (!opened) {
         fail(std::move(opened.error()));
         return false;
     }
     if (!m_shared->pictures) {
-        m_decoder.dropPictures();
+        m_decoder->dropPictures();
         opened->hasVideo = false;
     }
     m_loading = m_shared->source.kind == MediaSource::Kind::Url;
@@ -427,7 +453,7 @@ bool Feeder::open() {
         const std::scoped_lock lock{m_shared->mutex};
         m_shared->info = m_info;
         m_shared->soundTrack = m_info.soundTrack;
-        m_shared->seekable = m_decoder.seekable();
+        m_shared->seekable = m_decoder->seekable();
     }
     post(&askFrameForPlayer);
     return true;
@@ -478,12 +504,12 @@ bool Feeder::look() {
 void Feeder::lookAtLoaded() {
     if (steadySeconds() < m_nextLook) return;
     m_nextLook = steadySeconds() + loadedInterval;
-    const double loaded = m_decoder.loadedUntil();
+    const double loaded = m_decoder->loadedUntil();
     m_loading = loaded != infinite;
     bool tell = false;
     {
         const std::scoped_lock lock{m_shared->mutex};
-        m_shared->seekable = m_decoder.seekable();
+        m_shared->seekable = m_decoder->seekable();
         if (m_shared->generation != m_generation) return; // of another place
         const bool news = loaded != m_shared->loaded && !(std::abs(loaded - m_shared->loaded) < loadedStep);
         const bool unasked = m_shared->playing || m_shared->hidden; // renders anyway, or nobody sees it
@@ -494,7 +520,7 @@ void Feeder::lookAtLoaded() {
 }
 
 void Feeder::lookAtDecoding() {
-    const Decoding decoding = m_decoder.decoding();
+    const Decoding decoding = m_decoder->decoding();
     if (std::exchange(m_decoding, decoding) == decoding) return;
     {
         const std::scoped_lock lock{m_shared->mutex};
@@ -503,15 +529,19 @@ void Feeder::lookAtDecoding() {
     post(&askFrameForPlayer);
 }
 
-Feeder::Sought Feeder::seekTo(double place) {
+double Feeder::heldPlace(double place) const {
     if (m_info.duration > 0) place = std::min(place, m_info.duration - beforeEnd);
+    return std::max(0.0, place);
+}
+
+Feeder::Sought Feeder::seekTo(double place) {
     m_nextLook = 0;
-    if (m_decoder.seek(std::max(0.0, place))) {
+    if (m_decoder->seek(heldPlace(place))) {
         m_ended = false;
         m_stands = 0;
         return Sought::Done;
     }
-    if (!m_decoder.seekable()) {
+    if (!m_decoder->seekable()) {
         {
             const std::scoped_lock lock{m_shared->mutex};
             m_shared->seekable = false;
@@ -532,6 +562,58 @@ void Feeder::refuse() {
     post(&askFrameForPlayer);
 }
 
+bool Feeder::changeDecoder() {
+    if (m_stays || !m_decoder->seekable()) return false;
+    DecoderChoice wanted{};
+    std::size_t track = 0;
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        wanted = m_shared->wantedDecoder;
+        track = m_shared->soundTrack;
+    }
+    // Tried once: what fails now fails at the next seek too.
+    if (std::exchange(m_choice, wanted) == wanted || !m_info.hasVideo || !m_shared->mayUseGpu) return false;
+    std::unique_ptr<Decoder> other = makeDecoder(*m_shared, wanted);
+    Decoder* const next = other.get();
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        if (m_shared->closed) return false;
+        m_shared->opening = std::move(other);
+    }
+    const auto opened = next->open(m_shared->source);
+    std::string why;
+    if (!opened)
+        why = opened.error();
+    else if (!opened->hasVideo || opened->hasAudio != m_info.hasAudio ||
+             opened->soundTracks.size() != m_info.soundTracks.size())
+        why = "it doesn't play all of it";
+    else if (m_info.hasAudio && track != opened->soundTrack && !next->chooseSound(track))
+        why = "it doesn't play its sound";
+    else if (!next->seek(heldPlace(m_from)))
+        why = "it can't go to the place";
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        if (m_shared->closed) return false; // both go with the thread
+        if (why.empty()) {
+            std::swap(m_shared->decoder, m_shared->opening);
+            m_shared->seekable = next->seekable();
+        }
+        other = std::move(m_shared->opening);
+    }
+    if (!why.empty()) {
+        log::warn("video: '{}' goes on with the decoder it has, the other one doesn't take it: {}",
+                  m_shared->source.name, why);
+        return false;
+    }
+    m_decoder = next;
+    m_info.planes = opened->planes;
+    m_loading = m_shared->source.kind == MediaSource::Kind::Url;
+    m_nextLook = 0;
+    m_ended = false;
+    m_stands = 0;
+    return true;
+}
+
 std::optional<std::size_t> Feeder::changeTrack() {
     std::optional<std::size_t> wanted;
     std::size_t track = 0;
@@ -542,8 +624,8 @@ std::optional<std::size_t> Feeder::changeTrack() {
     }
     if (!wanted) return std::nullopt;
     const bool another = *wanted != track && *wanted < m_info.soundTracks.size();
-    if (another && !m_decoder.seekable()) tellRefusal(*m_shared);
-    const bool changed = another && m_decoder.seekable() && m_decoder.chooseSound(*wanted);
+    if (another && !m_decoder->seekable()) tellRefusal(*m_shared);
+    const bool changed = another && m_decoder->seekable() && m_decoder->chooseSound(*wanted);
     const std::scoped_lock lock{m_shared->mutex};
     if (changed) m_shared->soundTrack = *wanted;
     if (m_shared->wantedTrack == wanted) m_shared->wantedTrack.reset();
@@ -551,7 +633,7 @@ std::optional<std::size_t> Feeder::changeTrack() {
 }
 
 void Feeder::changeTrackBack(std::size_t before) {
-    if (!m_decoder.chooseSound(before)) return;
+    if (!m_decoder->chooseSound(before)) return;
     const std::scoped_lock lock{m_shared->mutex};
     m_shared->soundTrack = before;
 }
@@ -585,9 +667,10 @@ void Feeder::fed(double until) {
 }
 
 bool Feeder::feed() {
+    const bool decoderIsThere = changeDecoder();
     const auto trackBefore = changeTrack();
-    const bool atStart = std::exchange(m_untouched, false) && m_from <= 0 && !trackBefore;
-    if (!atStart && !m_stays) {
+    const bool atStart = std::exchange(m_untouched, false) && m_from <= 0;
+    if (((!atStart && !decoderIsThere) || trackBefore) && !m_stays) {
         const Sought sought = seekTo(m_from);
         if (sought == Sought::Failed) return false;
         if (sought == Sought::Refused) {
@@ -602,7 +685,7 @@ bool Feeder::feed() {
     }
     while (!m_over && look()) {
         if (m_wishes.track && !switchTrack()) return false;
-        auto item = m_decoder.next();
+        auto item = m_decoder->next();
         if (item) {
             if (const auto* frame = std::get_if<Frame>(&*item))
                 m_stands = std::max(m_stands, frame->time + m_info.frameInterval);
@@ -775,7 +858,7 @@ bool Feeder::takeEnd() {
     fed(m_lastEnd);
     // Rounds with nothing in them would go by faster than the clock, and the one that plays be forgotten.
     if (m_wishes.loop && !waitForClock(m_lastEnd)) return false;
-    if (m_wishes.loop && m_lastEnd - m_from > shortestRound && m_decoder.seek(0)) {
+    if (m_wishes.loop && m_lastEnd - m_from > shortestRound && m_decoder->seek(0)) {
         m_ended = false;
         m_stands = 0;
         m_from = m_lastEnd;
@@ -832,15 +915,18 @@ void joinFinished() {
     });
 }
 
-void decodeThread(const std::shared_ptr<Shared>& shared) {
-    Feeder{shared}.run();
+void decodeThread(const std::shared_ptr<Shared>& shared, DecoderChoice choice) {
+    Feeder{shared, choice}.run();
     std::unique_ptr<Decoder> decoder;
+    std::unique_ptr<Decoder> opening;
     bool tell = false;
     {
         const std::scoped_lock lock{shared->mutex};
         decoder = std::move(shared->decoder);
+        opening = std::move(shared->opening);
     }
     decoder.reset(); // on this thread, as it was opened
+    opening.reset();
     {
         const std::scoped_lock lock{shared->mutex};
         tell = !shared->abandoned;
@@ -855,7 +941,8 @@ void close(const std::shared_ptr<Shared>& shared) {
         const std::scoped_lock lock{shared->mutex};
         shared->closed = true;
         ++shared->revision;
-        if (shared->decoder) shared->decoder->cancel();
+        for (const auto* decoder : {&shared->decoder, &shared->opening})
+            if (*decoder) (*decoder)->cancel();
     }
     shared->changed.notify_all();
     shared->queue->close();
@@ -896,15 +983,19 @@ void shutdownPlayers() {
 
 Player::Player(MediaSource source, const Options& options)
     : m_shared{std::make_shared<Shared>()}, m_presenter{m_shared->queue}, m_lastUpdate{clockTime()},
-      m_clockMovedAt{m_lastUpdate}, m_gain{options.gain}, m_rate{audio::heldRate(options.rate)}, m_loop{options.loop} {
+      m_clockMovedAt{m_lastUpdate}, m_gain{options.gain}, m_rate{audio::heldRate(options.rate)}, m_loop{options.loop},
+      m_decoder{options.decoder} {
     m_shared->source = std::move(source);
     m_shared->pictures = options.pictures;
     m_shared->loop = options.loop;
     m_shared->rate = m_rate;
     m_shared->wantedTrack = m_wantedTrack = options.soundTrack;
-    m_shared->decoder = withOwnSound(decoderFactory() ? decoderFactory()() : systemDecoder(options.pictures));
+    m_shared->wantedDecoder = options.decoder;
+    m_shared->mayUseGpu = options.pictures && !softwareByEnvironment();
+    m_shared->factory = decoderFactory();
+    m_shared->decoder = makeDecoder(*m_shared, options.decoder);
     start(std::max(0.0, options.start));
-    runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared}, .shared = m_shared});
+    runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared, options.decoder}, .shared = m_shared});
 }
 
 Player::~Player() {
@@ -1113,6 +1204,27 @@ void Player::setSoundTrack(std::optional<std::size_t> track) {
     if (m_opened && !m_atEnd && (!m_playing || m_feedEnd)) start(position());
 }
 
+void Player::setDecoder(DecoderChoice choice) {
+    if (choice == m_decoder || !m_error.empty()) return;
+    m_decoder = choice;
+    m_decoderPending = m_shared->mayUseGpu; // else both are software
+    command([&](Shared& shared) { shared.wantedDecoder = choice; });
+    requestFrame();
+}
+
+void Player::changeDecoder() {
+    m_decoderPending = false;
+    if (!m_info.hasVideo) return;
+    if (!m_seekable) {
+        log::info("video: '{}' can't go to another place: it is decoded another way when it is opened again",
+                  m_shared->source.name);
+        return;
+    }
+    const bool atEnd = m_atEnd;
+    start(position());
+    m_atEnd = atEnd;
+}
+
 void Player::stopVoice() {
     if (m_voice) audio::stop(std::exchange(m_voice, 0), 0);
 }
@@ -1209,6 +1321,7 @@ void Player::update(double now) {
         return;
     }
     if (m_refusal) goOnAfter(Refusal{*m_refusal});
+    if (m_decoderPending) changeDecoder();
     if (m_wantedPlace && settled()) start(*m_wantedPlace);
     followVoice();
     advance(elapsed);

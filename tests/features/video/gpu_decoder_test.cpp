@@ -398,7 +398,6 @@ protected:
         return holds(condition);
     }
 
-private:
     std::optional<imlui::testing::HeadlessFrame> m_frame;
 };
 
@@ -409,7 +408,7 @@ TEST_F(GpuVideoTest, GoesOnWithoutItsGpu) {
     test::LosableDevice gpu;
     if (!gpu.made()) GTEST_SKIP() << "no device here that can be lost";
     if (inSoftware(moving).pictures.empty()) GTEST_SKIP() << "this Windows plays no H.264";
-    setDecoderFactory([&gpu] { return platformDecoder({.gpuDevice = [&gpu] { return gpu.device(); }}).value(); });
+    setDecoderFactory([&gpu](bool) { return platformDecoder({.gpuDevice = [&gpu] { return gpu.device(); }}).value(); });
     play(moving);
     EXPECT_TRUE(until("v.position > 0.5"));
     const bool onGpu = holds("v.decoding == 'gpu'"); // where such a device decodes
@@ -425,6 +424,23 @@ TEST_F(GpuVideoTest, SaysThatTheGpuDecodesIt) {
     play(moving);
     EXPECT_TRUE(until("ended == 1"));
     EXPECT_TRUE(holds("table.concat(ways, ' ') == 'gpu'"));
+}
+
+TEST_F(GpuVideoTest, LeavesTheGpuWhenItIsToldTo) {
+    if (const std::string why = noGpuHere(); !why.empty()) GTEST_SKIP() << why;
+    play(moving);
+    ASSERT_TRUE(until("v.decoding == 'gpu' and v.position > 0.3"));
+    ASSERT_EQ(m_frame->run("v.decoder = 'software'"), "");
+    EXPECT_TRUE(until("v.decoding == 'software'"));
+    EXPECT_TRUE(holds("v.playing and v.position > 0.3"));
+    EXPECT_TRUE(until("ended == 1"));
+    EXPECT_TRUE(holds("table.concat(ways, ' ') == 'gpu software'"));
+    // Opened with it, the GPU never comes.
+    ASSERT_EQ(m_frame->run("ways = {}; v.source = ''"), "");
+    m_frame->renderFrame("root");
+    ASSERT_EQ(m_frame->run(std::format("v.source = '{}'; v.playing = true", moving)), "");
+    EXPECT_TRUE(until("ended == 2"));
+    EXPECT_TRUE(holds("table.concat(ways, ' ') == 'unknown software'"));
 }
 
 TEST_F(GpuVideoTest, KeptFromTheGpuItSaysSoftware) {

@@ -10,8 +10,8 @@ export namespace imlui::video {
 
 /// How a decoder is to work.
 struct DecoderOptions {
-    /// Whether the GPU decodes where it can, software where it can't; else software alone. For the platforms that have
-    /// both to choose from in imlui: Windows.
+    /// Whether the GPU decodes where it can, software where it can't; else software alone. Android's may lack one for a
+    /// video: the device's decoder plays it then, and decoding() says what that is.
     bool gpu = true;
     /// Tests, on Windows: the ID3D11Device to decode with, a reference of the decoder's own; nullptr: there is none.
     std::function<void*()> gpuDevice{};

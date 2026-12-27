@@ -426,19 +426,22 @@ error, that video isn't supported there yet (sound alone, below, plays).
   Windows has more (MOV, WMV, and HEVC, VP9 or AV1 where their Store extension is installed), Android too (WebM with VP9
   and Opus, HEVC, what else the device has), FFmpeg nearly everything, and browsers WebM; a file it has no decoder for is an `onError`.
 - **On Windows the GPU decodes** what it has a decoder for (H.264 on nearly every PC; HEVC, VP9 and AV1 where Windows and
-  the GPU both do), and software the rest, by itself, also when the GPU is lost while a video plays. There is nothing to
-  set; the log says which it is and why. The first video takes a little longer to open, for the GPU's device (0.1 to 0.2 s
+  the GPU both do), and software the rest, by itself, also when the GPU is lost while a video plays. The log
+  says which it is and why. The first video takes a little longer to open, for the GPU's device (0.1 to 0.2 s
   on a fast PC). The pictures still go through memory; their colors are converted on the GPU as well, by a shader, HDR's
-  too, or by the processor where the renderer can't. The environment variable `IMLUI_VIDEO_DECODING=software` keeps the GPU out, to tell whether a
-  problem is its driver's.
+  too, or by the processor where the renderer can't.
 - **On Linux the GPU decodes the pictures**, through FFmpeg: VA-API (the driver of an Intel or AMD GPU, for some
   distributions a package of its own), or NVIDIA's own decoder. Whatever is missing or fails, software takes over by
-  itself, in the middle of a video too; no setting, and no `onError`. The log says which it is and why
+  itself, in the middle of a video too, without an `onError`. The log says which it is and why
   ([how](architecture.md#video-feature-srcimluifeaturesvideo-target-imluifeature_video)). The pictures
   are still copied back to memory to be drawn; their colors are converted by a shader, or by the processor where the
   renderer can't, as on Windows.
 - **On Android** the device's decoder is asked first, Android's own in software is the backup. The colors are converted on
   the GPU by a shader, HDR's too, on Vulkan as on OpenGL ES, or by the processor where the renderer can't.
+- **Software alone, where a user wants it**: [`decoder = "software"`](elements.md#video) keeps the GPU out on Windows,
+  Linux and Android, for a driver that shows wrong pictures. On Android the device's decoder still plays what Android's
+  own can't. A browser chooses by itself. To tell whether a problem is the GPU's in any app, start it with the
+  environment variable `IMLUI_VIDEO_DECODING=software`: every video as if its `decoder` said so.
 - **Which it is, a script reads too**: [`decoding`](elements.md#video), `"gpu"`, `"software"` or `"unknown"`, on
   Windows, Linux and Android. A browser doesn't tell.
 - **HDR and 10 bits a color** (what many phones record) are shown on Windows, Android and Linux as on a screen without

@@ -3443,10 +3443,26 @@ Windows and Android tell how many bytes have come, and the time is estimated fro
 further ahead than the video needs, so there it is about half a second past the `position`, until the end is read. What
 was loaded behind the place a video was sought from isn't told. The transport (`controls`) doesn't show it.
 
-**`decoding`** says what decodes the pictures: `"gpu"` or `"software"`, for an app to show; which one it is, the system
-and imlui choose by themselves ([video](features.md#video)). It is `"unknown"` until the first picture is there, and
-follows when software takes over from a GPU that fails while the video plays. On Android `"gpu"` is a decoder that the
-device's maker declares hardware-accelerated. A browser doesn't tell, so there it stays `"unknown"`.
+**`decoder`** is what is to decode the pictures, **`decoding`** what does. By itself (`"auto"`) a video is decoded by the
+GPU where that can, else in software ([video](features.md#video)). `decoder = "software"` keeps the GPU out: the way out
+for a user whose driver shows wrong pictures or crashes, so a setting to offer rather than one to make. There is no word
+that insists on the GPU, as it comes first already.
+
+```lua
+Switch { "Decode videos in software",
+         checked = function() return movie.decoder == "software" end,
+         onCheckedChanged = function(_, on) movie.decoder = on and "software" or "auto" end }
+```
+
+Changed while a video is open, it opens the video again behind the scenes and goes on from where it is, playing or
+paused, with the same speed and sound track: the last picture stays until the next one is there, the sound pauses that
+long. A source that can't seek (a live stream) goes on as it is, and follows when it is opened again. **On Android**
+software is Android's own decoder, and where it has none for a video, the device's plays it: `decoding` says so, and the
+log. **In a browser** `decoder` changes nothing, as the browser chooses.
+
+`decoding` is `"gpu"`, `"software"`, or `"unknown"` until the first picture is there. It follows when software takes over
+from a GPU that fails while the video plays. On Android `"gpu"` is a decoder that the device's maker declares
+hardware-accelerated. A browser doesn't tell, so there it stays `"unknown"`.
 
 **The screen stays on** while a video plays where it is seen: not a paused one, nor one on a hidden page, in a minimized
 window or of sound alone. In a browser that is the page's wake lock, which browsers give to secure pages (`https://`,
@@ -3481,6 +3497,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `muted` | bool | `false` | **two-way** (the transport's button sets it). Silent, `volume` kept. |
 | `playbackRate` | number | `1` | How fast it plays, the sound's pitch kept, as [`AudioPlayer`](#audioplayer)'s: `2` twice as fast, `0.5` half. Held to `0.25` to `4`. `position` and `duration` stay the video's own seconds. |
 | `audioTrack` | `"default"`, integer | `"default"` | **two-way.** The sound that is heard: an `index` of `audioTracks` (above). `"default"`, the file's own choice, becomes that one's `index` as soon as the video is known. A number that isn't there, or a sound the system can't decode, changes nothing: the one that plays is written back. Another `source` starts with its default, unless this is set with it. A function binding is only read. |
+| `decoder` | string | `"auto"` | What is to decode the pictures (above): `"auto"`, the GPU where it can, else software, or `"software"` alone. Nothing in a browser. |
 | `loop` | bool | `false` | Starts over at the end, the sound without a gap (a browser may leave a short one). A looping video never sends `onEnded`. |
 | `autoplay` | bool | `false` | Plays as soon as it is there, and again after each `source` change. |
 | `controls` | bool | `false` | Draws the transport below the picture. After an error its play button tries again, and its slider is disabled. |

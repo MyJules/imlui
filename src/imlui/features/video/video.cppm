@@ -67,8 +67,8 @@ using AudioTrackChoice = std::variant<DefaultTrack, int>;
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, a
 ///          full path of a file, or an http(s) URL), fillMode = "fit" ("stretch", "crop", "tile"), rounding = 0 (dp),
 ///          poster = "" (an image resource, until it first plays), subtitles = "" (an .srt or .vtt file),
-///          playbackRate = 1 (0.25 to 4), loop = false, autoplay = false, controls = false, alt = "" (a terminal's
-///          text)
+///          playbackRate = 1 (0.25 to 4), decoder = "auto" ("software"), loop = false,
+///          autoplay = false, controls = false, alt = "" (a terminal's text)
 /// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's), showSubtitles =
 /// true,
 ///          fullscreen = false (over the window, and the window over the screen),
@@ -114,6 +114,8 @@ public:
     void setPlaybackRate(double rate);
     [[nodiscard]] AudioTrackChoice audioTrack() const { return m_audioTrack; }
     void setAudioTrack(AudioTrackChoice track);
+    [[nodiscard]] DecoderChoice decoder() const { return m_decoder; }
+    void setDecoder(DecoderChoice decoder);
     [[nodiscard]] bool loop() const { return m_loop; }
     void setLoop(bool loop);
     [[nodiscard]] bool autoplay() const { return m_autoplay; }
@@ -200,6 +202,7 @@ private:
     double m_volume = 1.0;
     bool m_muted = false;
     double m_playbackRate = 1.0;
+    DecoderChoice m_decoder = DecoderChoice::Auto;
     bool m_loop = false;
     bool m_autoplay = false;
     bool m_controls = false;
@@ -250,6 +253,17 @@ struct imlui::EnumNames<imlui::video::Video::Status> {
         {imlui::video::Video::Status::Ready, "ready"},
         {imlui::video::Video::Status::Buffering, "buffering"},
         {imlui::video::Video::Status::Error, "error"},
+    };
+};
+
+template <>
+struct imlui::EnumNames<imlui::video::DecoderChoice> {
+    static constexpr std::string_view name = "VideoDecoder";
+    static constexpr std::string_view doc =
+        "What is to decode a Video's pictures: auto (the GPU where it can, else software) or software.";
+    static constexpr std::pair<imlui::video::DecoderChoice, std::string_view> values[] = {
+        {imlui::video::DecoderChoice::Auto, "auto"},
+        {imlui::video::DecoderChoice::Software, "software"},
     };
 };
 
@@ -450,6 +464,11 @@ void Video::declare(TypeBuilder<Video>& type) {
             "on and the sound follows after a moment. One that isn't there, or that the system can't decode, changes "
             "nothing, nor does any on a source that can't seek (a live stream). Another `source` starts with its "
             "default, unless this is set with it.")
+        .property("decoder", &Video::decoder, &Video::setDecoder)
+        .doc("What is to decode the pictures: `\"auto\"` (default), the GPU where it can and software where it can't, or "
+             "`\"software\"` alone, the way out when a GPU's driver shows wrong pictures. `decoding` says what does. "
+             "Changed while a video is open, it goes on from where it is after a moment; one that can't seek (a live "
+             "stream) follows when it is opened again. A browser chooses by itself.")
         .property("loop", &Video::loop, &Video::setLoop)
         .doc("Starts over at the end instead of ending (`false`). A looping video never sends `onEnded`.")
         .property("autoplay", &Video::autoplay, &Video::setAutoplay)
@@ -597,7 +616,8 @@ void Video::load() {
                                              .gain = gain(),
                                              .rate = m_playbackRate,
                                              .pictures = !m_terminal,
-                                             .soundTrack = wantedTrack()});
+                                             .soundTrack = wantedTrack(),
+                                             .decoder = m_decoder});
     set(&Video::m_status, Status::Loading, "status");
     if (m_autoplay && !m_playing) setPlayingFromHere(true);
 }
@@ -811,6 +831,10 @@ void Video::setPlaybackRate(double rate) {
 void Video::setAudioTrack(AudioTrackChoice track) {
     m_audioTrack = track;
     m_trackPending = true;
+}
+void Video::setDecoder(DecoderChoice decoder) {
+    m_decoder = decoder;
+    if (m_playback) m_playback->setDecoder(decoder);
 }
 void Video::setLoop(bool loop) {
     m_loop = loop;

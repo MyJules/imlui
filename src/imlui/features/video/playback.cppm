@@ -30,6 +30,7 @@ public:
         double rate = 1; ///< audio::heldRate()
         bool pictures = true; ///< false: sound alone (a terminal)
         std::optional<std::size_t> soundTrack{}; ///< setSoundTrack()
+        DecoderChoice decoder = DecoderChoice::Auto; ///< setDecoder()
     };
     struct Picture {
         ImTextureRef texture{}; ///< good for this frame
@@ -56,6 +57,9 @@ public:
     /// Which of info().soundTracks is heard; nullopt: the file's default. One that isn't there or can't be decoded
     /// changes nothing.
     virtual void setSoundTrack(std::optional<std::size_t> track) = 0;
+    /// What decodes the pictures from here on: the video is opened again behind the scenes and goes on where it is. One
+    /// that can't seek goes on as it is, and so does one in a browser, which chooses by itself.
+    virtual void setDecoder(DecoderChoice /*choice*/) {}
     /// Goes to `seconds`, held to the video's length, and shows the picture there, also while paused. A source that
     /// can't (a live stream) stays where it is, as position() then says; the log tells it once. A Player's sound track
     /// stays as well then.

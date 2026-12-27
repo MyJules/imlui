@@ -268,6 +268,10 @@ const checks = {
         await video(`"${site.url}/plain.mp4", playing = true`);
         await until('v.position > 0.1');
         assert.equal(await lua('return v.decoding'), 'unknown');
+        // The browser chooses: another decoder is taken, and changes nothing.
+        assert.equal(await lua('local was = v.decoder; v.decoder = "software"; return was .. " " .. v.decoder'),
+                     'auto software');
+        assert.equal(await lua('return v.decoding'), 'unknown');
     },
 
     async 'its sounds, which a browser as it comes doesn\'t tell'() {

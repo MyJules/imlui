@@ -179,8 +179,8 @@ struct OnItsWay {
     bool same = false; ///< as the decoder's own, converted
 };
 /// nullopt when this system has no decoder for it.
-std::optional<OnItsWay> firstPicture(const MediaSource& source) {
-    const auto decoder = platformDecoder().value();
+std::optional<OnItsWay> firstPicture(const MediaSource& source, bool gpu = true) {
+    const auto decoder = platformDecoder({.gpu = gpu}).value();
     const auto info = decoder->open(source);
     if (!info) return std::nullopt;
     EXPECT_TRUE(info->planes);
@@ -212,8 +212,7 @@ std::optional<OnItsWay> firstPicture(const MediaSource& source) {
 class LinuxGpuTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        gpuSeam() = {.softwareOnly = true};
-        const auto opened = platformDecoder().value()->open(source("plain.mp4"));
+        const auto opened = platformDecoder({.gpu = false}).value()->open(source("plain.mp4"));
         if (!opened) GTEST_SKIP() << opened.error();
         made = {};
         gpuSeam() = {.createDevice = &makeDevice, .codecConfig = &waysOf, .transfer = &bringBack, .decided = told()};
@@ -229,8 +228,8 @@ protected:
     }
 
     /// The clip from its start, from a place in it, and from the start again, as a loop does.
-    static std::vector<Played> whole(const std::string& name) {
-        const auto decoder = platformDecoder().value();
+    static std::vector<Played> whole(const std::string& name, bool gpu = true) {
+        const auto decoder = platformDecoder({.gpu = gpu}).value();
         std::vector<Played> parts;
         if (const auto opened = decoder->open(source(name)); !opened) {
             parts.push_back({.error = opened.error()});
@@ -244,8 +243,8 @@ protected:
         return parts;
     }
     static std::vector<Played> inSoftware(const std::string& name) {
-        const GpuSeam before = std::exchange(gpuSeam(), GpuSeam{.softwareOnly = true});
-        auto parts = whole(name);
+        const GpuSeam before = std::exchange(gpuSeam(), GpuSeam{});
+        auto parts = whole(name, false);
         gpuSeam() = before;
         return parts;
     }
@@ -280,9 +279,19 @@ TEST_F(LinuxGpuTest, GivesWhatSoftwareGives) {
 }
 
 TEST_F(LinuxGpuTest, SoftwareWhenItIsAskedFor) {
-    gpuSeam().softwareOnly = true;
-    expectSoftware("asked for");
+    static int looked = 0; // for a way of the GPU's
+    looked = 0;
+    gpuSeam().codecConfig = [](const void* codec, int index) {
+        ++looked;
+        return waysOf(codec, index);
+    };
+    const auto parts = whole("bframes.mp4", false);
+    ASSERT_EQ(said.size(), 1U);
+    EXPECT_FALSE(said[0].first);
+    EXPECT_TRUE(said[0].second.contains("asked for")) << said[0].second;
     EXPECT_EQ(made.devices, 0);
+    EXPECT_EQ(looked, 0);
+    expectParts(parts, inSoftware("bframes.mp4"));
 }
 
 TEST_F(LinuxGpuTest, SoftwareWithoutADevice) {
@@ -350,8 +359,8 @@ TEST_F(LinuxGpuTest, GoesOnInSoftwareAtAnyPicture) {
 }
 
 TEST_F(LinuxGpuTest, FailsWhileTheSoundIsAnother) {
-    const auto run = [] {
-        const auto decoder = platformDecoder().value();
+    const auto run = [](bool gpu) {
+        const auto decoder = platformDecoder({.gpu = gpu}).value();
         EXPECT_TRUE(decoder->open(source("tracks.mp4")).has_value());
         (void)play(*decoder, 10);
         EXPECT_TRUE(decoder->chooseSound(0));
@@ -359,10 +368,9 @@ TEST_F(LinuxGpuTest, FailsWhileTheSoundIsAnother) {
         return play(*decoder);
     };
     made.transferFails = 12;
-    const Played got = run();
+    const Played got = run(true);
     ASSERT_EQ(said.size(), 2U);
-    gpuSeam() = {.softwareOnly = true};
-    expectTheSame(got, run());
+    expectTheSame(got, run(false));
 }
 
 TEST_F(LinuxGpuTest, StopsInTheMiddle) {
@@ -394,9 +402,9 @@ TEST_F(LinuxGpuTest, StopsInTheMiddle) {
 
 // What a renderer with the shader gets: the planes as FFmpeg has them, but for its padding.
 TEST_F(LinuxGpuTest, TheShaderGetsThePlanes) {
-    const auto expectPlanes = [](const std::string& name, PixelLayout layout, int bits) {
+    const auto expectPlanes = [](const std::string& name, PixelLayout layout, int bits, bool gpu = false) {
         SCOPED_TRACE(name);
-        const auto p = firstPicture(source(name));
+        const auto p = firstPicture(source(name), gpu);
         if (!p) {
             std::println("not looked at: {}", name); // no codec for it here
             return false;
@@ -408,8 +416,7 @@ TEST_F(LinuxGpuTest, TheShaderGetsThePlanes) {
         EXPECT_TRUE(p->same);
         return p->padded;
     };
-    EXPECT_TRUE(expectPlanes("wide.mp4", PixelLayout::Nv12, 8)) << "the made-up GPU's rows are padded";
-    gpuSeam().softwareOnly = true;
+    EXPECT_TRUE(expectPlanes("wide.mp4", PixelLayout::Nv12, 8, true)) << "the made-up GPU's rows are padded";
     EXPECT_TRUE(expectPlanes("bframes.mp4", PixelLayout::I420, 8)) << "so are software's";
     (void)expectPlanes("turned.mp4", PixelLayout::I420, 8);
     (void)expectPlanes("odd.mp4", PixelLayout::I420, 8);
