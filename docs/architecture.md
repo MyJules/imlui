@@ -3929,7 +3929,13 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.mp4_edits` | `mp4Starts(size, read)`: when an MP4's first picture and each sound's first sample are due, by its edit lists, for Windows, whose decoder leaves them out; and which sound is the default, for Windows and Android, which don't tell. A walk over the boxes that reads a few hundred bytes and trusts no number in them |
 | `imlui.features.video.sound_ring` | `SoundRing`: 0.3 s of decoded sound between the decode thread and the audio thread, without a lock, and the clock the picture follows; at another rate (`setRate`) stretched on its way out by `audio`'s `TimeStretch`; `soundSource(ring)`: it as a mixer's `Source` |
 | `imlui.features.video.playback` | `Playback`: one video being played, as the element sees it, whoever plays it (`setPlaying`, `setLoop`, `setGain`, `setRate`, `setSoundTrack`, `setDecoder` (`DecoderChoice`), `seek`, `update(now)`, `present()` → the picture's texture and turn, `capture()` → its pixels as they are stored, `status`, `error`, `position`, `loadedUntil`, `decoding`, `soundTrack`, `info`, `takeEnded`, `mustReopen`, `takeStopped`). `openPlayback(source, options)` makes the platform's, `shutdownPlaybacks` ends what they left running. One implementation unit in `playback/`, chosen in the feature's `CMakeLists.txt`: `player.cpp` (a `Player`) or `browser.cpp` (with `web/video.lib.js`) |
-| `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once, where the ring's runs on to the end of what the device had taken. `setDecoderFactory` (tests), `shutdownPlayers` (the Engine's end) |
+| `imlui.features.video.playback_clock` | `PlaybackClock`: the time the pictures follow, on the main thread: the sound's (a `SoundRing`), or without any the app's (`advance`), held while paused (`hold`), at the video's rate. `placeAt(time)`: where in the video that is, by the `Round`s of a loop. `look`, `movedAt`: whether it stands. Knows no decoder and no file |
+| `imlui.features.video.decoder_maker` | `DecoderMaker`: which decoder a player gets, by the `DecoderChoice`, `IMLUI_VIDEO_DECODING` and `setDecoderFactory` (tests), as they were when it was opened |
+| `imlui.features.video.player_state` | `PlayerState`: what a player's main thread and its decode thread share under one mutex: what the first wants, what the second did. How each tells the other: `tellThread`, `tellThreadToEnd`, `tellMainThread`, `tellError`, and a `Refusal`, when the source can't go to a place (`tellRefusal`: the log's line) |
+| `imlui.features.video.feeder` | `runFeeder(state, choice)`: the decode thread's work. Pictures into the `FrameQueue` and sound into the `SoundRing`, each where there is room, one generation after the other; the skipping up to a place, the loop, and what gives way on a slow PC (`pictureGivesWay`, the decoder's `Pace`) |
+| `imlui.features.video.source_reader` | `SourceReader`: a source as the decode thread has it open: `open`, `next`, and what a seek, another sound track (`changeTrack`) and another way to decode (`changeDecoder`) do to its decoder, each done, refused or an error. It tells how far a URL has loaded and what decodes the pictures |
+| `imlui.features.video.decode_threads` | The decode threads from their start to their end: `startDecodeThread`, `closeDecodeThread` (never waits), `closingThreadCount`, `shutdownPlayers` (the Engine's end) |
+| `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once (`PlaybackClock::hold`), where the ring's runs on to the end of what the device had taken. |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
 | `imlui.features.video.subtitles` | `Subtitles::parse(bytes)`: the cues (`Cue`: start, end, parts that look the same) of an `.srt` or `.vtt`; `at(seconds)`, `nextChange(seconds)`. Knows no element and no file |
 | `imlui.features.video.subtitle_file` | `readSubtitles(MediaSource)`: a file, a `content://` address or bytes in memory, read and parsed. Any thread |
@@ -3979,8 +3985,10 @@ back at once), the presenter uploads them, and `shaders/picture.slang` converts 
 - **Ending**: `close()` lets a waiting producer return, before its thread is joined. The queue is shared (`shared_ptr`),
   so either side may go first. The cache registry's `video.frames` counts what waits.
 
-**How a video plays.** The main thread says what it wants (playing, a place, loop, hidden) under a short lock; the decode
-thread takes items from the decoder in the order of their times and puts each where there is room, waiting otherwise.
+**How a video plays.** Two threads: the main one has the `Player`, the clock and the presenter, the decode thread the
+feeder and, in its `SourceReader`, the decoder. The main thread says what it wants (playing, a place, loop, hidden)
+under a short lock (`PlayerState`); the decode thread takes items from the decoder in the order of their times and puts
+each where there is room, waiting otherwise. The audio thread reads the ring, without a lock.
 
 - **The clock is the sound's.** Each read of the ring by the audio thread tells which seconds it handed out, and the
   ring's `time()` goes through them, never past them: a ring that ran dry (a slow connection), a device that stopped
@@ -4052,7 +4060,8 @@ and has Lua collect its garbage for every 64 MB newly held.
 at whose start the decode thread makes the other decoder, opens the source with it, chooses the sound track, seeks,
 and only then lets the old one go. So the picture stays until the next one is there, nothing the element shows
 (`duration`, the size, the tracks) is lost, and one that can't take the video changes nothing but a line in the log. For
-that moment there are two; `cancel()` reaches both. `IMLUI_VIDEO_DECODING` is read when a player is made.
+that moment there are two; `cancel()` reaches both. `IMLUI_VIDEO_DECODING` is read when a player is made
+(`DecoderMaker`).
 
 **Full screen** is a top-level ImGui window over the main viewport, as a modal bottom sheet's: not a popup, a layer of
 keys of its own (`key_layers::noteModal`), the focus taken and given back. The element keeps its place in the app with an
