@@ -125,12 +125,12 @@ TEST_F(TerminalDemo, TypesGreetsAndAsksBeforeItResets) {
     EXPECT_NE(rowOf("Hello, Ada!"), -1);
 }
 
-/// An app of one script, its frames run.
-terminal::App appOf(const std::string& name, std::string_view content) {
+/// An app of one script, its frames run; `before` runs before its window is made.
+terminal::App appOf(const std::string& name, std::string_view content, std::string_view before = {}) {
     const std::filesystem::path folder = std::filesystem::path{testing::TempDir()} / ("imlui_terminal_" + name);
     std::filesystem::create_directories(folder);
-    std::ofstream{folder / "main.lua"} << "return ApplicationWindow { padding = 0, scrollable = false, " << content
-                                       << " }";
+    std::ofstream{folder / "main.lua"} << before << "\nreturn ApplicationWindow { padding = 0, scrollable = false, "
+                                       << content << " }";
     return terminal::App{folder, 40, 6};
 }
 std::string shownBy(terminal::App& app) {
@@ -181,6 +181,23 @@ TEST(TerminalMenu, ASubmenuCoversNothingOfItsMenu) {
         const std::string shown = shownBy(app);
         beside(0);
         if (split == "false") EXPECT_TRUE(shown.contains("▸  One")) << shown; // the row's arrow is its last cell
+    }
+}
+
+// Next to the menu by default; a theme's submenuGap is in whole columns, less than one none.
+TEST(TerminalMenu, ASubmenusGapIsInWholeColumns) {
+    for (const auto& [gap, columns] : {std::pair{4, 0}, {8, 1}, {20, 2}}) {
+        SCOPED_TRACE(gap);
+        terminal::App app = appOf("menu_gap", R"(menuBar = MenuBar {
+            Menu { title = "File", MenuItem { "Open" }, Menu { title = "Recent", MenuItem { "One" } } } })",
+                                  std::format("theme {{ design = 'terminal', tokens = {{ submenuGap = {} }} }}", gap));
+        shownBy(app);
+        terminal::play(app, "click:2,0 click:4,2");
+        shownBy(app);
+        const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        ASSERT_EQ(popups.Size, 2) << "the submenu didn't open";
+        EXPECT_FLOAT_EQ(popups[1].Window->Pos.x - popups[0].Window->Rect().Max.x,
+                        static_cast<float>(columns) * terminal::cellWidth);
     }
 }
 

@@ -67,6 +67,8 @@ void restoreTokenDepth(std::size_t depth);
 /// control (focusOffset, whole pixels).
 [[nodiscard]] float focusRingWidth();
 [[nodiscard]] float focusRingOffset();
+/// The space between a menu and its submenu (submenuGap, whole pixels).
+[[nodiscard]] float submenuGap();
 /// The width of a focused input's indicator (a filled field's underline, an outlined field's outline):
 /// inputUnderlineWidth, or `rest` when inputUnderline is off.
 [[nodiscard]] float focusedIndicatorWidth(float rest);
@@ -159,6 +161,8 @@ float focusRingWidth() {
 }
 
 float focusRingOffset() { return std::round(dp(tokens().focusOffset)); }
+
+float submenuGap() { return std::round(dp(tokens().submenuGap)); }
 
 float focusedIndicatorWidth(float rest) {
     const SkinTokens& t = tokens();

@@ -1452,7 +1452,8 @@ void Fixture::chromeQueries() {
                 positive("iconSize", t.iconSize);
                 positive("density", t.density);
                 for (const float v : {t.controlRadius, t.overlayRadius, t.strokeWidth, t.focusStrokeWidth,
-                                      t.focusOffset, t.inputUnderlineWidth, t.paddingX, t.gap})
+                                      t.focusOffset, t.inputUnderlineWidth, t.paddingX, t.gap,
+                                      t.submenuGap})
                     size("a token", v);
                 const ImVec2 ib = s.iconButtonSize();
                 positive("iconButtonSize width", ib.x);

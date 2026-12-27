@@ -2329,8 +2329,8 @@ Two virtuals tell the kit what your skin does on purpose, so it holds you to the
 
 `Skin::tokens()` returns the skin's metrics, a `SkinTokens` (module `imlui.theme.skin_tokens`): control and compact
 heights, the control and overlay radii, the stroke, focus and underline widths, `buttonFill`, `paddingX`, `gap`,
-`iconSize`, `density`, and the selection, hover and pressed fills the features' neutral looks draw with (`selectedFill`,
-`selectedContent`, `hoverFill`, `pressedFill`; [Tokens](theming.md#tokens)). Both skins draw from it. `Skin::tokens()`'s default, which
+`iconSize`, `submenuGap`, `density`, and the selection, hover and pressed fills the features' neutral looks draw with
+(`selectedFill`, `selectedContent`, `hoverFill`, `pressedFill`; [Tokens](theming.md#tokens)). Both skins draw from it. `Skin::tokens()`'s default, which
 `MaterialSkin` keeps, returns `designTokens(theme())`: its design's tokens (Material's for `"material"` and for a skin
 registered without a design: `material::tokens()`, its overlay radius the theme's `shape.extraLarge`) with the theme's
 `tokens` overrides applied (`applyTokenOverrides`), made again whenever the theme changes. Each of its forwards makes

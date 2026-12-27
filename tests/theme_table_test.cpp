@@ -514,7 +514,7 @@ TEST_F(ThemeTableTest, TokenOverrides) {
 TEST_F(ThemeTableTest, BadTokensAreReportedAndKeepTheirDefaults) {
     Theme t = parse(R"(return { tokens = {
         nope = 1, controlHeight = 1000, controlRadius = 0/0, density = "2", inputUnderline = 1,
-        buttonFill = "tonal", gap = {}, strokeWidth = 2, [1] = 4,
+        buttonFill = "tonal", gap = {}, submenuGap = -4, strokeWidth = 2, [1] = 4,
     } })");
     ASSERT_EQ(t.tokens.size(), 1u);
     EXPECT_EQ(t.tokens[0].name, "strokeWidth");
@@ -524,9 +524,9 @@ TEST_F(ThemeTableTest, BadTokensAreReportedAndKeepTheirDefaults) {
           "theme.tokens.controlRadius: expected a number in 0..100",
           "theme.tokens.density: expected a number in 0.5..2", "theme.tokens.inputUnderline: expected a boolean",
           R"(theme.tokens.buttonFill: expected "filled" or "outline")", "theme.tokens.gap: expected a number in 0..100",
-          "theme.tokens: keys must be token names"})
+          "theme.tokens.submenuGap: expected a number in 0..100", "theme.tokens: keys must be token names"})
         EXPECT_TRUE(hasError(error)) << error;
-    EXPECT_EQ(luaui::errors().size(), 8u);
+    EXPECT_EQ(luaui::errors().size(), 9u);
     const SkinTokens k = fluent::tokensFor(t);
     EXPECT_FLOAT_EQ(k.controlHeight, fluent::tokens().controlHeight);
     EXPECT_FLOAT_EQ(k.strokeWidth, 2.0f);
