@@ -51,6 +51,7 @@ import imlui.features.video.playback_clock;
 import imlui.features.video.playback;
 import imlui.features.video.picture;
 import imlui.features.video.planes;
+import imlui.features.video.player_state;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
 import imlui.features.video.sound_ring;
@@ -104,20 +105,12 @@ public:
     [[nodiscard]] bool mustReopen() const override { return m_atEnd && !m_seekable && m_error.empty(); }
     [[nodiscard]] bool takeStopped() override { return false; } // nobody else does
 
-    /// The decoder couldn't go where a generation starts.
-    struct Refusal {
-        double at = 0;      ///< in the video: where what it gave so far ends
-        bool ended = false; ///< that was all
-    };
-    struct Shared;
-
 private:
     /// `stays`: the decoder goes on where it is, which is `target`.
     void start(double target, bool stays = false);
     void goOnAfter(const Refusal& refusal);
     /// setDecoder(), once it is known whether the source can seek.
     void changeDecoder();
-    void command(const std::function<void(Shared&)>& change);
     void takeFeed();
     [[nodiscard]] bool settled() const;
     void hide();
@@ -131,7 +124,7 @@ private:
     void fail(std::string message);
     void lookAgain(double seconds);
 
-    std::shared_ptr<Shared> m_shared;
+    std::shared_ptr<PlayerState> m_shared;
     FramePresenter m_presenter;
     PlaybackClock m_clock; ///< silent(): no output device took its sound
     std::shared_ptr<SoundRing> m_ring;
@@ -189,7 +182,6 @@ namespace imlui::video {
 
 namespace {
 
-constexpr double infinite = std::numeric_limits<double>::infinity();
 /// How often a video that plays and is seen asks for a frame at least: its position on a slider.
 constexpr double positionInterval = 1.0 / 15;
 /// A frame that is due when the clock doesn't move (a device that stopped) is asked for this seldom.
@@ -211,8 +203,6 @@ constexpr double ringPoll = 0.02;
 constexpr double queuePoll = 0.01;
 /// Without anything that holds it back (sound alone, no device), the thread stays this far ahead of the clock.
 constexpr double unpacedAhead = 0.5;
-/// Decoders refuse a place at or after the end.
-constexpr double beforeEnd = 0.001;
 /// A round of a loop shorter than this isn't gone through: the file has nothing to play.
 constexpr double shortestRound = 0.01;
 /// How many rounds are kept: more than the ring holds of the shortest video worth looping.
@@ -223,90 +213,17 @@ constexpr double closeWait = 1.0;
 constexpr double loadedInterval = 0.25;
 constexpr double loadedStep = 0.1;
 
-double steadySeconds() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-void askFrameForPlayer() { requestFrame(); }
-
 /// Where a chunk's sound ends, in the video.
 double endOf(const SoundChunk& chunk) {
     return chunk.time + static_cast<double>(chunk.samples.size() / sampleCount(1)) / audio::mixRate;
 }
 
-} // namespace
-
-/// What the main thread and the decode thread share; the last to let go destroys it.
-struct Player::Shared {
-    /// `showsPictures`: Options::pictures. Main thread.
-    Shared(MediaSource from, bool showsPictures)
-        : source{std::move(from)}, pictures{showsPictures}, decoders{showsPictures} {}
-
-    // Not changed once the thread runs.
-    std::shared_ptr<FrameQueue> queue = std::make_shared<FrameQueue>();
-    MediaSource source;
-    bool pictures;
-    DecoderMaker decoders;
-
-    std::mutex mutex; ///< guards what follows, but for `finished`
-    std::condition_variable changed;
-    /// The decode thread's; under the mutex for cancel() alone, and to let it go.
-    std::unique_ptr<Decoder> decoder;
-    std::unique_ptr<Decoder> opening; ///< the one to take its place, as long as it isn't known whether it can
-
-    // What the main thread wants.
-    std::uint64_t revision = 0; ///< of these
-    bool closed = false;
-    bool abandoned = false; ///< the program is over: no more posts
-    bool playing = false;
-    bool loop = false;
-    bool silent = false;
-    bool hidden = false;
-    std::uint64_t generation = 0;
-    double target = 0;
-    bool stays = false; ///< the decoder is there: no seek
-    double rate = 1;
-    std::shared_ptr<SoundRing> ring;
-    double clock = 0; ///< of the last update(), for a thread nothing else holds back
-    double wakeAt = std::numeric_limits<double>::infinity(); ///< that thread sleeps until the clock is there
-    std::optional<std::size_t> wantedTrack; ///< another sound, until the thread did it
-    DecoderChoice wantedDecoder = DecoderChoice::Auto; ///< from the next generation on
-
-    // What the decode thread did.
-    std::optional<MediaInfo> info;
-    std::string error;
-    double fedUntil = 0;
-    std::optional<double> end;
-    std::vector<PlaybackClock::Round> rounds;
-    std::size_t soundTrack = 0;
-    double loaded = 0; ///< Decoder::loadedUntil(), of a URL
-    Decoding decoding = Decoding::Unknown; ///< what made the last picture
-    bool seekable = true;
-    std::optional<Refusal> refusal; ///< of `generation`, which is over with it
-    bool refusalTold = false;       ///< in the log, by either thread
-
-    std::atomic<bool> finished = false; ///< the thread is about to return
-};
-
-namespace {
-
-using Shared = Player::Shared;
-
-/// What was asked for isn't done, as the source can't seek: a line in the log, the first time.
-void tellRefusal(Shared& shared) {
-    {
-        const std::scoped_lock lock{shared.mutex};
-        if (std::exchange(shared.refusalTold, true)) return;
-    }
-    log::warn("video: '{}' can't go to another place (a live stream, or its server can't): it goes on where it is",
-              shared.source.name);
-}
 
 /// The decode thread.
 class Feeder final : public Pace {
 public:
     /// `choice`: what the decoder there was made for.
-    Feeder(std::shared_ptr<Shared> shared, DecoderChoice choice)
+    Feeder(std::shared_ptr<PlayerState> shared, DecoderChoice choice)
         : m_shared{std::move(shared)}, m_decoder{m_shared->decoder.get()}, m_choice{choice} {}
 
     void run() {
@@ -383,7 +300,7 @@ private:
     /// generation is over, or the player.
     bool waitForClock(double time);
 
-    std::shared_ptr<Shared> m_shared;
+    std::shared_ptr<PlayerState> m_shared;
     Decoder* m_decoder; ///< Shared::decoder
     DecoderChoice m_choice;
     MediaInfo m_info;
@@ -451,18 +368,13 @@ bool Feeder::open() {
         m_shared->soundTrack = m_info.soundTrack;
         m_shared->seekable = m_decoder->seekable();
     }
-    post(&askFrameForPlayer);
+    tellMainThread();
     return true;
 }
 
 void Feeder::fail(std::string message) {
     m_failed = true;
-    {
-        const std::scoped_lock lock{m_shared->mutex};
-        if (m_shared->closed) return; // cancelled: nobody to tell
-        m_shared->error = message.empty() ? "can't play it" : std::move(message);
-    }
-    post(&askFrameForPlayer);
+    tellError(*m_shared, std::move(message));
 }
 
 bool Feeder::nextGeneration() {
@@ -514,7 +426,7 @@ void Feeder::lookAtLoaded() {
         if (news || unasked) m_shared->loaded = loaded;
         tell = news && !unasked;
     }
-    if (tell) post(&askFrameForPlayer);
+    if (tell) tellMainThread();
 }
 
 void Feeder::lookAtDecoding() {
@@ -524,7 +436,7 @@ void Feeder::lookAtDecoding() {
         const std::scoped_lock lock{m_shared->mutex};
         m_shared->decoding = decoding;
     }
-    post(&askFrameForPlayer);
+    tellMainThread();
 }
 
 double Feeder::heldPlace(double place) const {
@@ -555,9 +467,9 @@ void Feeder::refuse() {
     {
         const std::scoped_lock lock{m_shared->mutex};
         if (m_shared->generation != m_generation) return; // its successor will be told
-        m_shared->refusal = Player::Refusal{.at = m_stands, .ended = m_ended};
+        m_shared->refusal = Refusal{.at = m_stands, .ended = m_ended};
     }
-    post(&askFrameForPlayer);
+    tellMainThread();
 }
 
 bool Feeder::changeDecoder() {
@@ -886,7 +798,7 @@ bool Feeder::takeEnd() {
         m_shared->end = m_lastEnd;
         m_shared->loaded = infinite; // all of it was read
     }
-    post(&askFrameForPlayer);
+    tellMainThread();
     return true;
 }
 
@@ -894,7 +806,7 @@ bool Feeder::takeEnd() {
 
 struct DecodeThread {
     std::thread thread;
-    std::shared_ptr<Shared> shared;
+    std::shared_ptr<PlayerState> shared;
 };
 
 /// Never deleted: a thread still in it at the program's end must not be destroyed joinable.
@@ -923,7 +835,7 @@ void joinFinished() {
     });
 }
 
-void decodeThread(const std::shared_ptr<Shared>& shared, DecoderChoice choice) {
+void decodeThread(const std::shared_ptr<PlayerState>& shared, DecoderChoice choice) {
     Feeder{shared, choice}.run();
     std::unique_ptr<Decoder> decoder;
     std::unique_ptr<Decoder> opening;
@@ -944,16 +856,8 @@ void decodeThread(const std::shared_ptr<Shared>& shared, DecoderChoice choice) {
 }
 
 /// Tells the thread to end and leaves it to closingThreads().
-void close(const std::shared_ptr<Shared>& shared) {
-    {
-        const std::scoped_lock lock{shared->mutex};
-        shared->closed = true;
-        ++shared->revision;
-        for (const auto* decoder : {&shared->decoder, &shared->opening})
-            if (*decoder) (*decoder)->cancel();
-    }
-    shared->changed.notify_all();
-    shared->queue->close();
+void close(const std::shared_ptr<PlayerState>& shared) {
+    tellThreadToEnd(*shared);
     const auto it = std::ranges::find(runningThreads(), shared, &DecodeThread::shared);
     if (it == runningThreads().end()) return;
     closingThreads().push_back({.thread = std::move(it->thread), .shared = shared});
@@ -967,7 +871,7 @@ std::size_t closingThreadCount() { return closingThreads().size(); }
 
 void shutdownPlayers() {
     while (!runningThreads().empty()) {
-        const std::shared_ptr<Shared> shared = runningThreads().back().shared;
+        const std::shared_ptr<PlayerState> shared = runningThreads().back().shared;
         close(shared);
     }
     const double until = steadySeconds() + closeWait;
@@ -988,8 +892,9 @@ void shutdownPlayers() {
 }
 
 Player::Player(MediaSource source, const Options& options)
-    : m_shared{std::make_shared<Shared>(std::move(source), options.pictures)}, m_presenter{m_shared->queue}, m_clock{audio::heldRate(options.rate)},
-      m_lastUpdate{clockTime()}, m_gain{options.gain}, m_loop{options.loop}, m_decoder{options.decoder} {
+    : m_shared{std::make_shared<PlayerState>(std::move(source), options.pictures)}, m_presenter{m_shared->queue},
+      m_clock{audio::heldRate(options.rate)}, m_lastUpdate{clockTime()}, m_gain{options.gain}, m_loop{options.loop},
+      m_decoder{options.decoder} {
     m_shared->loop = options.loop;
     m_shared->rate = m_clock.rate();
     m_shared->wantedTrack = m_wantedTrack = options.soundTrack;
@@ -1002,16 +907,6 @@ Player::Player(MediaSource source, const Options& options)
 Player::~Player() {
     stopVoice();
     close(m_shared);
-}
-
-void Player::command(const std::function<void(Shared&)>& change) {
-    {
-        const std::scoped_lock lock{m_shared->mutex};
-        change(*m_shared);
-        ++m_shared->revision;
-    }
-    m_shared->changed.notify_all();
-    m_shared->queue->nudge();
 }
 
 void Player::start(double target, bool stays) {
@@ -1027,7 +922,7 @@ void Player::start(double target, bool stays) {
     m_ring = std::make_shared<SoundRing>(target, audio::isOffline() ? &clockTime : &steadySeconds);
     m_clock.start(target, m_ring, m_startedAt);
     m_generation = m_shared->queue->newGeneration();
-    command([&](Shared& shared) {
+    tellThread(*m_shared, [&](PlayerState& shared) {
         shared.generation = m_generation;
         shared.target = target;
         shared.stays = stays;
@@ -1146,7 +1041,7 @@ void Player::setPlaying(bool playing) {
         stopVoice();
     }
     if (m_hidden) m_movedHidden = true;
-    command([&](Shared& shared) { shared.playing = playing; });
+    tellThread(*m_shared, [&](PlayerState& shared) { shared.playing = playing; });
     requestFrame();
 }
 
@@ -1154,7 +1049,7 @@ void Player::setLoop(bool loop) {
     if (loop == m_loop) return;
     const double place = position();
     m_loop = loop;
-    command([&](Shared& shared) { shared.loop = loop; });
+    tellThread(*m_shared, [&](PlayerState& shared) { shared.loop = loop; });
     if (!m_opened || m_atEnd || !m_error.empty()) return;
     takeFeed();
     if (!m_seekable) return; // it ends then
@@ -1171,7 +1066,7 @@ void Player::setRate(double rate) {
     rate = audio::heldRate(rate);
     if (rate == m_clock.rate()) return;
     m_clock.setRate(rate);
-    command([&](Shared& shared) { shared.rate = rate; });
+    tellThread(*m_shared, [&](PlayerState& shared) { shared.rate = rate; });
     requestFrame(); // the next picture is due at another time
 }
 
@@ -1186,7 +1081,7 @@ void Player::setSoundTrack(std::optional<std::size_t> track) {
         }
     }
     m_wantedTrack = track;
-    command([&](Shared& shared) { shared.wantedTrack = track; });
+    tellThread(*m_shared, [&](PlayerState& shared) { shared.wantedTrack = track; });
     // What waits in the ring is the other's: heard to its end while it plays, but there may come nothing more.
     if (m_opened && !m_atEnd && (!m_playing || m_feedEnd)) start(position());
 }
@@ -1195,7 +1090,7 @@ void Player::setDecoder(DecoderChoice choice) {
     if (choice == m_decoder || !m_error.empty()) return;
     m_decoder = choice;
     m_decoderPending = m_shared->decoders.mayUseGpu(); // else both are software
-    command([&](Shared& shared) { shared.wantedDecoder = choice; });
+    tellThread(*m_shared, [&](PlayerState& shared) { shared.wantedDecoder = choice; });
     requestFrame();
 }
 
@@ -1219,7 +1114,7 @@ void Player::stopVoice() {
 void Player::goSilent() {
     m_clock.setSilent(true);
     stopVoice();
-    command([](Shared& shared) { shared.silent = true; });
+    tellThread(*m_shared, [](PlayerState& shared) { shared.silent = true; });
 }
 
 /// The voice is there while it plays: a paused one's would hold the ring, and a new one goes on in it as well.
@@ -1265,13 +1160,13 @@ void Player::finishAtEnd() {
     m_endedNews = true;
     stopVoice();
     if (m_hidden) m_movedHidden = true;
-    command([](Shared& shared) { shared.playing = false; });
+    tellThread(*m_shared, [](PlayerState& shared) { shared.playing = false; });
 }
 
 void Player::hide() {
     m_hidden = true;
     m_movedHidden = m_playing || !settled();
-    command([](Shared& shared) { shared.hidden = true; });
+    tellThread(*m_shared, [](PlayerState& shared) { shared.hidden = true; });
     if (m_clock.soundPaces() && m_playing) m_shared->queue->clear();
 }
 
@@ -1279,7 +1174,7 @@ void Player::show() {
     const double place = position();
     const bool atEnd = m_atEnd;
     m_hidden = false;
-    command([](Shared& shared) { shared.hidden = false; });
+    tellThread(*m_shared, [](PlayerState& shared) { shared.hidden = false; });
     if (!m_opened || !m_error.empty() || !std::exchange(m_movedHidden, false)) return;
     if (m_clock.soundPaces() && m_playing) {
         m_shared->queue->clear();
