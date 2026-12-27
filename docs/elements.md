@@ -3457,8 +3457,9 @@ Switch { "Decode videos in software",
 Changed while a video is open, it opens the video again behind the scenes and goes on from where it is, playing or
 paused, with the same speed and sound track: the last picture stays until the next one is there, the sound pauses that
 long. A source that can't seek (a live stream) goes on as it is, and follows when it is opened again. **On Android**
-software is Android's own decoder, and where it has none for a video, the device's plays it: `decoding` says so, and the
-log. **In a browser** `decoder` changes nothing, as the browser chooses.
+software is Android's own decoder, and where it has none for a video, fails at it or gives no picture (many do for 10 bits
+a color, which phones record), the device's plays it: `decoding` says so, and the log. A phone may be too slow to decode a
+large video in software: the sound plays on and fewer pictures are shown. **In a browser** `decoder` changes nothing, as the browser chooses.
 
 `decoding` is `"gpu"`, `"software"`, or `"unknown"` until the first picture is there. It follows when software takes over
 from a GPU that fails while the video plays. On Android `"gpu"` is a decoder that the device's maker declares
@@ -3510,14 +3511,15 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `audioTracks` | table | `{}` | *Read-only.* The sounds in the file, in its order, each `{ index, language, label, channels }`: `index` from 1; `language` a short tag (`"de"`, `"pt-BR"`), `""` when the file doesn't say; `label` its title, `""` without one; `channels` 1 for mono, 2 for stereo, 6 for 5.1, `0` when it isn't known (in a browser). Empty until the video is known, and without sound. |
 | `bufferedPosition` | number | `0` | *Read-only.* Seconds: up to where it has loaded from `position` on (above); never less than `position`. The `duration` for a file or a resource, `0` until it is known. |
 | `decoding` | string | `"unknown"` | *Read-only.* What decodes the pictures (above): `"gpu"`, `"software"`, or `"unknown"`: no picture yet, sound alone, a terminal, or a system that doesn't tell (a browser). |
-| `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (it plays, and nothing has come for a moment: a slow connection) or `"error"`. |
+| `status` | string | `"empty"` | *Read-only.* `"empty"` (no source), `"loading"`, `"ready"`, `"buffering"` (nothing has come for a moment: a slow connection, or a decoder that takes long for the first picture of a place, paused too) or `"error"`. |
 
 **Methods:** `play()`, `pause()`, `stop()` (paused at the start, no `onEnded`), `capture()` (above). At its end a video keeps its last
 picture and `position` is the `duration` (an `AudioPlayer` goes back to `0`); `play()` then starts it over. After an
 error `play()` (or `playing = true`) opens the same `source` again, at the `position` where it stopped: a connection may
 be back, a file there by now. Setting `source` to what it is already does nothing.
 **Signals:** `onEnded(self)` when it played to the end; `onError(self, message)` when it can't be played, or not
-further: a missing or damaged file, one there is no decoder for, a lost connection. Without an `onError` the
+further: a missing or damaged file, one there is no decoder for or whose pictures none can decode, a picture larger than
+the graphics device takes, a lost connection. Without an `onError` the
 message is reported as a script error. `on<Prop>Changed(self, value)` for `playing`, `position`, `duration`,
 `videoWidth`, `videoHeight`, `status`, `volume`, `muted`, `showSubtitles`, `fullscreen`, `subtitleText`, `audioTrack`,
 `audioTracks`, `bufferedPosition` and `decoding`.

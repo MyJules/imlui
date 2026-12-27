@@ -98,6 +98,7 @@ protected:
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         heard = deviceRuns ? audio::renderOffline(static_cast<std::size_t>(step * audio::mixRate)) : std::vector<float>{};
         h.advanceTime(step);
+        video->tell(clockTime());
         runPosted();
         if (secondsUntilFrame() <= 0) frame();
         if (eachTick) eachTick();
@@ -146,6 +147,7 @@ protected:
     std::function<void()> eachTick;
     MediaSource::Kind kind = MediaSource::Kind::File;
     bool deviceRuns = true;
+    int maxTextureSize = 0; ///< 0: not known
     bool patient = false; ///< time stands until there is sound to play: this machine may be busy
     int frames = 0;
     imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
@@ -160,7 +162,7 @@ protected:
                     if (!s->player) continue;
                     s->player->update(clockTime());
                     if (!s->rendered) continue;
-                    s->player->present();
+                    s->player->present(maxTextureSize);
                     if (s->player->picture().texture().width() == 0) continue;
                     ImGui::GetForegroundDrawList()->AddImage(s->player->picture().texture().texture(), {s->x, 0},
                                                              {s->x + 8, 6});
@@ -382,7 +384,7 @@ TEST_F(PlayerTest, SeeksWhilePaused) {
     s.player->seek(0.5); // between the pictures at 0.48 and 0.52; the key frame is at 0.4
     EXPECT_EQ(s.player->position(), 0.5);
     ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(12); }));
-    play(0.2);
+    play(0.4); // one frame to tell that it buffers, were the picture not there yet
     EXPECT_EQ(s.red, lumaOf(12));
     EXPECT_EQ(s.player->position(), 0.5);
     EXPECT_EQ(secondsUntilFrame(), noFrame);
@@ -1093,6 +1095,113 @@ TEST_F(PlayerTest, HoldsWhileTheDecoderIsLate) {
         EXPECT_EQ(s.player->status(), Player::Status::Ready);
         s.player.reset();
     }
+}
+
+// Five times slower than the video: the sound plays on, and the pictures go from key frame to key frame.
+TEST_F(PlayerTest, ASlowDecoderLeavesPicturesOutAndKeepsTheSound) {
+    patient = true;
+    video->seconds = video->soundSeconds = video->duration = 6;
+    video->keyEvery = 25; // one a second
+    video->pictureTakes = 0.2;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return heardTime() > 0.05; }));
+    std::set<int> shown;
+    double from = clockTime();
+    double last = s.player->position();
+    eachTick = [&] {
+        if (s.player->position() > 5.5) return; // its end is below
+        EXPECT_EQ(s.player->status(), Player::Status::Ready);
+        EXPECT_NEAR(heardTime(), s.player->position(), 0.05) << "no gap in the sound";
+        EXPECT_LE(s.player->position(), last + 0.05);
+        last = s.player->position();
+        EXPECT_LE(pictureTime(s), last + 0.05);
+        EXPECT_GE(pictureTime(s), last - 1.5) << "it catches up at each key frame";
+        shown.insert(s.red);
+    };
+    ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+    EXPECT_NEAR(clockTime() - from, 6, 0.6) << "in the time it takes";
+    EXPECT_GE(shown.size(), 15U);
+    EXPECT_LE(video->pictures, 40);
+    EXPECT_TRUE(s.player->error().empty()) << s.player->error();
+}
+
+// A decoder that can't do that (Decoder::setPace()) is waited for, and every picture comes.
+TEST_F(PlayerTest, ASlowDecoderIsWaitedForWhereItLeavesNothingOut) {
+    video->seconds = video->soundSeconds = video->duration = 1;
+    video->pictureTakes = 0.1;
+    for (const bool sound : {true, false}) {
+        video->followsPace = !sound; // without sound there is nothing to follow
+        video->hasAudio = sound;
+        video->pictures = 0;
+        Seen& s = openReady();
+        s.player->setPlaying(true);
+        std::set<int> shown;
+        eachTick = [&] { shown.insert(s.red); };
+        ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        EXPECT_EQ(video->pictures, 25);
+        EXPECT_GE(shown.size(), 10U);
+        eachTick = {};
+        s.player.reset();
+    }
+}
+
+// Far behind the place it was to go on from (a key frame long before it): the sound goes on there, and something is
+// seen.
+TEST_F(PlayerTest, ASlowDecoderAfterASwitchShowsWhatItHas) {
+    video->hasGpu = true;
+    video->seconds = video->soundSeconds = video->duration = 12;
+    video->keyEvery = 100; // every 4 seconds
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 2; }));
+    video->pictureTakes = 0.4; // 50 pictures to the place: 20 seconds
+    patient = true;            // the sound waits a second of real time
+    const double at = clockTime();
+    const auto before = s.player->picture().shownGeneration();
+    s.player->setDecoder(DecoderChoice::Software);
+    ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Buffering; }, 1)) << "told meanwhile";
+    ASSERT_TRUE(playUntil([&] { return s.player->picture().shownGeneration() != before; }, 1.5));
+    EXPECT_LT(pictureTime(s), 1) << "one from before the place, rather than none";
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 5; }));
+    EXPECT_LT(clockTime() - at, 4.5) << "the sound isn't held";
+    EXPECT_GE(pictureTime(s), 4) << "from the key frame on it is there again";
+    EXPECT_EQ(s.player->status(), Player::Status::Ready);
+}
+
+TEST_F(PlayerTest, PausedItTellsThatAPictureTakesLong) {
+    video->pictureTakes = 0.5;
+    Seen& s = open();
+    ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Buffering; }, 1));
+    ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(0); }));
+    play(0.4);
+    EXPECT_EQ(s.player->status(), Player::Status::Ready);
+    EXPECT_EQ(secondsUntilFrame(), noFrame);
+}
+
+// Never sound over a black picture without a word: a codec may take everything and give nothing.
+TEST_F(PlayerTest, AVideoWithoutAnyOfItsPicturesIsAnError) {
+    video->swallows = true;
+    for (const bool sound : {true, false}) {
+        video->hasAudio = sound;
+        Seen& s = open();
+        s.player->setPlaying(true);
+        ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Error; }));
+        EXPECT_EQ(s.player->error(), "none of its pictures could be decoded");
+        EXPECT_FALSE(s.player->playing());
+        s.player.reset();
+    }
+}
+
+TEST_F(PlayerTest, APictureTheRendererCantHoldIsAnError) {
+    maxTextureSize = 2048; // the least that is asked about
+    video->width = 2050;
+    video->height = 2;
+    Seen& s = open();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->status() == Player::Status::Error; }));
+    EXPECT_TRUE(s.player->error().starts_with("its picture can't be shown: ")) << s.player->error();
+    EXPECT_FALSE(s.player->playing());
 }
 
 TEST_F(PlayerTest, HiddenTheSoundGoesOn) {

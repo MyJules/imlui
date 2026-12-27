@@ -9,15 +9,21 @@
 // wait) is divided by it. A pause holds the clock where it is (m_heldClock): the ring's own runs on through the sound
 // the device had already taken.
 //
+// A decoder slower than the video. One that follows the player's Pace lets the sound go ahead when it is about to run
+// out, and leaves out pictures from key frame to key frame: the sound plays on with fewer pictures, shown late rather
+// than not at all, those before the place of a seek too. With one that doesn't, or without sound, the clock waits.
+// After a seek the sound waits a second (soundPatience) for the first picture. As long as a place has none, the status
+// is Buffering.
+//
 // A place in the video is a generation (the queue's): a seek starts one, with a ring of its own, and what the decoder
 // still makes for the one before goes nowhere. The decoder lands at or before the place, and the thread skips what lies
 // between. Seeks don't pile up: while one's first picture isn't there, only the last place asked for waits (a slider
-// dragged shows as many pictures as the decoder manages). A loop needs none: the thread goes back to the start by itself
-// and the times rise on, `rounds` telling where in the video they are.
+// dragged shows as many pictures as the decoder manages). A loop needs none: the thread goes back to the start by
+// itself and the times rise on, `rounds` telling where in the video they are.
 //
-// Another sound track goes on in the same ring: the decoder is sent back to where the sound written ends, or to the last
-// picture it gave if that is before, and what came already is skipped. The pictures that wait are shown meanwhile, so
-// only one far behind its key frame, or a slow server, is noticed. Paused, it is a seek to where it stands.
+// Another sound track goes on in the same ring: the decoder is sent back to where the sound written ends, or to the
+// last picture it gave if that is before, and what came already is skipped. The pictures that wait are shown meanwhile,
+// so only one far behind its key frame, or a slow server, is noticed. Paused, it is a seek to where it stands.
 //
 // Another way to decode (setDecoder()) is a seek to where it stands with another decoder: the thread opens the source
 // with that one first, and goes on with the old one if it can't.
@@ -162,6 +168,7 @@ private:
     double m_lastUpdate = 0;
     double m_lastClock = 0;
     double m_clockMovedAt = 0; ///< app time
+    double m_startedAt = 0;    ///< app time: the generation, or when it was opened
     double m_lookAt = 0;       ///< the app time lookAgain() asked for
     int m_updatesUnseen = 0;   ///< since present()
     float m_gain = 1;
@@ -211,6 +218,10 @@ constexpr double positionInterval = 1.0 / 15;
 constexpr double heldInterval = 1.0 / 30;
 /// The clock stood this long while playing: buffering.
 constexpr double bufferingAfter = 0.3;
+/// With less sound than this ahead, seconds, it goes before the pictures: a little more than a ring that ran dry needs.
+constexpr double soundReserve = 0.15;
+/// How long the sound waits for the first picture of a new place, seconds.
+constexpr double soundPatience = 1;
 /// Ticks without a present() before it counts as hidden: a tick comes before its frame's rendering.
 constexpr int unseenUpdates = 2;
 /// How long a video that plays takes at most to notice that it isn't rendered any more.
@@ -330,7 +341,7 @@ void tellRefusal(Shared& shared) {
 }
 
 /// The decode thread.
-class Feeder {
+class Feeder final : public Pace {
 public:
     /// `choice`: what the decoder there was made for.
     Feeder(std::shared_ptr<Shared> shared, DecoderChoice choice)
@@ -341,6 +352,9 @@ public:
         while (nextGeneration())
             if (!feed()) return;
     }
+
+    [[nodiscard]] bool soundFirst() override;
+    [[nodiscard]] double late() const override;
 
 private:
     /// What the main thread wants, copied under the lock.
@@ -430,12 +444,32 @@ private:
     double m_pictureCost = 0; ///< seconds the last one's conversion took
     double m_lastPicture = -infinite; ///< its time
     double m_seenPicture = -infinite; ///< the time of the last one the decoder gave: none before it is taken again
+    double m_begun = 0;               ///< steadySeconds() of the generation
+    bool m_soundAhead = false;        ///< soundFirst() was, in this generation
+    bool m_pictured = false;          ///< the decoder gave a picture, ever
     bool m_loading = false;           ///< a URL, not there to its end as far as is known
     double m_nextLook = 0;            ///< lookAtLoaded()'s
     Decoding m_decoding = Decoding::Unknown; ///< lookAtDecoding()'s last
 };
 
+bool Feeder::soundFirst() {
+    if (!m_info.hasAudio || !m_info.hasVideo || !m_ring) return false;
+    double rate = 1;
+    {
+        const std::scoped_lock lock{m_shared->mutex};
+        if (!m_shared->playing || m_shared->silent || m_shared->generation != m_generation) return false;
+        rate = m_shared->rate;
+    }
+    if (m_seenPicture < m_from - FrameQueue::dueTolerance && steadySeconds() < m_begun + soundPatience) return false;
+    if (m_ring->writtenUntil() - m_ring->handedUntil() >= soundReserve * std::max(1.0, rate)) return false;
+    m_soundAhead = true;
+    return true;
+}
+
+double Feeder::late() const { return m_soundAhead ? m_ring->time() - m_offset : -infinite; }
+
 bool Feeder::open() {
+    m_decoder->setPace(this);
     auto opened = m_decoder->open(m_shared->source);
     if (!opened) {
         fail(std::move(opened.error()));
@@ -483,6 +517,8 @@ bool Feeder::nextGeneration() {
     m_lastEnd = m_from;
     m_offset = 0;
     m_over = false;
+    m_soundAhead = false;
+    m_begun = steadySeconds();
     return true;
 }
 
@@ -575,6 +611,7 @@ bool Feeder::changeDecoder() {
     if (std::exchange(m_choice, wanted) == wanted || !m_info.hasVideo || !m_shared->mayUseGpu) return false;
     std::unique_ptr<Decoder> other = makeDecoder(*m_shared, wanted);
     Decoder* const next = other.get();
+    next->setPace(this);
     {
         const std::scoped_lock lock{m_shared->mutex};
         if (m_shared->closed) return false;
@@ -606,6 +643,8 @@ bool Feeder::changeDecoder() {
         return false;
     }
     m_decoder = next;
+    m_pictured = false;
+    m_begun = steadySeconds(); // opening took its time
     m_info.planes = opened->planes;
     m_loading = m_shared->source.kind == MediaSource::Kind::Url;
     m_nextLook = 0;
@@ -716,11 +755,14 @@ bool Feeder::feed() {
 
 bool Feeder::takeFrame(Frame frame) {
     lookAtDecoding();
+    m_pictured = true;
     frame.time += m_offset;
     if (frame.time <= m_seenPicture) return true; // again, after switchTrack()
     m_seenPicture = frame.time;
     m_lastEnd = std::max(m_lastEnd, frame.time + m_info.frameInterval);
-    if (frame.time < m_from - FrameQueue::dueTolerance) {
+    if (m_soundAhead && frame.time < m_ring->time()) {
+        m_candidate.reset(); // late: the newest there is, before the place too
+    } else if (frame.time < m_from - FrameQueue::dueTolerance) {
         m_candidate = std::move(frame);
         return true;
     }
@@ -848,6 +890,10 @@ bool Feeder::takeSound(const SoundChunk& chunk) {
 
 bool Feeder::takeEnd() {
     if (!deliverCandidate()) return false;
+    if (m_info.hasVideo && !m_pictured && !m_stays) {
+        fail("none of its pictures could be decoded");
+        return false;
+    }
     if (const auto last = std::exchange(m_leftOut, std::nullopt); last && !deliver(*last)) return false;
     if (!m_info.hasVideo && !m_info.hasAudio) m_lastEnd = std::max(m_lastEnd, m_info.duration + m_offset);
     if (soundPaces()) {
@@ -1025,7 +1071,7 @@ void Player::start(double target, bool stays) {
     m_feedEnd.reset();
     m_rounds.assign(1, {.at = target, .place = target});
     m_lastClock = target;
-    m_clockMovedAt = clockTime();
+    m_clockMovedAt = m_startedAt = clockTime();
     if (m_hidden) m_movedHidden = true;
     m_ring = std::make_shared<SoundRing>(target, audio::isOffline() ? &clockTime : &steadySeconds);
     m_ring->setRate(m_rate);
@@ -1062,6 +1108,7 @@ void Player::takeFeed() {
     const std::scoped_lock lock{m_shared->mutex};
     if (!m_opened && m_shared->info) {
         m_opened = true;
+        m_startedAt = m_lastUpdate;
         m_info = *m_shared->info;
     }
     if (!m_shared->error.empty() && m_error.empty()) m_error = m_shared->error;
@@ -1114,6 +1161,7 @@ Player::Status Player::status() const {
     if (!m_error.empty()) return Status::Error;
     if (!m_opened) return Status::Loading;
     if (m_playing && !m_hidden && m_lastUpdate - m_clockMovedAt > bufferingAfter) return Status::Buffering;
+    if (!settled() && m_lastUpdate - m_startedAt > bufferingAfter) return Status::Buffering;
     return Status::Ready;
 }
 
@@ -1325,6 +1373,8 @@ void Player::update(double now) {
     if (m_wantedPlace && settled()) start(*m_wantedPlace);
     followVoice();
     advance(elapsed);
+    // To tell that it waits for its picture, which wakes the app itself when it comes.
+    if (!settled() && now - m_startedAt <= bufferingAfter) lookAgain(m_startedAt + bufferingAfter + 0.01 - now);
     if (!m_playing) return; // nothing moves: no frames
     const double clockNow = clock();
     if (clockNow != std::exchange(m_lastClock, clockNow)) m_clockMovedAt = now;
@@ -1381,6 +1431,11 @@ void Player::present() {
     if (!m_error.empty() || !m_opened) return;
     const double clockNow = clock();
     m_presenter.present(clockNow, false);
+    if (!m_presenter.error().empty()) {
+        fail("its picture can't be shown: " + m_presenter.error());
+        requestFrame(); // whoever asks for the status does so before a frame is drawn
+        return;
+    }
     if (m_wantedPlace && settled()) requestFrame();
     if (!m_playing) return;
     const double next = m_shared->queue->secondsUntilNext(clockNow) / m_rate;

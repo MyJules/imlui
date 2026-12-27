@@ -110,6 +110,9 @@ public:
         return std::unexpected{opened.error() + "; " + sound.error()};
     }
     std::expected<MediaItem, std::string> next() override { return m_opened->next(); }
+    void setPace(Pace* pace) override {
+        if (m_platform) (*m_platform)->setPace(pace);
+    }
     bool seek(double seconds) override { return m_opened->seek(seconds); }
     bool seekable() const override { return !m_opened || m_opened->seekable(); }
     bool chooseSound(std::size_t track) override { return m_opened->chooseSound(track); }
