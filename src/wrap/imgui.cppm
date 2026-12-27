@@ -401,6 +401,9 @@ export using ::ImGuiNavMoveFlags;
 export using ::ImGuiNavMoveFlags_IsTabbing;
 export using ::ImGuiNavMoveFlags_FocusApi;
 export using ::ImGuiNavMoveFlags_NoSetNavCursorVisible;
+// the arrow keys in a menu's split row (imlui.widgets.menu)
+export using ::ImGuiNavMoveFlags_AllowCurrentNavId;
+export using ::ImGuiNavMoveFlags_Forwarded;
 export using ::ImGuiContextHook;
 export using ::ImGuiContextHookType;
 export using ::ImGuiContextHookCallback;
@@ -730,6 +733,7 @@ using ImGui::SetHoveredID;
 using ImGui::ItemHoverable;
 using ImGui::SetFocusID;
 using ImGui::NavMoveRequestCancel;
+using ImGui::NavMoveRequestResolveWithLastItem;
 using ImGui::NavMoveRequestSubmit;
 using ImGui::ScrollToRect;
 using ImGui::SetMouseCursor;

@@ -1,6 +1,7 @@
 // Which of a menu's rows open and take the keys, under both designs: a disabled submenu (`split` or not, a menu bar's
-// title too) stays closed under the pointer, a click and the keyboard, wherever the menu is. The terminal's is
-// TerminalMenu.* (tests/terminal/skin_test.cpp).
+// title too) stays closed under the pointer, a click and the keyboard, wherever the menu is; and the arrow keys go
+// through a `split` row as in Fluent UI React v9's MenuSplitGroup. The terminal's is TerminalMenu.*
+// (tests/terminal/skin_test.cpp).
 #include <gtest/gtest.h>
 
 import std;
@@ -215,6 +216,106 @@ TEST_P(MenuKeysTest, ADisabledTitleOfAMenuBarStaysClosed) {
         move({1190.0f, 1190.0f});
         closeAll();
     }
+}
+
+// v9's order: down goes to the label, its arrow, and the next row; up the other way round.
+TEST_P(MenuKeysTest, UpAndDownGoThroughASplitRowsParts) {
+    constexpr std::string_view rows = R"(
+        MenuItem { id = "a", "One" },
+        Menu { id = "s", title = "First", split = true, MenuItem { "In" } },
+        Menu { id = "t", title = "A longer second", split = true, MenuItem { "In" } },
+        Divider {},
+        Menu { id = "u", title = "Third", split = true, MenuItem { "In" } },
+        Menu { id = "off", title = "Off", split = true, enabled = false, MenuItem { "In" } },
+        Menu { id = "plain", title = "Plain", MenuItem { "In" } },
+        Menu { id = "v", title = "Fourth", split = true, MenuItem { "In" } },
+        MenuItem { "Off", enabled = false },
+        MenuItem { id = "b", "Two", checked = true })";
+    const auto at = [&] { return focused({"a", "s", "t", "u", "off", "plain", "v", "b"}); };
+    constexpr std::array order{"a", "s", "s>", "t", "t>", "u", "u>", "plain", "v", "v>", "b"};
+    for (const float zoom : {0.75f, 1.0f, 1.5f, 2.0f})
+        for (const std::string_view kind : {"bar", "button", "context"}) {
+            SCOPED_TRACE(std::format("{} at {}", kind, zoom));
+            setZoom(zoom);
+            setTheme(theme());
+            applyPendingTheme();
+            openMenu(rows, kind);
+            focus("a", {"a", "s", "t", "u", "off", "plain", "v", "b"});
+            for (const char* want : order | std::views::drop(1)) {
+                press(ImGuiKey_DownArrow);
+                EXPECT_EQ(at(), want);
+            }
+            press(ImGuiKey_DownArrow);
+            EXPECT_EQ(at(), "a"); // round, as ImGui's menus go
+            press(ImGuiKey_UpArrow);
+            EXPECT_EQ(at(), "b");
+            for (const char* want : order | std::views::reverse | std::views::drop(1)) {
+                press(ImGuiKey_UpArrow);
+                EXPECT_EQ(at(), want);
+            }
+            EXPECT_EQ(depth(), 1);
+            closeAll();
+        }
+}
+
+// From one arrow part on, the column of the arrows changes nothing.
+TEST_P(MenuKeysTest, RightAndLeftGoBetweenItsPartsAndOpenTheSubmenu) {
+    openMenu(R"(MenuItem { id = "a", "One" },
+        Menu { id = "s", title = "First", split = true, MenuItem { id = "in", "In" }, MenuItem { "In too" } },
+        Menu { id = "t", title = "Second", split = true, MenuItem { "In" } },
+        MenuItem { id = "b", "Two" })");
+    const auto at = [&] { return focused({"a", "s", "t", "b"}); };
+    focus("s", {"a", "s", "t", "b"});
+    press(ImGuiKey_RightArrow);
+    EXPECT_EQ(at(), "s>");
+    EXPECT_EQ(depth(), 1);
+    press(ImGuiKey_LeftArrow);
+    EXPECT_EQ(at(), "s");
+    press(ImGuiKey_RightArrow);
+    for (const char* want : {"t", "t>", "b"}) {
+        press(ImGuiKey_DownArrow);
+        EXPECT_EQ(at(), want);
+    }
+    for (const char* want : {"t>", "t", "s>"}) {
+        press(ImGuiKey_UpArrow);
+        EXPECT_EQ(at(), want);
+    }
+    press(ImGuiKey_RightArrow);
+    ASSERT_EQ(depth(), 2);
+    EXPECT_EQ(focused({"in"}), "in");
+    press(ImGuiKey_LeftArrow);
+    EXPECT_EQ(depth(), 1);
+    EXPECT_EQ(at(), "s>");
+    press(ImGuiKey_Enter);
+    EXPECT_EQ(depth(), 2);
+}
+
+// Enter on the label chooses the row; a split row alone, first and last in its menu.
+TEST_P(MenuKeysTest, ASplitRowAtTheMenusEnds) {
+    openMenu(R"(Menu { id = "s", title = "First", split = true, onClicked = function() chosen = true end,
+                       MenuItem { "In" } })");
+    const auto at = [&] { return focused({"s"}); };
+    focus("s", {"s"});
+    for (const char* want : {"s>", "s", "s>"}) {
+        press(ImGuiKey_DownArrow);
+        EXPECT_EQ(at(), want);
+    }
+    for (const char* want : {"s", "s>", "s"}) {
+        press(ImGuiKey_UpArrow);
+        EXPECT_EQ(at(), want);
+    }
+    for (const auto& [key, want] : {std::pair{ImGuiKey_End, "s>"},
+                                    {ImGuiKey_End, "s>"},
+                                    {ImGuiKey_Home, "s"},
+                                    {ImGuiKey_Home, "s"},
+                                    {ImGuiKey_PageDown, "s>"},
+                                    {ImGuiKey_PageUp, "s"}}) {
+        press(key);
+        EXPECT_EQ(at(), want);
+    }
+    press(ImGuiKey_Enter);
+    EXPECT_EQ(depth(), 0);
+    run("assert(chosen)");
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, MenuKeysTest, ::testing::Values("material", "fluent"),

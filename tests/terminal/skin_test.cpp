@@ -219,6 +219,54 @@ TEST(TerminalMenu, ADisabledSubmenuStaysClosed) {
     }
 }
 
+// The arrow keys go down to a split row's label, its arrow and the next row, and up the other way round; right and left
+// go between the two, and right on the arrow opens the submenu.
+TEST(TerminalMenu, TheArrowKeysGoThroughASplitRowsParts) {
+    terminal::App app = appOf("menu_split_keys", R"(menuBar = MenuBar { Menu { title = "File", MenuItem { "Open" },
+        Menu { title = "Recent", split = true, MenuItem { "One" } },
+        Menu { title = "Older", split = true, MenuItem { "Two" } }, MenuItem { "Exit" } } })");
+    shownBy(app);
+    terminal::play(app, "click:2,0 Down");
+    shownBy(app);
+    /// The row of the focus from the menu's top, and whether it is on an arrow part.
+    const auto at = [] {
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        ImRect r = g.NavWindow->NavRectRel[0];
+        r.Translate(g.NavWindow->DC.CursorStartPos);
+        const ImRect menu = g.NavWindow->Rect();
+        // Material's split row is higher than a terminal's: the order of the tops, not cells.
+        return std::pair{r.GetCenter().y, r.Min.x > menu.GetCenter().x};
+    };
+    const auto step = [&](std::string_view key, bool down, bool sameRow, bool arrow) {
+        SCOPED_TRACE(key);
+        const float before = at().first;
+        terminal::play(app, key);
+        shownBy(app);
+        const auto [y, onArrow] = at();
+        EXPECT_EQ(onArrow, arrow);
+        const float moved = down ? y - before : before - y;
+        if (sameRow)
+            EXPECT_LT(std::abs(moved), terminal::cellHeight);
+        else
+            EXPECT_GT(moved, 0.0f);
+    };
+    terminal::play(app, "Home");
+    step("Down", true, false, false); // Recent
+    step("Down", true, true, true);
+    step("Down", true, false, false); // Older
+    step("Right", true, true, true);
+    step("Left", true, true, false);
+    step("Down", true, true, true);
+    step("Down", true, false, false); // Exit
+    step("Up", false, false, true);   // Older
+    step("Up", false, true, false);
+    step("Up", false, false, true); // Recent
+    ASSERT_EQ(ImGui::GetCurrentContext()->OpenPopupStack.Size, 1);
+    terminal::play(app, "Right");
+    shownBy(app);
+    EXPECT_EQ(ImGui::GetCurrentContext()->OpenPopupStack.Size, 2);
+}
+
 // Next to the menu by default; a theme's submenuGap is in whole columns, less than one none.
 TEST(TerminalMenu, ASubmenusGapIsInWholeColumns) {
     for (const auto& [gap, columns] : {std::pair{4, 0}, {8, 1}, {20, 2}}) {

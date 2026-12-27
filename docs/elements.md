@@ -1941,7 +1941,7 @@ and it moves up when the bottom edge is too near. One with `enabled = false` sta
 | `Menu` prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `""` | Title in a menu bar, or the submenu's label. |
-| `split` | bool | `false` | *A submenu only.* `true` splits its row in two (Fluent's MenuSplitGroup): the label part is chosen like a `MenuItem` (`onClicked`, the menu closes), and the chevron part after a divider opens the submenu (hovering it, a click, the arrow keys). In a menu bar, or as a `Button`'s `menu`, it does nothing. |
+| `split` | bool | `false` | *A submenu only.* `true` splits its row in two (Fluent's MenuSplitGroup): the label part is chosen like a `MenuItem` (`onClicked`, the menu closes), and the chevron part after a divider opens the submenu (hovering it, a click, Enter, the right arrow). For the keyboard they are two items, one after the other: down goes to the label, the chevron, then the next row, up the other way round; right goes from the label to the chevron, left back. In a menu bar, or as a `Button`'s `menu`, it does nothing. |
 
 **Signals (`Menu`):** `onClicked(self)` when a `split` submenu's label part is chosen.
 

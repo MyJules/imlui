@@ -56,7 +56,18 @@ bool beginSubmenu(const char* label, float right, float gap);
 /// submenu's top edge is at the screen y `top` (ImGui's own is the window padding above the item's text). The style
 /// of the submenu's window is the caller's to push, its padding included. Leaves the menu's cursor below the row, and
 /// the menu no wider than it.
-bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap);
+///
+/// `split`: it is the arrow part of a split row, right after the row's splitLabel() of the same `label`.
+bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap, bool split = false);
+/// The label part of a split row, `size` pixels: an ImGui::Selectable that closes the menu; true when chosen. Its
+/// colors are the caller's to push.
+///
+/// The arrow keys go through a split row as in Fluent UI React v9's MenuSplitGroup, whose parts are two items of the
+/// menu, one after the other: down from the row above to the label, then to the arrow, then to the row below, up the
+/// other way round; right and left go from one part to the other (and right on the arrow opens the submenu). ImGui
+/// alone goes to the nearest item, which was the arrow from either side: BeginMenu's item is higher than its row
+/// (beginSubmenuOver()).
+bool splitLabel(const char* label, ImVec2 size);
 /// The width ImGui gives a submenu's row of `label` (its label and mark columns), for a skin that lets ImGui draw it.
 [[nodiscard]] float submenuRowWidth(const char* label);
 
@@ -87,6 +98,44 @@ bool beginEnabledMenu(const char* label) {
     const bool open = ImGui::BeginMenu(imguiLabel(label).c_str(), false);
     g.NavMoveDir = move;
     return open;
+}
+
+/// What the arrow key pressed this frame does with a part of the split row of `label`.
+struct PartMove {
+    bool skip = false; ///< passes it by
+    bool land = false; ///< goes to it
+};
+enum class SplitPart { Label, Arrow };
+
+/// Asked before the part's item is submitted, in the menu's window.
+PartMove partMove(const char* label, SplitPart part) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* menu = g.CurrentWindow;
+    if (!g.NavMoveScoringItems || g.NavWindow != menu || (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0) return {};
+    // Home, End, the page keys and going round from the menu's other end start elsewhere than at the focused item.
+    const bool fromItem = (g.NavMoveFlags & (ImGuiNavMoveFlags_AllowCurrentNavId | ImGuiNavMoveFlags_Forwarded)) == 0;
+    const bool fromLabel = fromItem && g.NavId == ImHashStr("##main", 0, menu->GetID(label));
+    const bool fromArrow = fromItem && g.NavId == menu->GetID(imguiLabel(label).c_str());
+    const bool ofLabel = part == SplitPart::Label;
+    switch (g.NavMoveDir) {
+    case ImGuiDir_Down: return ofLabel ? PartMove{.skip = fromArrow} : PartMove{.skip = !fromArrow, .land = fromLabel};
+    case ImGuiDir_Up: // without a focused item ImGui goes to the menu's first
+        return ofLabel ? PartMove{.skip = g.NavId != 0 && !fromLabel, .land = fromArrow} : PartMove{.skip = fromLabel};
+    case ImGuiDir_Right: return {.land = !ofLabel && fromLabel};
+    case ImGuiDir_Left: return {.land = ofLabel && fromArrow};
+    default: return {};
+    }
+}
+
+/// The next item isn't one the arrow keys go to.
+void skipNextItem() { ImGui::GetCurrentContext()->NextItemData.ItemFlagsSet |= ImGuiItemFlags_NoNav; }
+
+/// The arrow key goes to the last item, one of `menu`'s (BeginMenu leaves an open submenu's window current).
+void landOnLastItem(ImGuiWindow* menu) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* current = std::exchange(g.CurrentWindow, menu);
+    ImGui::NavMoveRequestResolveWithLastItem(&g.NavMoveResultLocal);
+    g.CurrentWindow = current;
 }
 
 } // namespace
@@ -137,7 +186,7 @@ bool beginSubmenu(const char* label, float right, float gap) {
     return open;
 }
 
-bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap) {
+bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float gap, bool split) {
     ImGuiWindow* parent = ImGui::GetCurrentWindow();
     const ImVec2 max = parent->DC.CursorMaxPos;
     const ImRect clip = parent->ClipRect;
@@ -152,7 +201,10 @@ bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float ga
                                 ImGuiCol_NavCursor};
     for (const ImGuiCol color : hidden)
         ImGui::PushStyleColor(color, ImVec4{0, 0, 0, 0});
+    const PartMove move = split ? partMove(label, SplitPart::Arrow) : PartMove{};
+    if (move.skip) skipNextItem();
     const bool open = beginSubmenu(label, b.x, gap);
+    if (move.land) landOnLastItem(parent);
     ImGui::PopStyleColor(static_cast<int>(hidden.size()));
     ImGui::PopStyleVar();
     // ImGui::PopClipRect() would pop the submenu's, the current window now.
@@ -162,6 +214,18 @@ bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top, float ga
     parent->DC.CursorPos.y = b.y;
     parent->DC.CursorMaxPos = {std::max(max.x, b.x), std::max(max.y, b.y)};
     return open;
+}
+
+bool splitLabel(const char* label, ImVec2 size) {
+    const PartMove move = partMove(label, SplitPart::Label);
+    // The label's ID is in the row's scope: the arrow is BeginMenu's item of the title, so the submenu keeps a plain
+    // one's ID (and its popup ID stack: BeginMenu leaves the submenu's window current).
+    ImGui::PushID(label);
+    if (move.skip) skipNextItem();
+    const bool clicked = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, size);
+    if (move.land) landOnLastItem(ImGui::GetCurrentWindow());
+    ImGui::PopID();
+    return clicked;
 }
 
 float submenuRowWidth(const char* label) {
