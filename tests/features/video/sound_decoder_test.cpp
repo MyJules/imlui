@@ -145,7 +145,7 @@ TEST(VideoSoundDecoder, AVideoPlaysAnOgg) {
     luaui::clearErrors();
     for (const bool platform : {true, false}) {
         SCOPED_TRACE(platform);
-        setDecoderFactory(platform ? DecoderFactory{} : DecoderFactory{[] { return std::make_unique<Refusing>(); }});
+        setDecoderFactory(platform ? DecoderFactory{} : DecoderFactory{[](bool) { return std::make_unique<Refusing>(); }});
         imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{.builtins = true}};
         float peak = 0;
         const auto until = [&](const std::string& condition) {

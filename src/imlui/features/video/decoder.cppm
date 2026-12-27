@@ -48,6 +48,12 @@ struct MediaInfo {
     bool planes = false;
 };
 
+/// What is to decode a video's pictures.
+enum class DecoderChoice {
+    Auto,    ///< the GPU where it can, else software
+    Software ///< never the GPU, where the platform has a decoder without it
+};
+
 /// What decodes a video's pictures.
 enum class Decoding {
     Unknown, ///< the platform doesn't tell, or no picture was read yet

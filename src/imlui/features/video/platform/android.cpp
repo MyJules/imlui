@@ -472,7 +472,7 @@ struct Failure {
 
 class AndroidDecoder final : public Decoder {
 public:
-    AndroidDecoder() = default;
+    explicit AndroidDecoder(bool gpu) : m_gpu{gpu} {}
     ~AndroidDecoder() override {
         if (m_closer.joinable()) m_closer.join();
     }
@@ -511,7 +511,7 @@ private:
         std::optional<Item> waiting{};
         double length = 0;     ///< seconds, as the file says; 0 when it doesn't
         double read = never;   ///< the last packet's time
-        bool software = false; ///< the device's decoder is given up
+        bool software = false; ///< the device's decoder is given up, or wasn't wanted
         Decoding decoding = Decoding::Unknown; ///< the codec's, of pictures
         bool over = true;
         bool silent = false;   ///< nothing of it for a while (mostAhead): not waited for until a packet comes
@@ -552,6 +552,7 @@ private:
     [[nodiscard]] std::expected<void, std::string> sound(const MediaFormat& format, double time,
                                                          std::span<const std::uint8_t> data);
 
+    bool m_gpu; ///< DecoderOptions::gpu
     std::atomic<bool> m_cancelled = false;
     std::mutex m_sourceMutex; ///< m_opening and m_urlSource, for cancel()
     std::shared_ptr<Opening> m_opening;
@@ -753,13 +754,18 @@ std::expected<MediaInfo, std::string> AndroidDecoder::open(const MediaSource& so
         // One of the plain layouts, whichever the device has, not a vendor's tiles.
         const bool deep = android_get_device_api_level() >= firstWithP010 && isDeep(format, m_video.mime);
         AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_COLOR_FORMAT, deep ? yuvP010 : flexibleYuv420);
+        m_video.software = !m_gpu;
         auto started = startCodec(m_video);
         if (!started && deep) { // a codec that makes 8 bits of them
             AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_COLOR_FORMAT, flexibleYuv420);
-            m_video.software = false;
+            m_video.software = !m_gpu;
             started = startCodec(m_video);
         }
         if (!started) return std::unexpected{what + ", its pictures: " + started.error()};
+        if (!m_gpu && m_video.decoding != Decoding::Software)
+            log::warn("video: '{}' was to be decoded in software, but Android has no such decoder for it ({}): the "
+                      "device's plays it",
+                      source.name, m_video.mime);
     }
     if (!m_sounds.empty()) {
         auto started = startSound(m_sounds[info.soundTrack]);
@@ -1133,8 +1139,8 @@ bool AndroidDecoder::seek(double seconds) {
 
 } // namespace
 
-std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions /*options*/) {
-    return std::make_unique<AndroidDecoder>();
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions options) {
+    return std::make_unique<AndroidDecoder>(options.gpu);
 }
 
 } // namespace imlui::video

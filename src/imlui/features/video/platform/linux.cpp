@@ -577,6 +577,7 @@ std::optional<int> gpuFormat(const Codec* codec, int type) {
 
 class LinuxDecoder final : public Decoder {
 public:
+    explicit LinuxDecoder(bool gpu) : m_gpu{gpu} {}
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
     bool seek(double seconds) override;
@@ -667,6 +668,7 @@ private:
     /// The time of a frame; where the one before was, and `otherwise` on, when it has none.
     [[nodiscard]] double timeOf(const Stream& stream, const AvFrame* frame, double otherwise) const;
 
+    bool m_gpu; ///< DecoderOptions::gpu
     std::atomic<bool> m_cancelled = false;
     // In this order: the file is closed before what it reads from goes.
     std::unique_ptr<Bytes> m_bytes;
@@ -1001,11 +1003,11 @@ std::expected<MediaInfo, std::string> LinuxDecoder::open(const MediaSource& sour
             m_interval = info.frameInterval = static_cast<double>(rate.denominator) / rate.numerator;
         info.rotation = m_rotation = rotationOf(m_video);
         info.planes = true;
-        if (gpuSeam().softwareOnly) {
-            m_whySoftware = "asked for";
-        } else {
+        if (m_gpu) {
             m_ways = gpuWays(m_whySoftware);
             std::ranges::reverse(m_ways);
+        } else {
+            m_whySoftware = "asked for";
         }
         auto started = checkPictures(m_video);
         if (started) started = startPictures();
@@ -1386,8 +1388,8 @@ bool LinuxDecoder::seek(double seconds) {
 
 } // namespace
 
-std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions /*options*/) {
-    return std::make_unique<LinuxDecoder>();
+std::expected<std::unique_ptr<Decoder>, std::string> platformDecoder(DecoderOptions options) {
+    return std::make_unique<LinuxDecoder>(options.gpu);
 }
 
 } // namespace imlui::video

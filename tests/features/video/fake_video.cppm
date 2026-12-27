@@ -34,6 +34,9 @@ struct FakeVideo {
     std::optional<std::size_t> undecodable{}; ///< the track that has no decoder
     std::atomic<double> loadedUntil = std::numeric_limits<double>::infinity();
     std::atomic<video::Decoding> decoding = video::Decoding::Unknown;
+    /// A platform with a GPU: `decoding` is what the decoder was made for. Else it is as set above.
+    bool hasGpu = false;
+    std::string softwareError{}; ///< with hasGpu: why the decoder without it doesn't open
     enum class Seeks {
         Work,
         Refused,      ///< a live stream: seekable() says so
@@ -54,6 +57,7 @@ struct FakeVideo {
     std::string openedBytes{}; ///< a source's in memory
 
     std::atomic<int> decoders = 0; ///< alive
+    std::atomic<int> made = 0;     ///< ever
     std::atomic<int> pictures = 0; ///< made
 
     void set(bool FakeVideo::* what, bool on) {
@@ -78,7 +82,10 @@ constexpr double secondsPerSample = 10;
 
 class FakeDecoder final : public video::Decoder {
 public:
-    explicit FakeDecoder(std::shared_ptr<FakeVideo> video) : m_video{std::move(video)} { ++m_video->decoders; }
+    explicit FakeDecoder(std::shared_ptr<FakeVideo> video, bool gpu = true) : m_video{std::move(video)}, m_gpu{gpu} {
+        ++m_video->decoders;
+        ++m_video->made;
+    }
     ~FakeDecoder() override { --m_video->decoders; }
     FakeDecoder(const FakeDecoder&) = delete;
     FakeDecoder& operator=(const FakeDecoder&) = delete;
@@ -95,6 +102,7 @@ public:
         }
         if (!goOn(&FakeVideo::stallsOpen)) return std::unexpected{std::string{"cancelled"}};
         if (!v.openError.empty()) return std::unexpected{v.openError};
+        if (!m_gpu && !v.softwareError.empty()) return std::unexpected{v.softwareError};
         m_track = m_wantedTrack = v.defaultTrack;
         return video::MediaInfo{.width = v.shownWidth > 0 ? v.shownWidth : v.width,
                                 .height = v.height,
@@ -148,7 +156,10 @@ public:
     }
     double loadedUntil() override { return m_video->loadedUntil; }
     void dropPictures() override { m_pictures = false; }
-    [[nodiscard]] video::Decoding decoding() const override { return m_video->decoding; }
+    [[nodiscard]] video::Decoding decoding() const override {
+        if (!m_video->hasGpu) return m_video->decoding;
+        return m_gpu ? video::Decoding::Gpu : video::Decoding::Software;
+    }
     void cancel() override {
         {
             const std::scoped_lock lock{m_video->mutex};
@@ -207,6 +218,7 @@ private:
     }
 
     std::shared_ptr<FakeVideo> m_video;
+    bool m_gpu;
     int m_picture = 0;
     int m_sound = 0;
     std::size_t m_track = 0;

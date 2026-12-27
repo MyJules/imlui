@@ -148,9 +148,8 @@ MediaSource fileSource(const std::string& name) {
 void decodeBy(bool gpu) {
 #if defined(__linux__) && !defined(__ANDROID__)
     gpuSeam() = imlui::test::realGpu();
-    gpuSeam().softwareOnly = !gpu;
 #endif
-    setDecoderFactory([gpu] { return platformDecoder({.gpu = gpu}).value(); });
+    setDecoderFactory([gpu](bool) { return platformDecoder({.gpu = gpu}).value(); });
 }
 
 std::string_view nameOf(Decoding decoding) {

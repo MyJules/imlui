@@ -25,6 +25,7 @@ import imlui.test.fake_shader;
 import imlui.test.fake_video;
 import imlui.testing.headless_frame;
 import imlui.test.last_item_probe;
+import imlui.test.scoped_env;
 import imlui.test.temp_dir;
 import imlui.testing.rasterizer;
 import imlui.ui.elements.slider;
@@ -48,7 +49,7 @@ protected:
     void SetUp() override {
         audio::newState();
         audio::setOffline(true);
-        setDecoderFactory([this] { return std::make_unique<FakeDecoder>(video); });
+        setDecoderFactory([this](bool gpu) { return std::make_unique<FakeDecoder>(video, gpu); });
         luaui::clearErrors();
         dir.write("clip.mp4", "clip");
         dir.write("sub/part.lua", R"(return Video { "../clip.mp4" })");
@@ -413,6 +414,61 @@ TEST_F(LuaVideoTest, TellsWhatDecodesIt) {
     run("v.source = ''");
     frame();
     check("v.decoding == 'unknown' and #changes == 3");
+}
+
+TEST_F(LuaVideoTest, IsDecodedAsItsUserChooses) {
+    video->seconds = video->soundSeconds = video->duration = 3;
+    video->hasGpu = true;
+    run(R"(s = state { decoder = "auto" }
+           plain = Video {}
+           v = Video { "clip.mp4", autoplay = true, decoder = function() return s.decoder end,
+                       onEnded = function() ended = ended + 1 end, onError = function(_, m) errors[#errors + 1] = m end }
+           root = Column { v })");
+    check("plain.decoder == 'auto'");
+    ASSERT_TRUE(until("v.decoding == 'gpu' and v.position > 0.5"));
+    run("statuses = {}; v.onStatusChanged = function(_, st) statuses[#statuses + 1] = st end; s.decoder = 'software'");
+    ASSERT_TRUE(until("v.decoding == 'software'"));
+    check("v.playing and v.position >= 0.5 and v.position < 1.5 and v.duration == 3 and v.videoWidth == 8");
+    run("for _, st in ipairs(statuses) do assert(st == 'ready' or st == 'buffering', st) end");
+    ASSERT_TRUE(until("ended == 1"));
+    // Another source is opened with it at once.
+    video->made = 0;
+    run("v.source = ''");
+    frame();
+    run("v.source = 'clip.mp4'");
+    ASSERT_TRUE(until("v.decoding == 'software'"));
+    EXPECT_EQ(video->made, 1);
+    check("#errors == 0");
+}
+
+TEST_F(LuaVideoTest, AWrongDecoderIsAnError) {
+    EXPECT_TRUE(m_h.run(R"(v = Video { "clip.mp4", decoder = "gpu" }; root = Column { v })").empty());
+    frame();
+    ASSERT_FALSE(luaui::errors().empty());
+    EXPECT_TRUE(luaui::errors().front().contains("decoder") && luaui::errors().front().contains("software"))
+        << luaui::errors().front();
+    luaui::clearErrors();
+}
+
+TEST_F(LuaVideoTest, ALiveStreamFollowsWhenItIsOpenedAgain) {
+    video->hasGpu = true;
+    video->seeking = FakeVideo::Seeks::Refused;
+    run(R"(v = Video { "clip.mp4", autoplay = true, onEnded = function() ended = ended + 1 end }; root = Column { v })");
+    ASSERT_TRUE(until("v.position > 0.2"));
+    run("v.decoder = 'software'");
+    ASSERT_TRUE(until("ended == 1"));
+    check("v.decoding == 'gpu' and v.status == 'ready'");
+    run("v:play()");
+    ASSERT_TRUE(until("ended == 2"));
+    check("v.decoding == 'software'");
+}
+
+// The environment's word goes before the script's, on every platform.
+TEST_F(LuaVideoTest, TheEnvironmentKeepsTheGpuOut) {
+    video->hasGpu = true;
+    const test::ScopedEnv asked{"IMLUI_VIDEO_DECODING", "software"};
+    run(R"(v = Video { "clip.mp4", decoder = "auto" }; root = Column { v })");
+    ASSERT_TRUE(until("v.decoding == 'software'"));
 }
 
 TEST_F(LuaVideoTest, WithoutPicturesNothingDecodesThem) {
