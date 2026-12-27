@@ -328,7 +328,63 @@ TEST(GpuDecoder, FramesOutliveIt) {
     EXPECT_EQ(gpu.otherReferences(), before);
 }
 
-// cancel() at any moment of a fallback: the next call returns, and soon.
+// cancel() at any step of an open or a fallback: no other step is taken. How long the one under way takes is up to
+// Windows and to how busy the PC is, so no time is measured.
+TEST(GpuDecoder, CancelledItTakesNoOtherStep) {
+    if (inSoftware(moving).pictures.empty()) GTEST_SKIP() << "this Windows plays no H.264";
+    int steps = 0;
+    int cancelAt = 0; // 0: never
+    std::unique_ptr<Decoder> decoder;
+    const auto step = [&] {
+        if (++steps == cancelAt) decoder->cancel();
+    };
+    const auto make = [&](DecoderOptions options) {
+        options.step = step;
+        steps = 0;
+        decoder = platformDecoder(std::move(options)).value();
+    };
+
+    make({.gpu = false});
+    ASSERT_TRUE(decoder->open(clip(moving)));
+    const int toOpen = steps;
+    EXPECT_GE(toOpen, 6) << "the source, the reader, its two decoders, the first of each";
+    for (cancelAt = 1; cancelAt <= toOpen; ++cancelAt) {
+        SCOPED_TRACE(cancelAt);
+        make({.gpu = false});
+        EXPECT_FALSE(decoder->open(clip(moving)).has_value());
+        EXPECT_EQ(steps, cancelAt);
+    }
+
+    if (!test::LosableDevice{}.made()) GTEST_SKIP() << "no device here that can be lost";
+    int toFallBack = 1;
+    for (int at = 0; at <= toFallBack; ++at) { // the first round counts
+        SCOPED_TRACE(at);
+        decoder.reset(); // it holds the device that was lost
+        test::LosableDevice gpu;
+        ASSERT_TRUE(gpu.made());
+        cancelAt = 0;
+        make({.gpuDevice = [&] { return gpu.device(); }});
+        ASSERT_TRUE(decoder->open(clip(moving)));
+        Played some;
+        play(*decoder, some, 2);
+        if (decoder->decoding() != Decoding::Gpu) GTEST_SKIP() << "the device that can be lost doesn't decode here";
+        gpu.lose();
+        steps = 0;
+        cancelAt = at;
+        while (decoder->next() && decoder->decoding() != Decoding::Software) {}
+        if (at == 0) {
+            ASSERT_EQ(decoder->decoding(), Decoding::Software);
+            toFallBack = steps;
+            EXPECT_GE(toFallBack, 6);
+            continue;
+        }
+        EXPECT_EQ(steps, at);
+        EXPECT_FALSE(decoder->next().has_value());
+        EXPECT_EQ(steps, at);
+    }
+}
+
+// From another thread, at any moment of a fallback: the call under way returns, and every later one says so.
 TEST(GpuDecoder, CancelledWhileItFallsBack) {
     if (!test::LosableDevice{}.made()) GTEST_SKIP() << "no device here that can be lost";
     if (inSoftware(moving).pictures.empty()) GTEST_SKIP() << "this Windows plays no H.264";
@@ -341,18 +397,22 @@ TEST(GpuDecoder, CancelledWhileItFallsBack) {
         play(*opened->decoder, some, 10);
         gpu.lose();
         std::atomic<bool> reading = false;
+        std::atomic<bool> cancelled = false;
+        int givenAfter = 0;
         std::thread reader{[&] {
             reading = true;
-            while (opened->decoder->next()) // at the end it says so again and again
+            for (bool after = false; opened->decoder->next(); after = cancelled) { // the end comes again and again
+                if (after) ++givenAfter;
                 std::this_thread::yield();
+            }
         }};
         while (!reading)
             std::this_thread::yield();
         std::this_thread::sleep_for(std::chrono::microseconds{round * 1000});
-        const auto cancelledAt = std::chrono::steady_clock::now();
         opened->decoder->cancel();
-        reader.join();
-        EXPECT_LT(std::chrono::steady_clock::now() - cancelledAt, std::chrono::seconds{2});
+        cancelled = true;
+        reader.join(); // a call that doesn't return hangs here
+        EXPECT_EQ(givenAfter, 0);
         EXPECT_FALSE(opened->decoder->next().has_value());
         EXPECT_FALSE(opened->decoder->seek(0));
     }
