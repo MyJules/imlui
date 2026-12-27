@@ -555,6 +555,30 @@ TEST_F(PlayerTest, ASeekThatFailsIsAnError) {
     EXPECT_EQ(s.player->error(), "can't go to another place in it");
 }
 
+// It ends while nobody sees it: the last picture is sought when somebody does, before the end, which decoders refuse.
+TEST_F(PlayerTest, SeenAgainAfterItsEndItShowsTheLastPicture) {
+    video->seconds = video->soundSeconds = video->duration = 1.2;
+    for (const bool sound : {true, false}) {
+        SCOPED_TRACE(sound);
+        video->hasAudio = sound;
+        Seen& s = openReady();
+        s.player->setPlaying(true);
+        s.rendered = false;
+        ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
+        play(0.1);
+        s.rendered = true;
+        requestFrame();
+        ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(29); }));
+        EXPECT_EQ(s.player->position(), 1.2);
+        EXPECT_FALSE(s.player->playing());
+        EXPECT_FALSE(s.player->takeEnded());
+        EXPECT_EQ(s.player->error(), "");
+        for (const double place : video->seeksSoFar())
+            EXPECT_LT(place, 1.2);
+        s.player.reset();
+    }
+}
+
 TEST_F(PlayerTest, HiddenASilentOneThatCantSeekWaits) {
     video->hasAudio = false;
     video->seconds = video->duration = 8;

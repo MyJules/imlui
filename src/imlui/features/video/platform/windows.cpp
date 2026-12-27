@@ -1371,7 +1371,12 @@ bool WindowsDecoder::seek(double seconds) {
     // For both streams at or before it.
     const double moved =
         std::max(m_video.dropped ? m_audio.moved : m_video.moved, m_audio.dropped ? m_video.moved : m_audio.moved);
-    to.hVal.QuadPart = std::llround(std::max(0.0, seconds - moved) * ticksPerSecond);
+    // Held to what the file holds, by its own times: the reader refuses a place after its end, which the last ones of a
+    // video whose pictures start later in the file would be.
+    constexpr double beforeEnd = 0.001;
+    double place = seconds - moved;
+    if (m_duration > 0) place = std::min(place, m_duration - beforeEnd);
+    to.hVal.QuadPart = std::llround(std::max(0.0, place) * ticksPerSecond);
     if (!seekable() || FAILED(m_reader->SetCurrentPosition(noGuid, to))) return false;
     for (Stream* stream : {&m_video, &m_audio}) {
         stream->waiting.reset();
