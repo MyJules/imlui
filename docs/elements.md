@@ -2509,7 +2509,7 @@ a slider that was clicked, not before one whose focus ring shows; Space and Ente
 |---|---|---|---|
 | `value` | number | `0` | **two-way.** Kept as a double end to end and written back only when the user moves the slider, so a bound `0.1` stays `0.1`. A stepped value is `min + k * stepSize` without binary noise (three steps of `0.1` are `0.3`), at most the last whole step in the range (`max = 1, stepSize = 0.4` ends at `0.8`); with an integral `stepSize` it is an integer. |
 | `min`, `max` | number | `0`, `1` | Range. An empty range (`min >= max`) or one that isn't finite (an infinite or NaN bound, or bounds too far apart for a double) leaves the value alone. |
-| `stepSize` | number | `0` | `0` (or below, or not finite) means continuous. Tick marks are drawn when there are at most 40 steps. |
+| `stepSize` | number | `0` | `0` (or below, or not finite) means continuous. Tick marks are drawn when there are at most 40 steps, at least 4dp apart: a short slider with many steps has none, and still stops at each. |
 | `format` | printf string \| function | — | Value label. A function gets the value and returns the text (below). Unset: `"%.0f"` if `stepSize >= 1`, else `"%.2f"`. Exactly one `%f`, `%e` or `%g` conversion (flags, width and precision allowed), plus any `%%`. Anything else is reported once and replaced by `"%.2f"`. |
 | `width` | size | `0` (fill) | *Raw.* |
 
@@ -2525,6 +2525,10 @@ Slider { value = bind(s, "position"), max = 300,
 released after the drag or click changed the value (a click on the current value emits neither). Disabling the slider
 while it is dragged releases it; one hidden while it is dragged calls `onReleased` when it shows again.
 **Two-way:** `value`.
+
+The mouse moves by whole pixels, so a continuous slider gives as many values as its track has pixels, evenly from `min`
+to `max`; a short one can't give each hundredth of the range. Where the user should be able to set round values, give
+it a `stepSize`.
 
 Inside a scroll view, a finger on the slider waits until it is clear whether the drag scrolls: a drag along the
 view's scroll direction scrolls and leaves the value, a drag across it moves the handle, and a tap sets the value

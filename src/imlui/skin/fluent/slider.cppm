@@ -3,13 +3,13 @@
 //
 // The rail: sliderRailDp (4dp: (iconSize - 12) / 2, v9's small 2dp at iconSize 16) with round ends, from the thumb's
 // radius to the width less it, neutralStrokeAccessible with the value part compoundBrandBackground (Hover, Pressed);
-// steps (at most 40) cut 1dp neutralBackground1 notches into it. The thumb: sliderThumbDp (iconSize, 20dp) across, a
-// neutralBackground1 ring a fifth of it wide around a compoundBrandBackground dot (12dp), inside a neutralStroke1
-// border a twentieth of it wide; it never comes closer to a rail end than the dot's radius. Disabled: the rail
-// neutralBackgroundDisabled, the value, the dot and the border neutralForegroundDisabled. While dragging, the value
-// shows in a tooltip above the thumb (imlui's). Height: controlHeight (at least the thumb). Width: 200dp natural,
-// `width` resolved like layout::itemWidth. Keyboard focus: the focus rectangle 4dp x 2dp inside the item (v9's
-// offsets).
+// steps (at most 40, at least 4dp apart) cut 1dp neutralBackground1 notches into it. The thumb: sliderThumbDp
+// (iconSize, 20dp) across, a neutralBackground1 ring a fifth of it wide around a compoundBrandBackground dot (12dp),
+// inside a neutralStroke1 border a twentieth of it wide; it never comes closer to a rail end than the dot's radius.
+// Disabled: the rail neutralBackgroundDisabled, the value, the dot and the border neutralForegroundDisabled. While
+// dragging, the value shows in a tooltip above the thumb (imlui's). Height: controlHeight (at least the thumb).
+// Width: 200dp natural, `width` resolved like layout::itemWidth. Keyboard focus: the focus rectangle 4dp x 2dp
+// inside the item (v9's offsets).
 //
 // The thumb follows the mouse only when the press came from the mouse: the slider takes keyboard focus (and shows the
 // focus rectangle) like every Fluent control, and a keyboard activation leaves the value alone. While focused, the
@@ -109,7 +109,7 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     if (hx > x0) draw::fillRoundRect(dl, ra, {hx, rb.y}, th * 0.5f, value);
     // The steps: 1dp notches of the background across the rail, at whole steps inside the range (range 1, step 0.4:
     // 0.4, 0.8), as v9's repeating gradient.
-    const int stops = widgets::sliderStops(range);
+    const int stops = widgets::sliderStops(range, x1 - x0);
     if (stops > 0) {
         const float tw = std::max(1.0f, std::round(dp(1)));
         for (int i = 1; i <= stops; ++i) {

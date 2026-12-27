@@ -81,7 +81,8 @@ void Slider::declare(TypeBuilder<Slider>& type) {
         .doc("The high end of the range (default 1).")
         .property("stepSize", &Slider::stepSize, &Slider::setStepSize)
         .animatable(false)
-        .doc("The step; `0` (default, or below, or not finite): continuous. Tick marks show with at most 40 steps.")
+        .doc("The step; `0` (default, or below, or not finite): continuous. Tick marks show with at "
+             "most 40 steps, where they are at least 4dp apart.")
         .property("format", &Slider::format, &Slider::setFormat)
         .doc("The value label: a printf format with exactly one `%f`, `%e` or `%g` conversion (plus any `%%`), an "
              "invalid one reported once and replaced by `\"%.2f\"`; or `function(value) return text end`, called "

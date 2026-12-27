@@ -69,7 +69,7 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
     const float hx = x0 + (x1 - x0) * tv;
     draw::fillRoundRect(dl, {x0, cy - th * 0.5f}, {x1, cy + th * 0.5f}, th * 0.5f, inactive);
     if (hx > x0) draw::fillRoundRect(dl, {x0, cy - th * 0.5f}, {hx, cy + th * 0.5f}, th * 0.5f, active);
-    for (int i = 0, stops = widgets::sliderStops(range); i <= stops; ++i) {
+    for (int i = 0, stops = widgets::sliderStops(range, x1 - x0); i <= stops; ++i) {
         const float sx = x0 + (x1 - x0) * widgets::sliderStopAt(range, i);
         draw::fillCircle(dl, {sx, cy}, dp(1),
                          sx <= hx ? s.onPrimary.withAlpha(0.7f) : s.onSecondaryContainer.withAlpha(0.7f));
