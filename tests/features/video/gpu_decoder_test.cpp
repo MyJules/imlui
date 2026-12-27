@@ -9,6 +9,7 @@ import std;
 import imlui.features.audio.mixer;
 import imlui.features.audio.service;
 import imlui.features.video.convert;
+import imlui.features.video.decode_threads;
 import imlui.features.video.decoder;
 import imlui.features.video.decoder_maker;
 import imlui.features.video.frame;

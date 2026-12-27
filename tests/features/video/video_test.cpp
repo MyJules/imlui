@@ -8,6 +8,7 @@ import std;
 import imgui;
 import imlui.features.audio.service;
 import imlui.features.video.awake;
+import imlui.features.video.decode_threads;
 import imlui.features.video.decoder;
 import imlui.features.video.decoder_maker;
 import imlui.features.video.frame;

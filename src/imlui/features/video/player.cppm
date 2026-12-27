@@ -22,21 +22,17 @@
 // Not rendered (a hidden page, culled), a video goes on with its sound as an AudioPlayer does, without a picture
 // converted or a frame of the app's asked for, but one at its end. Its silent like has nothing to decode for: the clock
 // runs, and it seeks there when it is rendered again (one that can't seek waits instead).
-//
-// Closing never waits for a decoder that stalls on a connection: it is cancelled, and its thread goes to a list
-// (closingThreads) that joins it when it says it is done.
 export module imlui.features.video.player;
 
 import std;
 
-import imlui.diag.cache_registry;
 import imlui.features.audio.mixer;
 import imlui.features.audio.service;
 import imlui.features.audio.time_stretch;
 import imlui.features.video.convert;
+import imlui.features.video.decode_threads;
 import imlui.features.video.decoder;
 import imlui.features.video.decoder_maker;
-import imlui.features.video.feeder;
 import imlui.features.video.frame;
 import imlui.features.video.playback_clock;
 import imlui.features.video.playback;
@@ -48,10 +44,8 @@ import imlui.features.video.queue;
 import imlui.features.video.sound_ring;
 import imlui.image.stream_texture;
 import imlui.log;
-import imlui.platform.leak_report;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
-import imlui.runtime.main_thread;
 
 export namespace imlui::video {
 
@@ -152,12 +146,6 @@ private:
     bool m_endedNews = false;
 };
 
-/// The threads of closed players that aren't done yet.
-[[nodiscard]] std::size_t closingThreadCount();
-/// The program ends: closes every player's decoder and waits for the threads, a second at most; one that hangs in a
-/// call of the OS is left to the process's end.
-void shutdownPlayers();
-
 } // namespace imlui::video
 
 module :private;
@@ -176,96 +164,8 @@ constexpr double bufferingAfter = 0.3;
 constexpr int unseenUpdates = 2;
 /// How long a video that plays takes at most to notice that it isn't rendered any more.
 constexpr double unseenInterval = 0.25;
-constexpr double closeWait = 1.0;
-
-// ---- the threads of closed players
-
-struct DecodeThread {
-    std::thread thread;
-    std::shared_ptr<PlayerState> shared;
-};
-
-/// Never deleted: a thread still in it at the program's end must not be destroyed joinable.
-std::vector<DecodeThread>& closingThreads() {
-    static auto* const list = platform::newUntilExit<std::vector<DecodeThread>>();
-    return *list;
-}
-
-std::vector<DecodeThread>& runningThreads() {
-    static auto* const list = platform::newUntilExit<std::vector<DecodeThread>>();
-    return *list;
-}
-
-const bool closingRegistered = diag::registerCache(
-    "video.closing", diag::Bound::drained(),
-    [](const diag::CacheContext&) { return diag::CacheSize{.entries = closingThreads().size()}; });
-const bool runningRegistered = diag::registerCache(
-    "video.threads", diag::Bound::ownedByElement(),
-    [](const diag::CacheContext&) { return diag::CacheSize{.entries = runningThreads().size()}; });
-
-void joinFinished() {
-    std::erase_if(closingThreads(), [](DecodeThread& closing) {
-        if (!closing.shared->finished.load()) return false;
-        closing.thread.join(); // it is returning
-        return true;
-    });
-}
-
-void decodeThread(const std::shared_ptr<PlayerState>& shared, DecoderChoice choice) {
-    runFeeder(shared, choice);
-    std::unique_ptr<Decoder> decoder;
-    std::unique_ptr<Decoder> opening;
-    bool tell = false;
-    {
-        const std::scoped_lock lock{shared->mutex};
-        decoder = std::move(shared->decoder);
-        opening = std::move(shared->opening);
-    }
-    decoder.reset(); // on this thread, as it was opened
-    opening.reset();
-    {
-        const std::scoped_lock lock{shared->mutex};
-        tell = !shared->abandoned;
-    }
-    shared->finished = true;
-    if (tell) post(&joinFinished);
-}
-
-/// Tells the thread to end and leaves it to closingThreads().
-void close(const std::shared_ptr<PlayerState>& shared) {
-    tellThreadToEnd(*shared);
-    const auto it = std::ranges::find(runningThreads(), shared, &DecodeThread::shared);
-    if (it == runningThreads().end()) return;
-    closingThreads().push_back({.thread = std::move(it->thread), .shared = shared});
-    runningThreads().erase(it);
-    joinFinished();
-}
 
 } // namespace
-
-std::size_t closingThreadCount() { return closingThreads().size(); }
-
-void shutdownPlayers() {
-    while (!runningThreads().empty()) {
-        const std::shared_ptr<PlayerState> shared = runningThreads().back().shared;
-        close(shared);
-    }
-    const double until = steadySeconds() + closeWait;
-    joinFinished();
-    while (!closingThreads().empty() && steadySeconds() < until) {
-        std::this_thread::sleep_for(std::chrono::milliseconds{2});
-        joinFinished();
-    }
-    for (DecodeThread& closing : closingThreads()) {
-        {
-            const std::scoped_lock lock{closing.shared->mutex};
-            closing.shared->abandoned = true;
-        }
-        log::warn("video: '{}' doesn't let go of its decoder", closing.shared->source.name);
-        closing.thread.detach();
-    }
-    closingThreads().clear();
-}
 
 Player::Player(MediaSource source, const Options& options)
     : m_shared{std::make_shared<PlayerState>(std::move(source), options.pictures)}, m_presenter{m_shared->queue},
@@ -277,12 +177,12 @@ Player::Player(MediaSource source, const Options& options)
     m_shared->wantedDecoder = options.decoder;
     m_shared->decoder = m_shared->decoders.make(options.decoder);
     start(std::max(0.0, options.start));
-    runningThreads().push_back({.thread = std::thread{&decodeThread, m_shared, options.decoder}, .shared = m_shared});
+    startDecodeThread(m_shared, options.decoder);
 }
 
 Player::~Player() {
     stopVoice();
-    close(m_shared);
+    closeDecodeThread(m_shared);
 }
 
 void Player::start(double target, bool stays) {

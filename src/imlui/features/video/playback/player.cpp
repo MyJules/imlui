@@ -3,6 +3,7 @@ module imlui.features.video.playback;
 
 import std;
 
+import imlui.features.video.decode_threads;
 import imlui.features.video.player;
 
 namespace imlui::video {
