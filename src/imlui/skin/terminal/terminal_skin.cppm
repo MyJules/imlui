@@ -745,8 +745,10 @@ bool TerminalSkin::beginMenu(const char* label, float minWidth) const {
     const bool lead = widgets::menuHasChecks();
     const ImVec2 at = ImGui::GetCursorScreenPos(), a = tui::snap(at);
     const float w = tui::fit(layout::claimWidth(tui::cols(5) + (lead ? tui::cols(2) : 0.0f) + tui::textWidth(text)));
+    // The gap in whole columns: what is less than one is none.
+    const float gap = tui::cellW * std::floor(tokens().submenuGap / tui::cellW);
     tui::pushMenuStyle();
-    const bool open = widgets::beginSubmenuOver(label, at, {at.x + w, at.y + tui::cellH}, at.y);
+    const bool open = widgets::beginSubmenuOver(label, at, {at.x + w, at.y + tui::cellH}, at.y, gap);
     tui::popMenuStyle();
     if (open) windows::note(); // the submenu's window, the element's
     const tui::State st = open ? tui::State{.hovered = true} : tui::itemState();
@@ -1186,6 +1188,7 @@ Design design() {
         k.strokeWidth = k.focusStrokeWidth = k.focusOffset = 0.0f;
         k.inputUnderline = false;
         k.inputUnderlineWidth = 0.0f;
+        k.submenuGap = 0.0f;
         return k;
     };
     for (TextStyleInfo& s : d.typeScale) {

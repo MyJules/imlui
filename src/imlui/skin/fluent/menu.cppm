@@ -29,10 +29,10 @@
 //
 // A submenu's row (a Menu inside a menu) is a row like the others with a chevron (`chevron_right`, 20dp) at its right,
 // highlighted while its submenu is open; ImGui's BeginMenu does its behavior (hovering opens it, the arrow keys)
-// under the row, invisible. The submenu is placed as v9's (`after`, aligned to the `top`, no offset): its top at the
-// highlight's, and beside the menu, before it when there is no room after. v9 measures from the MenuItem, so its
-// submenu covers the menu's own padding (5dp); here it starts at the menu's edge and covers nothing of it. A menu-bar
-// menu keeps ImGui's title item.
+// under the row, invisible. The submenu is placed as v9's (`after`, aligned to the `top`): its top at the highlight's,
+// and beside the menu, before it when there is no room after. v9 measures from the MenuItem and has no offset, so its
+// submenu covers the menu's own padding (5dp); here it starts the `submenuGap` token (4dp) from the menu's edge. A
+// menu-bar menu keeps ImGui's title item.
 //
 // A Divider in a menu is Fluent's MenuDivider (fluent::divider): a 1dp neutralStroke2 line across the whole menu with
 // 4dp and the list's gap around it.
@@ -141,7 +141,8 @@ float labelStart(const Look& look, bool lead, bool checks) {
 /// flyout style, the submenu's top at the row's highlight's. Leaves the parent's cursor at the next row.
 bool beginMenuItemOver(const Look& look, const char* label, ImVec2 p, float x0, float w, float h) {
     pushFlyoutStyle(look, menuPadding());
-    const bool open = widgets::beginSubmenuOver(label, {p.x + x0, p.y}, {p.x + w, p.y + h}, highlight(p, w, h).first.y);
+    const bool open = widgets::beginSubmenuOver(label, {p.x + x0, p.y}, {p.x + w, p.y + h}, highlight(p, w, h).first.y,
+                                                submenuGap(look));
     if (open) windows::note(); // the submenu's window, the element's
     popFlyoutStyle();
     return open;

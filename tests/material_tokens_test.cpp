@@ -125,6 +125,7 @@ TEST_F(MaterialTokensTest, DefaultsAreMaterial3sMetrics) {
     EXPECT_FLOAT_EQ(t.focusOffset, 2.0f);
     EXPECT_FLOAT_EQ(t.paddingX, 24.0f);
     EXPECT_FLOAT_EQ(t.iconSize, 18.0f);
+    EXPECT_FLOAT_EQ(t.submenuGap, 4.0f);
 
     applyTheme(R"(theme { shape = { extraLarge = 20 } })");
     EXPECT_FLOAT_EQ(skin().tokens().overlayRadius, 20.0f);

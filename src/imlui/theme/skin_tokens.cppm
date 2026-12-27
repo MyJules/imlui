@@ -38,8 +38,8 @@ enum class ButtonFill {
 inline constexpr Color schemeTokenColor{0.0f, 0.0f, 0.0f, -1.0f};
 
 /// A flat design's metrics, the shared tokens. Lengths are dp (scaled by the DPI factor and zoom when drawn). `density`
-/// multiplies the heights, paddings and gaps, not the radii and strokes. The member defaults are Fluent 2's medium
-/// metrics (the Fluent design's tokens, imlui.skin.fluent.design); Material's are imlui.skin.material.design's.
+/// multiplies the heights, paddings and gaps inside controls, not the radii, the strokes and submenuGap. The member
+/// defaults are Fluent 2's medium metrics (the Fluent design's tokens, imlui.skin.fluent.design); Material's are imlui.skin.material.design's.
 struct SkinTokens {
     float controlHeight = 32.0f;      ///< a standard control's height: buttons, text fields, combo boxes
     float compactHeight = 24.0f;      ///< a compact control's height: list rows in menus, small buttons
@@ -54,6 +54,7 @@ struct SkinTokens {
     float paddingX = 12.0f;                     ///< the horizontal padding inside controls (before the label)
     float gap = 8.0f;                           ///< the gap between a control's parts (icon and label, label and glyph)
     float iconSize = 20.0f;                     ///< the size of icons inside controls
+    float submenuGap = 4.0f;                    ///< the space between a menu and its submenu (0: edge to edge)
     float density = 1.0f;                       ///< multiplies heights, paddings and gaps: < 1 compact, > 1 roomy
     /// The selection, hover and pressed fills the optional features' neutral looks draw with (a Table's selected row,
     /// a dock tab's state): schemeTokenColor (the scheme's, below) until a theme resolves them. A skin with looks of its
@@ -260,7 +261,7 @@ constexpr std::array<std::string_view, 2> buttonFillNames{"filled", "outline"};
 constexpr std::string_view neutralLooksOnly =
     "drawn by the optional features' neutral looks, which a skin with looks of its own doesn't use";
 
-constexpr std::array<TokenField<SkinTokens>, 18> sharedFields{
+constexpr std::array<TokenField<SkinTokens>, 19> sharedFields{
     tokenField<&SkinTokens::controlHeight>({.name = "controlHeight",
                                             .doc = "A standard control's height (dp): buttons, text fields, combo "
                                                    "boxes.",
@@ -307,9 +308,15 @@ constexpr std::array<TokenField<SkinTokens>, 18> sharedFields{
                                   .max = 100.0f}),
     tokenField<&SkinTokens::iconSize>(
         {.name = "iconSize", .doc = "The size of icons inside controls (dp).", .min = 8.0f, .max = 64.0f}),
+    tokenField<&SkinTokens::submenuGap>({.name = "submenuGap",
+                                         .doc = "The space between a menu and the submenu beside it (dp); 0: edge "
+                                                "to edge.",
+                                         .min = 0.0f,
+                                         .max = 100.0f}),
     tokenField<&SkinTokens::density>(
         {.name = "density",
-         .doc = "Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy.",
+         .doc = "Multiplies heights, paddings and gaps (not radii, strokes or submenuGap): below 1 "
+                "compact, above 1 roomy.",
          .min = 0.5f,
          .max = 2.0f}),
     tokenField<&SkinTokens::selectedFill>(

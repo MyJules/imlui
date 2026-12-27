@@ -1933,8 +1933,10 @@ item spacing) in the window's content.
 A menu is as wide as its widest row (at least 112dp; a row is at least 160dp): every row, and a `Divider`, spans that
 width, and the menu shrinks back when its rows get shorter.
 
-A submenu lies edge to edge beside the menu it opens from and covers nothing of it: at its right, or at its left when
-the right has no room. It starts at its row, and moves up when the bottom edge is too near.
+A submenu lies beside the menu it opens from and covers nothing of it: at its right, or at its left when the right has
+no room, 4dp away (next to it in a terminal). `theme { tokens = { submenuGap = 8 } }` sets the gap, 0 for edge to edge
+([Tokens](theming.md#tokens)); the pointer crosses it without the submenu closing. It starts at its row, and moves up
+when the bottom edge is too near.
 
 | `Menu` prop | Type | Default | Notes |
 |---|---|---|---|

@@ -632,7 +632,8 @@ function hasClipboardText() end
 ---@field paddingX? number The horizontal padding inside controls (0..100; Fluent 12).
 ---@field gap? number The gap between a control's parts: icon and label, label and glyph (0..100; Fluent 8).
 ---@field iconSize? number The size of icons inside controls (8..64; Fluent 20).
----@field density? number Multiplies heights, paddings and gaps, not radii or strokes (0.5..2; Fluent 1).
+---@field submenuGap? number The space between a menu and the submenu beside it; 0: edge to edge (0..100; Fluent 4).
+---@field density? number Multiplies heights, paddings and gaps, not radii, strokes or submenuGap (0.5..2; Fluent 1).
 ---@field selectedFill? Color A selected row's or item's background in the features' neutral looks (default: the scheme's secondaryContainer).
 ---@field selectedContent? Color Text and icons on selectedFill (default: the scheme's onSecondaryContainer).
 ---@field hoverFill? Color The layer over a hovered row or item in the features' neutral looks (default: onSurface/0.08).

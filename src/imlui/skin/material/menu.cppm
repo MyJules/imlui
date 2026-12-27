@@ -64,7 +64,7 @@ namespace {
 bool beginMenuItemOver(const char* label, ImVec2 p, float x0, float w, float h) {
     pushMenuStyle();
     ImGui::PopStyleVar(); // beginSubmenuOver() has its own item spacing
-    const bool open = widgets::beginSubmenuOver(label, {p.x + x0, p.y}, {p.x + w, p.y + h}, p.y);
+    const bool open = widgets::beginSubmenuOver(label, {p.x + x0, p.y}, {p.x + w, p.y + h}, p.y, submenuGap());
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
@@ -225,7 +225,7 @@ bool beginMenu(const char* label, float minWidth) {
         open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
     } else {
         const float w = layout::claimWidth(widgets::submenuRowWidth(label));
-        open = widgets::beginSubmenu(label, ImGui::GetCursorScreenPos().x + w);
+        open = widgets::beginSubmenu(label, ImGui::GetCursorScreenPos().x + w, submenuGap());
     }
     if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleVar(3);

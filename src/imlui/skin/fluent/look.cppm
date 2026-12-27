@@ -40,6 +40,8 @@ struct Look {
 /// The border width of a floating surface (a dialog, a flyout, a sheet): strokeWidth(), at least 1, where
 /// transparentStroke shows (in high contrast, or as a design sets it), else 0.
 [[nodiscard]] float surfaceOutline(const Look& look);
+/// The space between a menu and its submenu: whole pixels, no density.
+[[nodiscard]] float submenuGap(const Look& look);
 /// The icon size in dp, what draw::drawIcon takes.
 [[nodiscard]] float iconSize(const Look& look);
 
@@ -94,6 +96,7 @@ float strokeWidth(const Look& look) {
 float surfaceOutline(const Look& look) {
     return look.colors.transparentStroke.a > 0 ? std::max(1.0f, strokeWidth(look)) : 0.0f;
 }
+float submenuGap(const Look& look) { return std::round(dp(look.tokens.submenuGap)); }
 float iconSize(const Look& look) { return look.tokens.iconSize; }
 
 } // namespace imlui::fluent
