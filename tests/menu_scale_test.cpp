@@ -1,7 +1,8 @@
 // A menu is as wide as its rows, and a submenu opens at its edge, whatever the scale is and was: a menu with a
 // submenu's row kept the width it once had (at a larger zoom, or another menu's, whose window ImGui reuses), and the
 // submenu opened at that far edge. In a menu bar, under a Button and as a contextMenu, with a split row too, under
-// both designs. The terminal's is TerminalMenu.* (tests/terminal/skin_test.cpp).
+// both designs. And a submenu covers nothing of its menu, on either side and at every level, while the pointer still
+// gets into it. The terminal's is TerminalMenu.* (tests/terminal/skin_test.cpp).
 #include <gtest/gtest.h>
 
 import std;
@@ -27,7 +28,9 @@ protected:
         run(std::format(R"(
             local function rows(name)
                 return MenuItem {{ id = name .. "Row", "Add to the list...", keys = "Ctrl+Shift+O" }},
-                    Menu {{ id = name .. "Sub", title = "Recent", split = {}, MenuItem {{ "One" }}, MenuItem {{ "Two" }} }},
+                    Menu {{ id = name .. "Sub", title = "Recent", split = {0}, MenuItem {{ "One" }},
+                        Menu {{ id = name .. "Deep", title = "Deeper", split = {0}, MenuItem {{ "Deepest" }} }},
+                        MenuItem {{ "Two" }} }},
                     Divider {{}},
                     MenuItem {{ "Exit" }}
             end
@@ -42,6 +45,10 @@ protected:
                            Menu {{ title = "More", MenuItem {{ "Three" }} }} }},
                 }},
                 Button {{ id = "button", "Open", menu = menu("button") }},
+                Button {{ id = "long", "Long", menu = Menu {{
+                    Menu {{ id = "longSub", title = "Recent", split = {0}, MenuItem {{ "One" }} }},
+                    MenuItem {{ "1" }}, MenuItem {{ "2" }}, MenuItem {{ "3" }}, MenuItem {{ "4" }}, MenuItem {{ "5" }},
+                    MenuItem {{ "6" }}, MenuItem {{ "7" }}, MenuItem {{ "8" }}, MenuItem {{ "9" }} }} }},
                 Text {{ id = "area", "Right click", contextMenu = menu("context") }},
             }})",
                         std::get<1>(GetParam())));
@@ -114,8 +121,46 @@ protected:
             frames(3);
         }
     }
-    /// The open menu `kind` is as wide as its rows, and its submenu, opened by its row, overlaps its side by ImGui's
-    /// overlap and starts at the row.
+    [[nodiscard]] static bool fluent() { return std::string_view{std::get<0>(GetParam())} == "fluent"; }
+    [[nodiscard]] static bool split() { return std::get<1>(GetParam()); }
+    /// Points at a submenu's row; a split row's trigger is at its right.
+    void hover(const ImRect& row) {
+        move({row.Min.x + 20.0f, row.GetCenter().y});
+        move({row.Max.x - 12.0f * dpiScale(), row.GetCenter().y});
+        frames(30);
+    }
+    /// The menu at `depth` + 1 lies edge to edge beside the one at `depth`: neither over it nor away from it.
+    static void expectBeside(int depth, bool left = false) {
+        ASSERT_NE(open(depth + 1), nullptr) << "the submenu didn't open";
+        const ImRect menu = open(depth)->Rect(), child = open(depth + 1)->Rect();
+        if (left)
+            EXPECT_FLOAT_EQ(child.Max.x, menu.Min.x);
+        else
+            EXPECT_FLOAT_EQ(child.Min.x, menu.Max.x);
+    }
+    /// The menu at `depth` starts where its design has it, from the row `row` that opened it.
+    static void expectTop(int depth, const ImRect& row) {
+        const float top = open(depth)->Pos.y;
+        if (fluent())
+            EXPECT_NEAR(top, row.Min.y + dp(1.0f), 1.0f); // the row's highlight
+        else if (split())
+            EXPECT_NEAR(top, row.Min.y, 1.0f);
+        else
+            EXPECT_NEAR(top, row.Min.y - dp(8.0f), 1.0f); // ImGui's row: its text and the first row's menu padding
+    }
+    /// Moves the pointer to `to` in steps of 8 pixels, a frame each: a hand's way there.
+    void travel(ImVec2 to) {
+        const ImVec2 from = ImGui::GetIO().MousePos;
+        const float dx = to.x - from.x, dy = to.y - from.y;
+        const int steps = static_cast<int>(std::ceil(std::hypot(dx, dy) / 8.0f));
+        for (int i = 1; i <= steps; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            ImGui::GetIO().AddMousePosEvent(from.x + dx * t, from.y + dy * t);
+            frames(1);
+        }
+    }
+    /// The open menu `kind` is as wide as its rows, and its submenu, opened by its row, lies beside it and starts at
+    /// the row.
     void expectFits(std::string_view kind, bool left = false) {
         ASSERT_NE(open(0), nullptr);
         const std::string name{kind};
@@ -123,18 +168,16 @@ protected:
         EXPECT_NEAR(open(0)->Size.x, row.GetWidth(), 1.0f);
         const ImRect sub = rect(name + "Sub");
         EXPECT_NEAR(sub.GetWidth(), row.GetWidth(), 1.0f);
-        move({row.Min.x + 20.0f, row.GetCenter().y});
-        move({sub.Max.x - 12.0f * dpiScale(), sub.GetCenter().y}); // a split row's trigger is at its right
-        frames(30);
-        ASSERT_NE(open(1), nullptr) << "the submenu didn't open";
-        const ImRect menu = open(0)->Rect(), child = open(1)->Rect();
-        EXPECT_NEAR(menu.GetWidth(), row.GetWidth(), 1.0f);
-        const float overlap = ImGui::GetStyle().ItemInnerSpacing.x;
-        if (left)
-            EXPECT_NEAR(child.Max.x, menu.Min.x + overlap, 1.5f);
-        else
-            EXPECT_NEAR(child.Min.x, menu.Max.x - overlap, 1.5f);
-        EXPECT_NEAR(child.Min.y, sub.Min.y, sub.GetHeight() * 0.5f);
+        hover(sub);
+        ASSERT_NO_FATAL_FAILURE(expectBeside(0, left));
+        EXPECT_NEAR(open(0)->Size.x, row.GetWidth(), 1.0f);
+        expectTop(1, sub);
+        // The third level, beside the second, at whichever side ImGui found room.
+        const ImRect deep = rect(name + "Deep");
+        hover(deep);
+        ASSERT_NE(open(2), nullptr) << "the third level didn't open";
+        expectBeside(1, open(2)->Pos.x < open(1)->Pos.x);
+        expectTop(2, deep);
     }
 
     test::HeadlessFrame m_h{
@@ -191,6 +234,83 @@ TEST_P(MenuScaleTest, WithoutRoomAtTheRightItOpensAtTheLeft) {
         expectFits("bar", true);
         closeAll();
     }
+}
+
+// A menu too long for its eight rows scrolls: its scrollbar is a part of it.
+TEST_P(MenuScaleTest, ASubmenuLeavesTheScrollbarFree) {
+    for (const float zoom : {1.0f, 1.5f}) {
+        SCOPED_TRACE(zoom);
+        zoomTo(zoom);
+        const ImVec2 at = rect("long").GetCenter();
+        m_h.click("root", at.x, at.y, 5);
+        ASSERT_NE(open(0), nullptr);
+        ASSERT_GT(open(0)->ScrollbarSizes.x, 0.0f);
+        hover(rect("longSub"));
+        ASSERT_NO_FATAL_FAILURE(expectBeside(0));
+        EXPECT_GT(open(0)->ScrollbarSizes.x, 0.0f);
+        closeAll();
+    }
+}
+
+// At the bottom edge a submenu moves up to fit, still beside its menu.
+TEST_P(MenuScaleTest, AtTheBottomEdgeItMovesUp) {
+    openMenu("bar");
+    const ImRect sub = rect("barSub");
+    m_h.setSize(1800.0f, open(0)->Rect().Max.y + 8.0f);
+    frames(3);
+    hover(sub);
+    ASSERT_NO_FATAL_FAILURE(expectBeside(0));
+    EXPECT_LE(open(1)->Rect().Max.y, ImGui::GetIO().DisplaySize.y);
+    EXPECT_LT(open(1)->Pos.y, sub.Min.y);
+}
+
+// ImGui's overlap let the pointer walk over: it does without, on either side, straight and across the rows below.
+TEST_P(MenuScaleTest, ThePointerWalksIntoTheSubmenu) {
+    for (const bool left : {false, true})
+        for (const float down : {0.5f, 0.7f}) {
+            SCOPED_TRACE(std::format("{} to {}", left ? "left" : "right", down));
+            m_h.setSize(1800.0f, 1200.0f);
+            openMenu("bar");
+            if (left) m_h.setSize(open(0)->Rect().Max.x + 20.0f, 1200.0f);
+            frames(3);
+            hover(rect("barSub"));
+            ASSERT_NO_FATAL_FAILURE(expectBeside(0, left));
+            const ImGuiID id = ImGui::GetCurrentContext()->OpenPopupStack[1].PopupId;
+            const ImRect to = open(1)->Rect();
+            const float x = left ? to.Max.x - 30.0f : to.Min.x + 30.0f;
+            travel({x, down > 0.5f ? to.Min.y + to.GetHeight() * down : rect("barSub").GetCenter().y + 1.0f});
+            frames(30);
+            ASSERT_GE(ImGui::GetCurrentContext()->OpenPopupStack.Size, 2) << "the submenu closed on the way";
+            EXPECT_EQ(ImGui::GetCurrentContext()->OpenPopupStack[1].PopupId, id);
+            EXPECT_EQ(ImGui::GetCurrentContext()->HoveredWindow, open(1));
+            m_h.setSize(1800.0f, 1200.0f);
+            closeAll();
+        }
+}
+
+TEST_P(MenuScaleTest, TheArrowKeysOpenAndCloseIt) {
+    const auto press = [&](ImGuiKey key) {
+        for (const bool down : {true, false}) {
+            ImGui::GetIO().AddKeyEvent(key, down);
+            frames(3);
+        }
+    };
+    openMenu("bar");
+    const ImRect sub = rect("barSub");
+    const auto inSub = [&] {
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        const float y = g.NavWindow ? g.NavWindow->Pos.y + g.NavWindow->NavRectRel[0].GetCenter().y : 0.0f;
+        return g.NavWindow == open(0) && y >= sub.Min.y && y <= sub.Max.y;
+    };
+    for (int i = 0; i < 4 && !inSub(); ++i)
+        press(ImGuiKey_DownArrow);
+    ASSERT_TRUE(inSub());
+    for (int i = 0; i < 2 && !open(1); ++i) // a split row's trigger is a step to the right
+        press(ImGuiKey_RightArrow);
+    ASSERT_NO_FATAL_FAILURE(expectBeside(0));
+    press(ImGuiKey_LeftArrow);
+    EXPECT_NE(open(0), nullptr);
+    EXPECT_EQ(open(1), nullptr);
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, MenuScaleTest,

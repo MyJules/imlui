@@ -41,7 +41,15 @@ void popMenuBox();
 /// row's end. ImGui's own ends at the menu window's current edge, and an element's group is as wide as its last item:
 /// the row would hold the menu at any width it once had (at a larger zoom, or another menu's: ImGui reuses the windows
 /// by depth), its submenu opening at that far edge.
+///
+/// The submenu lies beside the menu, edge to edge, at its left when the right has no room: ImGui's own covers the
+/// menu's last ItemInnerSpacing.x, and its scrollbar.
 bool beginSubmenu(const char* label, float right);
+/// The same for a row the skin draws itself: BeginMenu's item is invisible and covers [a, b] (screen pixels), the
+/// submenu's top edge is at the screen y `top` (ImGui's own is the window padding above the item's text). The style
+/// of the submenu's window is the caller's to push, its padding included. Leaves the menu's cursor below the row, and
+/// the menu no wider than it.
+bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top);
 /// The width ImGui gives a submenu's row of `label` (its label and mark columns), for a skin that lets ImGui draw it.
 [[nodiscard]] float submenuRowWidth(const char* label);
 
@@ -96,10 +104,42 @@ void popMenuBox() {
 
 bool beginSubmenu(const char* label, float right) {
     ImGuiWindow* parent = ImGui::GetCurrentWindow();
-    const float workRight = parent->WorkRect.Max.x;
+    const float workRight = parent->WorkRect.Max.x, scrollbar = parent->ScrollbarSizes.x;
     parent->WorkRect.Max.x = std::min(workRight, right);
+    // ImGui places the submenu beside the menu's rect less the scrollbar, and less ItemInnerSpacing.x at each side.
+    parent->ScrollbarSizes.x = 0.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, {0.0f, ImGui::GetStyle().ItemInnerSpacing.y});
     const bool open = ImGui::BeginMenu(imguiLabel(label).c_str());
+    ImGui::PopStyleVar();
+    parent->ScrollbarSizes.x = scrollbar;
     parent->WorkRect.Max.x = workRight;
+    return open;
+}
+
+bool beginSubmenuOver(const char* label, ImVec2 a, ImVec2 b, float top) {
+    ImGuiWindow* parent = ImGui::GetCurrentWindow();
+    const ImVec2 max = parent->DC.CursorMaxPos;
+    const ImRect clip = parent->ClipRect;
+    // BeginMenu's item is a line of text high, and the item spacing grows it by half of it above and below: enough of
+    // it to reach both ends of the row from where the text has to be for `top`, and the row's rect cuts the rest off.
+    const float text = top + ImGui::GetStyle().WindowPadding.y;
+    const float reach = std::ceil(std::max({0.0f, text - a.y, b.y - text - ImGui::GetFontSize()}));
+    ImGui::SetCursorScreenPos({a.x, text});
+    ImGui::PushClipRect(a, b, true);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0.0f, 2.0f * reach});
+    constexpr std::array hidden{ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive,
+                                ImGuiCol_NavCursor};
+    for (const ImGuiCol color : hidden)
+        ImGui::PushStyleColor(color, ImVec4{0, 0, 0, 0});
+    const bool open = beginSubmenu(label, b.x);
+    ImGui::PopStyleColor(static_cast<int>(hidden.size()));
+    ImGui::PopStyleVar();
+    // ImGui::PopClipRect() would pop the submenu's, the current window now.
+    parent->DrawList->PopClipRect();
+    parent->ClipRect = clip;
+    // The spacing put the cursor further, and ImGui's menu columns (the hidden label's width) the menu's content.
+    parent->DC.CursorPos.y = b.y;
+    parent->DC.CursorMaxPos = {std::max(max.x, b.x), std::max(max.y, b.y)};
     return open;
 }
 

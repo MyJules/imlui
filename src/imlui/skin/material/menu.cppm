@@ -59,32 +59,15 @@ void popMenuStyle();
 namespace {
 
 /// A submenu row's ImGui BeginMenu (`label`), as an invisible item over [p.x + x0, p.x + w] x [p.y, p.y + h]: the menu
-/// styling, ImGui's own drawing hidden. Leaves the parent's cursor at the next row.
+/// styling, the submenu's top at the row's (Material Web's sub-menu: its start corners at the row's end corners).
+/// Leaves the parent's cursor at the next row.
 bool beginMenuItemOver(const char* label, ImVec2 p, float x0, float w, float h) {
-    ImGuiWindow* parent = ImGui::GetCurrentContext()->CurrentWindow;
-    // ImGui's BeginMenu item is a selectable a line of text high, spanning to the row's right edge; the item spacing,
-    // pushed for it, grows its rect by half of it above and below, so with the cursor half of it lower the item covers
-    // the row.
-    const float extra = std::max(0.0f, h - ImGui::GetFontSize());
-    const float maxX = parent->DC.CursorMaxPos.x, maxY = parent->DC.CursorMaxPos.y;
-    ImGui::SetCursorScreenPos({p.x + x0, p.y + std::trunc(extra * 0.5f)});
     pushMenuStyle();
-    ImGui::PopStyleVar();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, extra});
-    constexpr ImVec4 none{0, 0, 0, 0};
-    for (const ImGuiCol hidden :
-         {ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
-        ImGui::PushStyleColor(hidden, none);
-    const bool open = widgets::beginSubmenu(label, p.x + w);
+    ImGui::PopStyleVar(); // beginSubmenuOver() has its own item spacing
+    const bool open = widgets::beginSubmenuOver(label, {p.x + x0, p.y}, {p.x + w, p.y + h}, p.y);
     if (open) windows::note(); // the submenu's window, the element's
-    ImGui::PopStyleColor(5);
-    ImGui::PopStyleVar(4);
+    ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
-    // The row ends where the next one starts (the item spacing put the cursor half of it further), and ImGui's menu
-    // columns (the hidden label's width) don't widen the menu past the row.
-    parent->DC.CursorPos.y = p.y + h;
-    parent->DC.CursorMaxPos.x = std::max(maxX, p.x + w);
-    parent->DC.CursorMaxPos.y = std::max(maxY, p.y + h);
     return open;
 }
 
