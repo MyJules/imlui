@@ -54,6 +54,9 @@ struct Seen {
 class PlayerTest : public ::testing::Test {
 protected:
     static constexpr double step = 0.01;
+    /// A video that isn't rendered any more is hidden from its third update on, which come up to 1/15, 1/4 and 1/15 of
+    /// a second after one another: later than this it asks for no frames.
+    static constexpr double noticesHidden = 0.5;
 
     void SetUp() override {
         audio::newState();
@@ -129,6 +132,12 @@ protected:
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
         return false;
+    }
+    /// Real time for the decode thread to get as far as it goes, none for the app and no frame. Too little on a busy
+    /// machine: a test may only be easier to pass for it.
+    static void decodeAhead() {
+        std::this_thread::sleep_for(std::chrono::milliseconds{50});
+        runPosted();
     }
     /// The video's time of the last sample heard; -1 for silence.
     [[nodiscard]] double heardTime() const {
@@ -882,7 +891,7 @@ TEST_F(PlayerTest, LoopsWithWhateverItHas) {
                     before = now;
                 };
                 EXPECT_TRUE(playUntil([&] { return rounds == 3; }));
-                EXPECT_GT(elapsed, 3 / rate - 0.25); // longer where this machine is too busy to decode
+                EXPECT_GT(elapsed, 3 / rate - 1.5 * step); // longer where this machine is too busy to decode
                 EXPECT_LE(video->seeksSoFar().size(), 5U) << "no further ahead than it needs";
                 EXPECT_FALSE(s.player->takeEnded());
                 s.player->setLoop(false);
@@ -1214,7 +1223,7 @@ TEST_F(PlayerTest, HiddenTheSoundGoesOn) {
     s.player->setPlaying(true);
     ASSERT_TRUE(playUntil([&] { return heardTime() > 0.3; }));
     s.rendered = false;
-    play(0.3);
+    play(noticesHidden);
     frames = 0;
     const std::uint64_t kept = s.player->picture().texture().texture().GetTexID();
     play(1);
@@ -1244,19 +1253,23 @@ TEST_F(PlayerTest, HiddenASilentOneCatchesUp) {
     video->hasAudio = false;
     Seen& s = openReady();
     s.player->setPlaying(true);
+    // Its clock stands at the place it is shown again at until the picture there has come, however long that takes.
+    const auto seenAgain = [&] {
+        requestFrame();
+        play(step);
+        return playUntil([&] { return std::abs(pictureTime(s) - s.player->position()) < 0.05; });
+    };
     ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3; }));
     s.rendered = false;
-    play(0.2);
+    play(noticesHidden);
     const int made = video->pictures;
     frames = 0;
     play(2);
     EXPECT_LE(frames, 1);
     EXPECT_LE(video->pictures, made + 1) << "nothing is decoded for nobody";
     s.rendered = true;
-    requestFrame();
-    play(0.1);
-    EXPECT_NEAR(s.player->position(), 2.6, 0.1);
-    EXPECT_NEAR(pictureTime(s), s.player->position(), 0.12);
+    ASSERT_TRUE(seenAgain());
+    EXPECT_NEAR(s.player->position(), 2.8, 0.1);
     s.rendered = false;
     ASSERT_TRUE(playUntil([&] { return s.player->takeEnded(); }, 3));
     EXPECT_EQ(s.player->position(), 4);
@@ -1265,14 +1278,71 @@ TEST_F(PlayerTest, HiddenASilentOneCatchesUp) {
     s.rendered = true;
     s.player->setLoop(true);
     s.player->setPlaying(true);
-    play(0.3);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3 && s.player->position() < 1; }));
     s.rendered = false;
     play(9);
     s.rendered = true;
-    requestFrame();
-    play(0.1);
-    EXPECT_NEAR(s.player->position(), 1.4, 0.2);
-    EXPECT_NEAR(pictureTime(s), s.player->position(), 0.12);
+    ASSERT_TRUE(seenAgain());
+    EXPECT_NEAR(s.player->position(), 1.3, 0.1);
+}
+
+// Without sound the app's clock drives it, which goes on while the app renders nothing: no such time is played.
+TEST_F(PlayerTest, ASilentOneGoesOnFromWhereItStood) {
+    constexpr double looks = 0.03; // a frame or two later
+    video->hasAudio = false;
+    video->seconds = video->duration = 4;
+    for (const bool pictures : {true, false}) {
+        SCOPED_TRACE(pictures);
+        // It opens long after it was told to play, and has decoded something by the first look at it.
+        video->set(&FakeVideo::stallsOpen, true);
+        Seen& s = open({.pictures = pictures});
+        s.player->setPlaying(true);
+        play(3);
+        ASSERT_EQ(s.player->status(), Player::Status::Loading);
+        video->set(&FakeVideo::stallsOpen, false);
+        decodeAhead();
+        play(0.02);
+        EXPECT_LE(s.player->position(), looks);
+
+        // Paused for long.
+        ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3; }));
+        s.player->setPlaying(false);
+        play(0.5);
+        decodeAhead();
+        const double paused = s.player->position();
+        play(3);
+        EXPECT_EQ(s.player->position(), paused);
+        s.player->setPlaying(true);
+        play(0.02);
+        EXPECT_LE(s.player->position(), paused + looks);
+        s.player.reset();
+    }
+}
+
+TEST_F(PlayerTest, AHiddenSilentOneIsWhereItsTimeIs) {
+    video->hasAudio = false;
+    video->seconds = video->duration = 20;
+    Seen& s = openReady();
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.1; }));
+    s.rendered = false;
+    play(1); // no frames any more
+    const auto look = [&] {
+        requestFrame();
+        play(step);
+        return s.player->position();
+    };
+    s.player->seek(5);
+    EXPECT_NEAR(look(), 5, 0.02) << "what passed before the seek isn't played after it";
+    play(2);
+    s.player->setRate(2);
+    EXPECT_NEAR(look(), 7, 0.05) << "what passed at the old rate stays";
+    play(1);
+    s.player->setPlaying(false);
+    EXPECT_NEAR(look(), 9, 0.1) << "it played until the pause";
+    play(3);
+    s.player->setPlaying(true);
+    EXPECT_NEAR(look(), 9, 0.15);
 }
 
 TEST_F(PlayerTest, SoughtWhileHiddenAndPaused) {

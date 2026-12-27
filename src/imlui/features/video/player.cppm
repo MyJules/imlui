@@ -103,7 +103,7 @@ private:
     void followVoice();
     void stopVoice();
     void goSilent();
-    void advance(double seconds);
+    void runClockTo(double now);
     [[nodiscard]] double end() const;
     void finishAtEnd();
     void fail(std::string message);
@@ -131,6 +131,7 @@ private:
     double m_target = 0;                 ///< where the generation starts
     std::optional<double> m_wantedPlace; ///< the next seek's, waiting for this one's picture
     double m_lastUpdate = 0;
+    double m_ranTo = 0;      ///< app time: as far as the clock without sound has counted, runClockTo()
     double m_startedAt = 0;  ///< app time: the generation, or when it was opened
     double m_lookAt = 0;     ///< the app time lookAgain() asked for
     int m_updatesUnseen = 0; ///< since present()
@@ -169,8 +170,8 @@ constexpr double unseenInterval = 0.25;
 
 Player::Player(MediaSource source, const Options& options)
     : m_shared{std::make_shared<PlayerState>(std::move(source), options.pictures)}, m_presenter{m_shared->queue},
-      m_clock{audio::heldRate(options.rate)}, m_lastUpdate{clockTime()}, m_gain{options.gain}, m_loop{options.loop},
-      m_decoder{options.decoder} {
+      m_clock{audio::heldRate(options.rate)}, m_lastUpdate{clockTime()}, m_ranTo{m_lastUpdate}, m_gain{options.gain},
+      m_loop{options.loop}, m_decoder{options.decoder} {
     m_shared->loop = options.loop;
     m_shared->rate = m_clock.rate();
     m_shared->wantedTrack = m_wantedTrack = options.soundTrack;
@@ -230,7 +231,7 @@ void Player::takeFeed() {
     const std::scoped_lock lock{m_shared->mutex};
     if (!m_opened && m_shared->info) {
         m_opened = true;
-        m_startedAt = m_lastUpdate;
+        m_startedAt = m_ranTo = m_lastUpdate; // nothing played while it opened
         m_info = *m_shared->info;
         m_clock.setHasSound(m_info.hasAudio);
     }
@@ -288,6 +289,7 @@ void Player::seek(double seconds) {
         tellRefusal(*m_shared);
         return;
     }
+    runClockTo(clockTime()); // what passed until now isn't the new place's
     double place = std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0;
     if (m_info.duration > 0) place = std::min(place, m_info.duration);
     m_atEnd = false;
@@ -299,6 +301,7 @@ void Player::seek(double seconds) {
 
 void Player::setPlaying(bool playing) {
     if (playing == m_playing || !m_error.empty()) return;
+    runClockTo(clockTime()); // the last update may be long ago: paused, or hidden, the app renders nothing for it
     const bool wasSilent = m_clock.silent();
     const double place = position();
     if (playing)
@@ -341,6 +344,7 @@ void Player::setGain(float gain) {
 void Player::setRate(double rate) {
     rate = audio::heldRate(rate);
     if (rate == m_clock.rate()) return;
+    runClockTo(clockTime()); // at the old one
     m_clock.setRate(rate);
     tellThread(*m_shared, [&](PlayerState& shared) { shared.rate = rate; });
     requestFrame(); // the next picture is due at another time
@@ -417,10 +421,14 @@ void Player::followVoice() {
         goSilent();
 }
 
-/// Without sound: the clock goes on, no further than the pictures that came unless nobody sees them and it can seek to
-/// where it got.
-void Player::advance(double seconds) {
-    if (m_playing) m_clock.advance(seconds, m_hidden && m_seekable ? infinite : m_fedUntil);
+/// Without sound: the clock goes on by the app's time since the last call, if the video played then; no further than
+/// the pictures that came unless nobody sees them and it can seek to where it got. Called before anything changes what
+/// that time counts for, too.
+void Player::runClockTo(double now) {
+    const double passed = now - m_ranTo;
+    if (passed <= 0) return;
+    m_ranTo = now;
+    if (m_opened && m_playing) m_clock.advance(passed, m_hidden && m_seekable ? infinite : m_fedUntil);
 }
 
 /// Where the clock ends; infinite when it isn't known or doesn't.
@@ -463,7 +471,7 @@ void Player::show() {
 }
 
 void Player::update(double now) {
-    const double elapsed = std::max(0.0, now - std::exchange(m_lastUpdate, now));
+    m_lastUpdate = now;
     if (!m_error.empty()) return;
     if (!m_hidden && ++m_updatesUnseen > unseenUpdates) hide();
     takeFeed();
@@ -479,7 +487,7 @@ void Player::update(double now) {
     if (m_decoderPending) changeDecoder();
     if (m_wantedPlace && settled()) start(*m_wantedPlace);
     followVoice();
-    advance(elapsed);
+    runClockTo(now);
     // To tell that it waits for its picture, which wakes the app itself when it comes.
     if (!settled() && now - m_startedAt <= bufferingAfter) lookAgain(m_startedAt + bufferingAfter + 0.01 - now);
     if (!m_playing) return; // nothing moves: no frames
