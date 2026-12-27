@@ -745,20 +745,12 @@ bool TerminalSkin::beginMenu(const char* label, float minWidth) const {
     const bool lead = widgets::menuHasChecks();
     const ImVec2 at = ImGui::GetCursorScreenPos(), a = tui::snap(at);
     const float w = tui::fit(layout::claimWidth(tui::cols(5) + (lead ? tui::cols(2) : 0.0f) + tui::textWidth(text)));
-    const float maxX = std::max(parent->DC.CursorMaxPos.x, at.x + w);
     tui::pushMenuStyle();
-    constexpr std::array hidden{ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive,
-                                ImGuiCol_NavCursor};
-    for (const ImGuiCol c : hidden)
-        ImGui::PushStyleColor(c, tui::none.vec4());
-    const bool open = widgets::beginSubmenu(label, at.x + w);
-    ImGui::PopStyleColor(static_cast<int>(hidden.size()));
+    const bool open = widgets::beginSubmenuOver(label, at, {at.x + w, at.y + tui::cellH}, at.y);
     tui::popMenuStyle();
     if (open) windows::note(); // the submenu's window, the element's
     const tui::State st = open ? tui::State{.hovered = true} : tui::itemState();
     tui::drawRow(parent->DrawList, a, {w, tui::cellH}, st, {.label = text, .trailing = "▸", .iconSlot = lead});
-    parent->DC.CursorPos.y = at.y + tui::cellH;
-    parent->DC.CursorMaxPos.x = maxX; // not as wide as ImGui's hidden row
     if (open) tui::beginMenuRows(minWidth);
     return open;
 }

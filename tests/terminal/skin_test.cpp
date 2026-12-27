@@ -159,6 +159,31 @@ TEST(TerminalMenu, ASubmenuOpensAtItsMenusEdgeAfterAWiderMenu) {
     EXPECT_EQ(shownBy(app), expected);
 }
 
+// A submenu starts in the column after its menu's last, on the line of its row; at its left without room at the right.
+TEST(TerminalMenu, ASubmenuCoversNothingOfItsMenu) {
+    for (const std::string_view split : {"false", "true"}) {
+        SCOPED_TRACE(split);
+        terminal::App app = appOf("menu_beside", std::format(R"(menuBar = MenuBar {{
+            Menu {{ title = "File", MenuItem {{ "Open" }}, Menu {{ title = "Recent", split = {}, MenuItem {{ "One" }},
+                Menu {{ title = "Deep", MenuItem {{ "Two" }} }} }} }} }})",
+                                                             split));
+        shownBy(app);
+        terminal::play(app, "click:2,0");
+        shownBy(app);
+        const auto beside = [](int depth) {
+            const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+            ASSERT_GT(popups.Size, depth + 1) << "the submenu didn't open";
+            EXPECT_FLOAT_EQ(popups[depth + 1].Window->Pos.x, popups[depth].Window->Rect().Max.x);
+        };
+        const ImGuiWindow* menu = ImGui::GetCurrentContext()->OpenPopupStack[0].Window;
+        const int last = static_cast<int>(std::lround(menu->Rect().Max.x / terminal::cellWidth)) - 1;
+        terminal::play(app, std::format("click:{},2", last - 1));
+        const std::string shown = shownBy(app);
+        beside(0);
+        if (split == "false") EXPECT_TRUE(shown.contains("▸  One")) << shown; // the row's arrow is its last cell
+    }
+}
+
 TEST(TerminalSlider, ShowsItsValueWhileItHasTheFocus) {
     terminal::App app = appOf("slider", R"(Slider { width = 160, min = 0, max = 100, stepSize = 10, value = 20 })");
     EXPECT_TRUE(shownBy(app).starts_with("━━━━●───────────────")) << shownBy(app);
