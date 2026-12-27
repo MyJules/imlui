@@ -239,7 +239,7 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
         // A menu bar's title: ImGui's item, the menu bar keeping its own item spacing.
         pushFlyoutStyle(look, menuPadding());
         // ImGui draws the title: the text verbatim, a "##" in it too.
-        const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+        const bool open = widgets::beginBarMenu(label);
         popFlyoutStyle();
         if (open) {
             windows::note(); // the submenu's window, the element's

@@ -734,7 +734,7 @@ bool TerminalSkin::beginMenu(const char* label, float minWidth) const {
     ImGuiWindow* parent = ImGui::GetCurrentWindow();
     if (parent->DC.MenuBarAppending) { // a title in a menu bar, as ImGui draws it
         tui::pushMenuStyle();
-        const bool open = ImGui::BeginMenu(widgets::imguiLabel(label).c_str());
+        const bool open = widgets::beginBarMenu(label);
         if (open) windows::note(); // the menu's window, the element's
         tui::popMenuStyle();
         if (open) tui::beginMenuRows(minWidth);

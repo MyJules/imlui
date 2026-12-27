@@ -184,6 +184,41 @@ TEST(TerminalMenu, ASubmenuCoversNothingOfItsMenu) {
     }
 }
 
+// A disabled submenu, `split` or not, stays closed under the pointer, a click and the keys; a menu bar's title too.
+TEST(TerminalMenu, ADisabledSubmenuStaysClosed) {
+    for (const std::string_view split : {"false", "true"}) {
+        SCOPED_TRACE(split);
+        terminal::App app = appOf("menu_disabled", std::format(R"(menuBar = MenuBar {{
+            Menu {{ title = "File", MenuItem {{ "Open" }}, Menu {{ title = "Recent", split = {}, enabled = false,
+                MenuItem {{ "One" }} }}, MenuItem {{ "Exit" }} }},
+            Menu {{ title = "Edit", enabled = false, MenuItem {{ "Undo" }} }} }})",
+                                                               split));
+        shownBy(app);
+        terminal::play(app, "click:2,0");
+        shownBy(app);
+        const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        ASSERT_EQ(popups.Size, 1);
+        const ImGuiWindow* menu = popups[0].Window;
+        const int last = static_cast<int>(std::lround(menu->Rect().Max.x / terminal::cellWidth)) - 1;
+        for (const int x : {3, last - 1}) {
+            terminal::play(app, std::format("move:{},2", x));
+            shownBy(app);
+            EXPECT_EQ(popups.Size, 1) << x;
+            terminal::play(app, std::format("click:{},2", x));
+            shownBy(app);
+            EXPECT_EQ(popups.Size, 1) << x;
+        }
+        terminal::play(app, "Down Down Down");
+        shownBy(app);
+        ASSERT_EQ(popups.Size, 1);
+        const ImGuiID file = popups[0].PopupId;
+        terminal::play(app, "move:8,0"); // the bar's other title, while a menu of the bar is open
+        shownBy(app);
+        ASSERT_EQ(popups.Size, 1);
+        EXPECT_EQ(popups[0].PopupId, file);
+    }
+}
+
 // Next to the menu by default; a theme's submenuGap is in whole columns, less than one none.
 TEST(TerminalMenu, ASubmenusGapIsInWholeColumns) {
     for (const auto& [gap, columns] : {std::pair{4, 0}, {8, 1}, {20, 2}}) {
