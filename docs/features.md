@@ -440,7 +440,7 @@ error, that video isn't supported there yet (sound alone, below, plays).
   the GPU by a shader, HDR's too, on Vulkan as on OpenGL ES, or by the processor where the renderer can't.
 - **Software alone, where a user wants it**: [`decoder = "software"`](elements.md#video) keeps the GPU out on Windows,
   Linux and Android, for a driver that shows wrong pictures. On Android the device's decoder still plays what Android's
-  own can't. A browser chooses by itself. To tell whether a problem is the GPU's in any app, start it with the
+  own can't, and where software is too slow for a video, pictures are left out and the sound plays on. A browser chooses by itself. To tell whether a problem is the GPU's in any app, start it with the
   environment variable `IMLUI_VIDEO_DECODING=software`: every video as if its `decoder` said so.
 - **Which it is, a script reads too**: [`decoding`](elements.md#video), `"gpu"`, `"software"` or `"unknown"`, on
   Windows, Linux and Android. A browser doesn't tell.

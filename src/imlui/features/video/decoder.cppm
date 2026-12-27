@@ -72,6 +72,24 @@ struct MediaEnd {};
 
 using MediaItem = std::variant<Frame, SoundChunk, MediaEnd>;
 
+/// What a player tells its decoder about the sound that plays, for one slower than the video: asked on the decode
+/// thread, at any time in a next().
+class Pace {
+public:
+    Pace() = default;
+    virtual ~Pace() = default;
+    Pace(const Pace&) = delete;
+    Pace& operator=(const Pace&) = delete;
+    Pace(Pace&&) = delete;
+    Pace& operator=(Pace&&) = delete;
+
+    /// The sound is about to run out for want of a picture: it is to come now, before the pictures that aren't ready.
+    [[nodiscard]] virtual bool soundFirst() = 0;
+    /// Where the sound is, in the decoder's time, once it went ahead of the pictures: those before it come too late.
+    /// Minus infinity as long as it didn't.
+    [[nodiscard]] virtual double late() const = 0;
+};
+
 /// Used and destroyed on the decode thread, but for the constructor and cancel().
 class Decoder {
 public:
@@ -86,8 +104,13 @@ public:
     [[nodiscard]] virtual std::expected<MediaInfo, std::string> open(const MediaSource& source) = 0;
     /// The next picture or sound, **in the order of their times** across both streams: the player takes a picture as
     /// word that no earlier sound is missing, and waits for room for one with the other behind it. A backend that gets
-    /// them in another order holds one of each and gives the earlier.
+    /// them in another order holds one of each and gives the earlier. Only where the Pace says so sound comes before
+    /// the pictures of its time.
     [[nodiscard]] virtual std::expected<MediaItem, std::string> next() = 0;
+    /// Before open(), and it outlives the decoder's use. One that follows it leaves out the pictures up to a key frame
+    /// that is late already, so that it catches up, and those left when the sound is over; one that doesn't is waited
+    /// for, its sound too.
+    virtual void setPace(Pace* /*pace*/) {}
     /// Goes to `seconds` or before it, each stream where it can (a picture's key frame, a sound's packet): the player
     /// skips up to it. True where there is nothing to give (a silent video after dropPictures()). False with
     /// seekable() false afterwards: the source can't, nothing changed, and next() goes on where it was. False

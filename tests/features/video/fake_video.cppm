@@ -44,6 +44,11 @@ struct FakeVideo {
         Broken        ///< an error
     };
     Seeks seeking = Seeks::Work;
+    /// How long each picture takes to be decoded, on the clock tell() moves; the next is begun when the one before is
+    /// done.
+    double pictureTakes = 0;
+    bool followsPace = true; ///< with pictureTakes: as Decoder::setPace() says
+    bool swallows = false;   ///< it takes the pictures' packets, and gives neither pictures nor an error
     double failsAt = std::numeric_limits<double>::infinity(); ///< next() fails when it gets there
 
     std::mutex mutex{};
@@ -51,6 +56,7 @@ struct FakeVideo {
     bool stallsOpen = false; ///< under the mutex, as what follows
     bool stalls = false;     ///< next() doesn't return
     bool deaf = false;       ///< nor does cancel() wake it
+    double now = 0;
     std::vector<double> seeks{};
     std::string opened{}; ///< the source's name
     video::MediaSource::Kind openedAs = video::MediaSource::Kind::File;
@@ -64,6 +70,13 @@ struct FakeVideo {
         {
             const std::scoped_lock lock{mutex};
             this->*what = on;
+        }
+        wake.notify_all();
+    }
+    void tell(double time) {
+        {
+            const std::scoped_lock lock{mutex};
+            now = time;
         }
         wake.notify_all();
     }
@@ -126,9 +139,15 @@ public:
         const double sound = v.hasAudio && m_sound < soundFrames() ? static_cast<double>(m_sound) / audio::mixRate : end;
         if (picture == end && sound == end) return video::MediaEnd{};
         if (std::min(picture, sound) >= v.failsAt) return std::unexpected{std::string{"broken data"}};
+        if (v.swallows && picture < sound) {
+            ++m_picture;
+            return next();
+        }
+        if (picture < sound && v.pictureTakes > 0) return makeSlowly(sound);
         if (picture < sound) return makePicture(picture);
         return makeSound(sound);
     }
+    void setPace(video::Pace* pace) override { m_pace = pace; }
     bool seek(double seconds) override {
         FakeVideo& v = *m_video;
         {
@@ -143,6 +162,7 @@ public:
         m_picture = std::max(0, std::min(at, pictureCount() - 1) / v.keyEvery * v.keyEvery);
         m_sound = std::min(static_cast<int>(seconds * audio::mixRate) / chunk * chunk, soundFrames());
         m_track = m_wantedTrack;
+        m_ready.reset();
         return true;
     }
     bool seekable() const override {
@@ -180,6 +200,36 @@ private:
         std::unique_lock lock{v.mutex};
         v.wake.wait(lock, [&] { return !(v.*stall) || (m_cancelled && !v.deaf); });
         return !m_cancelled;
+    }
+    /// The next picture when it is done, or the sound at `sound` where the pace wants that before.
+    std::expected<video::MediaItem, std::string> makeSlowly(double sound) {
+        FakeVideo& v = *m_video;
+        const double never = -std::numeric_limits<double>::infinity();
+        video::Pace* const pace = v.followsPace ? m_pace : nullptr;
+        std::unique_lock lock{v.mutex};
+        while (!m_cancelled) {
+            lock.unlock(); // the pace has a lock of its own, which cancel() is called under
+            const double late = pace ? pace->late() : never;
+            const bool soundFirst = pace && std::isfinite(sound) && pace->soundFirst();
+            lock.lock();
+            const int due = late == never ? 0 : static_cast<int>(std::floor((late - v.pictureFrom) * v.rate + 1e-6));
+            if (const int key = std::min(due, pictureCount() - 1) / v.keyEvery * v.keyEvery; key > m_picture) {
+                m_picture = key;
+                m_ready.reset();
+            }
+            if (!std::isfinite(sound) && late >= v.pictureFrom + (pictureCount() - 1) / v.rate) {
+                m_picture = pictureCount();
+                return video::MediaEnd{};
+            }
+            if (!m_ready) m_ready = v.now + v.pictureTakes;
+            if (v.now >= *m_ready) {
+                m_ready.reset();
+                return makePicture(v.pictureFrom + m_picture / v.rate);
+            }
+            if (soundFirst) return makeSound(sound);
+            v.wake.wait_for(lock, std::chrono::milliseconds{1});
+        }
+        return std::unexpected{std::string{"cancelled"}};
     }
     video::MediaItem makePicture(double time) {
         const auto size = static_cast<std::size_t>(m_video->width) * static_cast<std::size_t>(m_video->height);
@@ -219,6 +269,8 @@ private:
 
     std::shared_ptr<FakeVideo> m_video;
     bool m_gpu;
+    video::Pace* m_pace = nullptr;
+    std::optional<double> m_ready{}; ///< when the picture under way is done, on the test's clock
     int m_picture = 0;
     int m_sound = 0;
     std::size_t m_track = 0;

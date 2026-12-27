@@ -3921,7 +3921,7 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.picture_shader_code` | `shaders/picture.slang`, compiled: made by the target [`imlui_shaders`](development.md#shaders), not by hand |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
 | `imlui.features.video.presenter` | `FramePresenter`: a queue's frames, each at its time, in a [`StreamTexture`](#images) or [through the shader](#renderers) |
-| `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times; `seek` (to a key frame at or before), `seekable` (false: a `seek` changes nothing), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `decoding` (`Gpu`, `Software`, or `Unknown` where the platform doesn't tell), `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
+| `imlui.features.video.decoder` | `Decoder`: what a platform implements. `open(MediaSource)` (a file, a URL or bytes in memory) → `MediaInfo`, `next()` → a `Frame`, a `SoundChunk` (stereo floats at 48 kHz) or `MediaEnd`, in the order of their times, but for sound that goes first by the player's `Pace` (`setPace`: `soundFirst()`, `late()`); `seek` (to a key frame at or before), `seekable` (false: a `seek` changes nothing), `chooseSound` (another of `MediaInfo::soundTracks`, from the next `seek` on), `loadedUntil`, `dropPictures`, `decoding` (`Gpu`, `Software`, or `Unknown` where the platform doesn't tell), `cancel` (any thread, never waiting). Used on one thread of the player's, so it may block |
 | `imlui.features.video.platform` | `platformDecoder(DecoderOptions)`: the system's, or why there is none. `gpu = false`: in software alone (on Android with the device's decoder behind it). One implementation unit per platform in `platform/`, chosen in the feature's `CMakeLists.txt`: `windows.cpp` (Media Foundation's source reader), `android.cpp` (the NDK's extractor and codecs), `linux.cpp` (the system's FFmpeg), `other.cpp` (not supported yet); none on the web |
 | `imlui.features.video.sound_decoder` | `withOwnSound(platform's decoder)`: a `Decoder` that opens with the platform's, and what that refuses with the audio feature's decoders when its first bytes are a sound's. The platform's comes first: it reads a file as it plays, and an Ogg may hold a video |
 | `imlui.features.video.codec_picture` | Where a picture is in an Android codec's buffer: `codecPicture(CodecPictureFormat)` (what the codec says: its color format, stride, slice height, crop, or the exact planes of its `image-data`) → `CodecPicture`, or what it has that can't be shown; `copyCodecPicture` → a `Frame` with its own memory, NV12 (8 bits, or P010) or I420, nothing when the buffer is too short. No Android header, so every machine tests it |
@@ -4000,6 +4000,16 @@ thread takes items from the decoder in the order of their times and puts each wh
   video, until all is there. A paused video asks for a frame of the app's when that moved by a tenth of a second.
 - **A slow PC**: a picture whose conversion would take longer than the sound that waits is left out
   (`pictureGivesWay()`), so the sound isn't kept waiting and the video doesn't slow down. Some pictures always come.
+- **A decoder slower than the video** would hold the sound back too, whose items come in the order of the times. So the
+  player gives it a `Pace` to ask: `soundFirst()` when less than 0.15 s of sound waits in the ring, `late()` for the time
+  the sound is at. A decoder that follows it gives its sound then without the pictures before it, and drops the packets
+  up to the last key frame that is due already: decoding starts again there. Pictures that are late are shown all the
+  same, until better ones come: a few old ones say more than none. A new place's first picture is waited for a second,
+  so that a seek doesn't begin with sound alone. Android's decoder follows; the others are waited for, and the clock with
+  them.
+- **Sound never goes on over nothing unsaid.** While a place has no picture yet the status is `Buffering`. A decoder that
+  reaches the end and gave none of a video's pictures is an error (`takeEnd()`), and so is a picture the presenter
+  can't show (larger than the device's textures).
 - **A seek** makes a new generation and a new ring, so nothing is reset under the audio thread. The decoder lands on a
   key frame; the player skips to the place. Seeks asked for while one is under way (a slider dragged) leave one behind
   it, the last.
@@ -4136,13 +4146,20 @@ nothing.
   another thread. A connection that ends looks like the video's end: it is lost when more than 2 s are missing.
 - **Codecs are taken back** by the system when another app needs them, which a background app loses first. The decoder
   makes new ones, seeks back and leaves out what it gave before.
-- **In software when the device's decoder can't**: a device has a few hardware decoders for all its apps (the emulator's
-  run out at three or four). With none left, or one that fails twice or gives nothing, Android's own (`c2.android.*`,
-  `OMX.google.*` on Android 10) takes over, for this video; that one failing too is an error. The log says so
-  (`video: in software`), and names the codec of the pictures
-  (`video: its pictures are decoded by c2.android.avc.decoder (software)`). A device's
-  decoder whose pictures have a layout imlui can't read makes way for it too.
-- **`gpu = false`** starts with Android's own codec, and takes the device's where there is none, with a warning.
+- **The ways to the pictures** (`m_ways`) are a list, tried in turn: the device's codec and Android's own in software
+  (`c2.android.*`, `OMX.google.*` on Android 10), for a video of more than 8 bits each asked for 10 and for 8. `gpu =
+  false` puts Android's own first, and the device's behind it, with a warning when that is what plays. A device has a few
+  hardware decoders for all its apps (the emulator's run out at three or four), so the first may not start. One makes
+  way for the next, for this video, when it
+  - doesn't start, fails before its first picture, or a second time after it;
+  - has a layout imlui can't read;
+  - **takes the packets and gives neither a picture nor an error**, as codecs do with what they can't decode: 64 packets
+    or the whole file without one, or 2 s in which it doesn't move (5 s once it gave one, or with none behind it).
+
+  With none left it is an error. The log says why each made way, and names the codec of the pictures
+  (`video: its pictures are decoded by c2.android.avc.decoder (software)`).
+- **Behind the sound** (`Pace`, above) `catchUp()` drops the packets before the last key frame due and flushes the codec.
+  Within a long group of pictures there is nothing to skip to, so those pictures come late.
 - **Whether that codec is hardware** (`decoding`): the names `c2.android.` and `OMX.google.` are Android's own, in
   software. Another name proves nothing, as makers ship software codecs too, so Java's `MediaCodecList` is asked for its
   `isHardwareAccelerated`, through JNI when the codec starts. That is what the maker declared; Android doesn't test

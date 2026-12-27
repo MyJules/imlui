@@ -1,6 +1,6 @@
 # Video test data
 
-One second each (`tone.opus` a tenth, `tracks.mp4` three), made with ffmpeg 7.0.2 (libx264, its own AAC encoder); the pictures and sounds are generated, nobody's.
+One second each (`tone.opus` a tenth, `tracks.mp4` three, `no-pictures-long.mp4` four), made with ffmpeg 7.0.2 (libx264, its own AAC encoder); the pictures and sounds are generated, nobody's.
 `C="-movflags +faststart -fflags +bitexact -flags:v +bitexact -flags:a +bitexact -map_metadata -1"` in each.
 
 - `plain.mp4`: 160 x 96, 10 pictures a second, no B-frames, a key frame every 5. Picture N has the luma 16 + 20 N (limited
@@ -21,6 +21,9 @@ One second each (`tone.opus` a tenth, `tracks.mp4` three), made with ffmpeg 7.0.
 - `cut.mp4`: `bframes.mp4` from 0.2 s on, not encoded again: it starts at the key frame before, and its edit lists say
   how much is only decoded.
   `ffmpeg -ss 0.2 -i bframes.mp4 -c copy $C cut.mp4`
+- `no-pictures.mp4`: `plain.mp4` with the type of each NAL unit of its pictures (the low five bits of the byte after its
+  length) set to 12, filler data, which a decoder skips: it opens, its sound plays, and no picture ever comes.
+  `no-pictures-long.mp4` is the same of 100 pictures, 64 x 48, 25 a second.
 - `vp9.mp4`: `plain.mp4`'s pictures in VP9, 8 bits.
   `ffmpeg -i plain.mp4 -an -c:v libvpx-vp9 -crf 30 -b:v 0 -g 5 $C vp9.mp4`
 - `odd.mp4`: a test picture of 161 x 91 in VP9, whose last U and V are for one pixel each way, not two.

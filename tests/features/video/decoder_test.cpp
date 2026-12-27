@@ -561,6 +561,63 @@ TEST_P(DecoderTest, StopsInTheMiddleOfARead) {
     }
 }
 
+// A decoder that takes every packet and gives neither a picture nor an error, as Android's do with what they can't
+// decode: no way leads to a picture, and what is said is an error, not the sound alone.
+TEST_P(DecoderTest, AFileWithoutAnyPictureIsAnError) {
+    if (!open(fileSource("plain.mp4"))) GTEST_SKIP() << why;
+    for (const char* name : {"no-pictures.mp4", "no-pictures-long.mp4"}) {
+        SCOPED_TRACE(name);
+#if defined(__ANDROID__)
+        decoder = another();
+        ASSERT_TRUE(open(fileSource(name))) << why;
+        const Heard h = readAll(*decoder);
+        EXPECT_TRUE(h.pictures.empty());
+        EXPECT_TRUE(h.error.contains("Android's decoder")) << h.error;
+#endif
+        setDecoderFactory([](bool) { return another(); });
+        audio::newState();
+        audio::setOffline(true);
+        {
+            Player player{fileSource(name), Player::Options{}};
+            player.setPlaying(true);
+            // Each decoder that doesn't answer is waited for a few seconds.
+            const auto last = std::chrono::steady_clock::now() + std::chrono::seconds{60};
+            for (int i = 0; std::chrono::steady_clock::now() < last && player.status() != Player::Status::Error; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                (void)audio::renderOffline(800);
+                runPosted();
+                player.update(i / 60.0);
+            }
+            EXPECT_EQ(player.status(), Player::Status::Error);
+            EXPECT_FALSE(player.error().empty());
+        }
+        shutdownPlayers();
+        audio::setOffline(false);
+        setDecoderFactory({});
+        runPosted();
+        clearFrameRequests();
+    }
+}
+
+#if defined(__ANDROID__)
+// What Android's own decoder doesn't do, or breaks off at, and the device's does, plays when software was asked for.
+TEST(VideoDecoderChoice, SoftwareMakesWayForTheDevicesDecoder) {
+    answerTheSystem();
+    for (const char* const name : {"plain.mp4", "deep.mp4", "deep422.mp4", "full444.mp4", "hdr10.mp4", "hlg.mp4"}) {
+        SCOPED_TRACE(name);
+        std::array<std::size_t, 2> pictures{}; // of the software one, the device's
+        for (const bool gpu : {false, true}) {
+            const auto decoder = platformDecoder({.gpu = gpu}).value();
+            if (!decoder->open(fileSource(name))) continue;
+            const Heard h = readAll(*decoder);
+            EXPECT_TRUE(!h.pictures.empty() || !h.error.empty());
+            pictures[gpu] = h.pictures.size();
+        }
+        EXPECT_EQ(pictures[0], pictures[1]);
+    }
+}
+#endif
+
 // A script's Video that plays, given the platform's other decoder and back.
 TEST(VideoDecoderChoice, ChangesWhileItPlays) {
     if (const auto made = platformDecoder(); !made) GTEST_SKIP() << made.error();
