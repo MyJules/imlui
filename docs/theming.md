@@ -470,7 +470,7 @@ The shared tokens:
 | `paddingX` | number | 0..100 | 12 | 24 | The horizontal padding inside controls. |
 | `gap` | number | 0..100 | 8 | 8 | The gap between a control's parts: icon and label, label and glyph. |
 | `iconSize` | number | 8..64 | 20 | 18 | The size of icons inside controls. |
-| `submenuGap` | number | 0..100 | 4 | 4 | The space between a menu and the submenu beside it, at every level and on either side, in whole pixels; 0: edge to edge. The pointer crosses it without the submenu closing. In a terminal (default 0) whole columns: 8dp each, less is none. |
+| `submenuGap` | number | 0..100 | 0 | 0 | The space between a menu and the submenu beside it, at every level and on either side, in whole pixels; 0 (the default): edge to edge. The pointer crosses it without the submenu closing. In a terminal whole columns: 8dp each, less is none. |
 | `density` | number | 0.5..2 | 1 | 1 | Multiplies heights, paddings and gaps (not radii, strokes or `submenuGap`): below 1 compact, above 1 roomy. |
 | `selectedFill` | color | | `subtleBackgroundSelected` | `secondaryContainer` | A selected row's or item's background in the optional features' neutral looks (a Table's selected row). |
 | `selectedContent` | color | | `neutralForeground1` | `onSecondaryContainer` | Text and icons on `selectedFill`. |
@@ -601,7 +601,7 @@ every size is Material 3's.
 | `gap` | Between a button's, chip's or segmented button's icon and label (8dp). |
 | `iconSize` | The icons of buttons, chips and segmented buttons (18dp). The 24dp icons of icon buttons, fields, lists, menus, tabs and navigation stay 24dp. |
 | `density` | Multiplies all of the heights, paddings and gaps above. |
-| `submenuGap` | Between a menu and its submenu (4dp; `density` leaves it as it is). |
+| `submenuGap` | Between a menu and its submenu (0: edge to edge; `density` leaves it as it is). |
 
 **Short filled fields.** A filled text field, combo box, spin box or color picker floats its label 8dp below the top
 and puts its text on a 24dp line 8dp above the bottom, from Material's 56dp up. Shorter (a smaller `controlHeight`,

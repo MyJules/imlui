@@ -54,7 +54,7 @@ struct SkinTokens {
     float paddingX = 12.0f;                     ///< the horizontal padding inside controls (before the label)
     float gap = 8.0f;                           ///< the gap between a control's parts (icon and label, label and glyph)
     float iconSize = 20.0f;                     ///< the size of icons inside controls
-    float submenuGap = 4.0f;                    ///< the space between a menu and its submenu (0: edge to edge)
+    float submenuGap = 0.0f;                    ///< the space between a menu and its submenu (0: edge to edge)
     float density = 1.0f;                       ///< multiplies heights, paddings and gaps: < 1 compact, > 1 roomy
     /// The selection, hover and pressed fills the optional features' neutral looks draw with (a Table's selected row,
     /// a dock tab's state): schemeTokenColor (the scheme's, below) until a theme resolves them. A skin with looks of its

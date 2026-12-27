@@ -201,7 +201,7 @@ protected:
         expectTop(2, deep);
     }
 
-    float m_gap = 4.0f; ///< the submenuGap token in effect, dp: both designs' default
+    float m_gap = 0.0f; ///< the submenuGap token in effect, dp: both designs' default
     test::HeadlessFrame m_h{
         test::HeadlessFrame::Options{.width = 1800.0f, .height = 1200.0f, .builtins = true}};
 };

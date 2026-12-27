@@ -31,7 +31,7 @@
 // highlighted while its submenu is open; ImGui's BeginMenu does its behavior (hovering opens it, the arrow keys)
 // under the row, invisible. The submenu is placed as v9's (`after`, aligned to the `top`): its top at the highlight's,
 // and beside the menu, before it when there is no room after. v9 measures from the MenuItem and has no offset, so its
-// submenu covers the menu's own padding (5dp); here it starts the `submenuGap` token (4dp) from the menu's edge. A
+// submenu covers the menu's own padding (5dp); here it starts the `submenuGap` token (0 by default) from the menu's edge. A
 // menu-bar menu keeps ImGui's title item.
 //
 // A Divider in a menu is Fluent's MenuDivider (fluent::divider): a 1dp neutralStroke2 line across the whole menu with

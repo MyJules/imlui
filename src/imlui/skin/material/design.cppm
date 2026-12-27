@@ -184,7 +184,7 @@ SkinTokens tokens() {
     t.paddingX = 24.0f;
     t.gap = 8.0f;
     t.iconSize = 18.0f;
-    t.submenuGap = 4.0f;
+    t.submenuGap = 0.0f;
     t.density = 1.0f;
     return t;
 }
