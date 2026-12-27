@@ -15,8 +15,9 @@ struct DecoderOptions {
     bool gpu = true;
     /// Tests, on Windows: the ID3D11Device to decode with, a reference of the decoder's own; nullptr: there is none.
     std::function<void*()> gpuDevice{};
-    /// Tests, on Windows: called on the decode thread before each step of an open, a read or the change to software,
-    /// which isn't taken after a cancel().
+    /// Tests, on Windows and Android: called on the decode thread before each step of an open or of a change of
+    /// decoder, on Windows also of a read, on Android of a seek and of another sound, which isn't taken after a
+    /// cancel().
     std::function<void()> step{};
 };
 

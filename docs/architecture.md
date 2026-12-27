@@ -4155,7 +4155,10 @@ nothing.
   The extractor doesn't tell the default; an MP4's is read by `mp4_edits`, not from a server.
 - **How much has loaded** is `AMediaExtractor_getCachedDuration`, the system's estimate, added to where the file is read.
 - **`cancel()`** leaves an opening to the thread it runs on, and ends a stalled read by closing its data source, on
-  another thread. A connection that ends looks like the video's end: it is lost when more than 2 s are missing.
+  another thread. A codec that is made, started or flushed can't be cut short, nor can the read of a file: `cancel()` is
+  looked for before each such step of an open, a seek and a change of decoder (`goesOn()`), and at most the one under
+  way is waited for. A codec's next item is waited for 10 ms at a time. A connection that ends looks like the video's end: it is lost when more than 2 s are
+  missing.
 - **Codecs are taken back** by the system when another app needs them, which a background app loses first. The decoder
   makes new ones, seeks back and leaves out what it gave before.
 - **The ways to the pictures** (`m_ways`) are a list, tried in turn: the device's codec and Android's own in software
