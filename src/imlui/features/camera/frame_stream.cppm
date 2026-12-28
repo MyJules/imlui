@@ -9,6 +9,7 @@ import std;
 
 import imlui.features.camera.backend;
 import imlui.features.video.frame;
+import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
@@ -49,6 +50,7 @@ public:
 
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
+    [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
 
 private:
     std::shared_ptr<FrameSink> m_sink;
@@ -139,6 +141,14 @@ video::MovingPicture FrameStream::present(int maxTextureSize) {
             .shown = m_presenter.shown(),
             .shader = m_presenter.shader(),
             .constants = m_presenter.constants()};
+}
+
+std::expected<video::ShownPicture, std::string> FrameStream::capture() const {
+    if (std::optional<video::ShownPicture> shown = m_presenter.capture()) return std::move(*shown);
+    // The first one came, and is shown in the next frame.
+    if (std::optional<video::StoredFrame> first = m_sink->m_queue->newest())
+        return video::shownFrame(std::move(*first));
+    return std::unexpected{std::string{video::noPictureYet}};
 }
 
 } // namespace imlui::camera

@@ -12,7 +12,9 @@ export module imlui.features.video.picture;
 
 import std;
 
+import imlui.features.video.convert;
 import imlui.features.video.frame;
+import imlui.features.video.planes;
 import imlui.image.encode;
 import imlui.platform.atomic_file;
 
@@ -27,6 +29,7 @@ struct ShownPicture {
     int shownWidth = 0;
     int shownHeight = 0;
     Rotation rotation = Rotation::None;
+    bool mirrored = false; ///< left and right swapped, once it is upright
     /// Makes `pixels`, which are empty then, on the thread that wants them: they aren't in RGBA yet.
     std::function<std::vector<std::uint8_t>()> convert{};
 };
@@ -43,7 +46,10 @@ inline constexpr std::string_view noPictureYet = "there is no picture yet";
 
 enum class PictureFormat { Png, Jpeg };
 
-/// `shown` turned upright and stretched to the size it is shown at. Throws std::runtime_error when its sizes and its
+/// A frame as it is stored, its colors still to be converted where it has planes; shown at its own size.
+[[nodiscard]] ShownPicture shownFrame(StoredFrame frame);
+
+/// `shown` turned upright, mirrored if it says so, and stretched to the size it is shown at. Throws std::runtime_error when its sizes and its
 /// pixels don't fit each other.
 [[nodiscard]] Picture makePicture(ShownPicture shown);
 
@@ -129,6 +135,23 @@ Between between(float at, int size) {
 
 } // namespace
 
+ShownPicture shownFrame(StoredFrame frame) {
+    ShownPicture shown{.width = frame.width,
+                       .height = frame.height,
+                       .shownWidth = frame.width,
+                       .shownHeight = frame.height,
+                       .rotation = frame.rotation};
+    if (frame.layout == PixelLayout::Rgba)
+        shown.pixels = std::move(frame.pixels);
+    else
+        shown.convert = [frame = std::move(frame)] {
+            std::vector<std::uint8_t> rgba(rgbaBytes(frame.width, frame.height));
+            if (!convertToRgba(planesOf(frame), rgba)) rgba.clear();
+            return rgba;
+        };
+    return shown;
+}
+
 Picture makePicture(ShownPicture shown) {
     if (shown.convert) shown.pixels = shown.convert();
     if (shown.shownWidth <= 0 || shown.shownHeight <= 0 || shown.pixels.empty() ||
@@ -137,7 +160,7 @@ Picture makePicture(ShownPicture shown) {
     const bool sideways = shown.rotation == Rotation::Clockwise90 || shown.rotation == Rotation::Clockwise270;
     Picture made{.width = sideways ? shown.shownHeight : shown.shownWidth,
                  .height = sideways ? shown.shownWidth : shown.shownHeight};
-    if (shown.rotation == Rotation::None && made.width == shown.width && made.height == shown.height) {
+    if (shown.rotation == Rotation::None && !shown.mirrored && made.width == shown.width && made.height == shown.height) {
         made.pixels = std::move(shown.pixels);
         for (std::size_t i = 3; i < made.pixels.size(); i += 4) made.pixels[i] = 255;
         return made;
@@ -148,8 +171,8 @@ Picture makePicture(ShownPicture shown) {
     for (int y = 0; y < made.height; ++y) {
         const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(made.height);
         for (int x = 0; x < made.width; ++x, out += 4) {
-            const auto [su, sv] =
-                storedPoint((static_cast<float>(x) + 0.5f) / static_cast<float>(made.width), v, shown.rotation);
+            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(made.width);
+            const auto [su, sv] = storedPoint(shown.mirrored ? 1.0f - u : u, v, shown.rotation);
             const Between across = between(su, shown.width);
             const Between down = between(sv, shown.height);
             const std::uint8_t* const upper = shown.pixels.data() + down.first * row;

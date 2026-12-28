@@ -3,6 +3,9 @@
 //
 //   imlui_camera_host [list [seconds]]   lists the cameras and their formats, none is turned on
 //   imlui_camera_host on [seconds] [id]  shows one for that long (default 5), then exits
+//   imlui_camera_host on <seconds> <id> photo <path>
+//                                        and takes a photo ("default" is an id too): <path> as shown, .png or .jpg, and
+//                                        next to it one that isn't mirrored
 //
 // For Android it is an app (imlui_camera_host_app), which shows the phone's until it is left.
 import std;

@@ -14,18 +14,24 @@ import imlui.features.camera.driver_backend;
 import imlui.features.camera.raw_picture;
 import imlui.features.video.awake;
 import imlui.features.video.frame;
+import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
+import imlui.features.video.picture_store;
+import imlui.image.decode;
 import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
 import imlui.test.fake_camera;
+import imlui.test.fake_shader;
 import imlui.test.log_capture;
+import imlui.test.temp_dir;
 import imlui.testing.headless_frame;
 import imlui.testing.rasterizer;
 
 using namespace imlui;
 using namespace imlui::camera;
+using imlui::test::cornerLuma;
 using imlui::test::FakeCamera;
 using imlui::test::FakeCameras;
 using imlui::test::leftLuma;
@@ -75,6 +81,9 @@ public:
         return state;
     }
     video::MovingPicture present(int) override { return {}; }
+    [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override {
+        return std::unexpected{std::string{video::noPictureYet}};
+    }
 
 private:
     Browser& m_browser;
@@ -169,6 +178,43 @@ protected:
         EXPECT_NEAR(red(width * 3 / 4, height / 2), swapped ? leftLuma : rightLuma, 3);
     }
 
+    /// Takes a photo of `c`; `got` is it, or `failed` why there is none.
+    void capture(std::string_view options = "") {
+        run(std::format("got, failed = nil, nil; "
+                        "c:capture({}):next(function(p) got = p end, function(e) failed = tostring(e) end)",
+                        options));
+    }
+    void expectNoPhoto(std::string_view why) {
+        capture();
+        ASSERT_TRUE(until("failed or got"));
+        check(std::format("failed == 'Camera:capture: {}'", why));
+    }
+    /// `got`, saved to a PNG and read.
+    [[nodiscard]] DecodedImage photo() {
+        const std::u8string folder = dir.path().generic_u8string();
+        run(std::format("saved = nil; got:save([[{}/photo.png]]):next(function() saved = true end)",
+                        std::string{folder.begin(), folder.end()}));
+        EXPECT_TRUE(until("saved"));
+        std::ifstream in{dir.path() / "photo.png", std::ios::binary};
+        const std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+        return decodeImage(std::as_bytes(std::span{bytes}));
+    }
+    /// The grays in the middles of its quarters: top left, top right, bottom left, bottom right.
+    static std::array<int, 4> quarters(const DecodedImage& image) {
+        std::array<int, 4> grays{};
+        for (std::size_t i = 0; i < 4; ++i) {
+            const int x = image.width * (i % 2 == 0 ? 1 : 3) / 4;
+            const int y = image.height * (i < 2 ? 1 : 3) / 4;
+            grays[i] = image.rgba[static_cast<std::size_t>(y * image.width + x) * 4];
+        }
+        return grays;
+    }
+    static void expectNear(const std::array<int, 4>& grays, const std::array<int, 4>& expected) {
+        for (std::size_t i = 0; i < 4; ++i)
+            EXPECT_NEAR(grays[i], expected[i], 3) << "quarter " << i;
+    }
+
+    test::TempDir dir;
     std::shared_ptr<FakeCameras> fake = std::make_shared<FakeCameras>();
     Browser browser;
     imlui::testing::RasterImage shot;
@@ -302,6 +348,195 @@ TEST_F(CameraTest, WithoutAPictureItIsAnEmptyBox) {
     ASSERT_TRUE(until("c.status == 'missing'"));
     frame();
     EXPECT_EQ(red(80, 40), box);
+}
+
+// ---- photos
+
+// By the CPU and by the renderer's shader, whose planes the photo converts itself.
+class CameraPhotoTest : public CameraTest, public ::testing::WithParamInterface<bool> {};
+INSTANTIATE_TEST_SUITE_P(Converted, CameraPhotoTest, ::testing::Bool(),
+                         [](const auto& test) { return test.param ? "ByTheShader" : "ByTheCamera"; });
+
+TEST_P(CameraPhotoTest, APhotoIsUprightAndMirroredAsItIsShown) {
+    std::optional<test::FakeShaderPictures> renderer;
+    if (GetParam()) renderer.emplace();
+    struct Turned {
+        video::Rotation rotation;
+        std::array<int, 4> quarters;
+    };
+    constexpr int l = leftLuma, r = rightLuma, c = cornerLuma;
+    for (const Turned& t : {Turned{video::Rotation::None, {c, r, l, r}}, Turned{video::Rotation::Clockwise90, {l, c, r, r}},
+                            Turned{video::Rotation::Clockwise180, {r, l, r, c}},
+                            Turned{video::Rotation::Clockwise270, {r, r, c, l}}})
+        for (const Facing facing : {Facing::Front, Facing::Back}) {
+            const bool front = facing == Facing::Front;
+            SCOPED_TRACE(std::format("turn {}, {}", std::to_underlying(t.rotation), front ? "front" : "back"));
+            FakeCamera camera = small("a", facing);
+            camera.rotation = t.rotation;
+            camera.marked = true;
+            fake->plug(std::move(camera));
+            // Neither the box nor what is cut off counts.
+            run("c = Camera { width = 30, height = 90, fillMode = 'crop' }; root = Column { c }");
+            ASSERT_TRUE(until("c.status == 'running'"));
+            frames(2);
+            const auto& q = t.quarters;
+            const std::array<int, 4> swapped{q[1], q[0], q[3], q[2]};
+            const bool upright = t.rotation == video::Rotation::None || t.rotation == video::Rotation::Clockwise180;
+            const auto expectPhoto = [&](std::string_view options, bool mirrored) {
+                SCOPED_TRACE(options);
+                capture(options);
+                ASSERT_TRUE(until("got"));
+                const DecodedImage image = photo();
+                ASSERT_TRUE(image.ok()) << image.error;
+                EXPECT_EQ(image.width, upright ? 16 : 12);
+                EXPECT_EQ(image.height, upright ? 12 : 16);
+                check("got.width == c.videoWidth and got.height == c.videoHeight");
+                expectNear(quarters(image), mirrored ? swapped : q);
+            };
+            expectPhoto("", front);
+            expectPhoto("{}", front);
+            expectPhoto("{ mirrored = false }", false);
+            expectPhoto("{ mirrored = true }", true);
+            run(front ? "c.mirrored = false" : "c.mirrored = true");
+            expectPhoto("", !front);
+            run("root = Column {}; c = nil; got = nil; collectgarbage()");
+            ASSERT_TRUE(untilOff("a"));
+        }
+}
+
+TEST_F(CameraTest, APhotoCanBeTakenAsSoonAsItRuns) {
+    fake->plug(small("a", Facing::Back));
+    run(R"(c = Camera { width = 160, onStatusChanged = function(self, status)
+               if status ~= 'running' then return end
+               self:capture():next(function(p) got = p end, function(e) failed = tostring(e) end)
+           end }
+           root = Column { c })"); // before the frame that shows the first picture
+    ASSERT_TRUE(until("got or failed"));
+    check("failed == nil and got.width == 16 and got.height == 12");
+    expectNear(quarters(photo()), {leftLuma, rightLuma, leftLuma, rightLuma});
+}
+
+TEST_F(CameraTest, APhotoOutlivesTheCamera) {
+    fake->plug(small("a", Facing::Back));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    run("c.active = false"); // before it is made: the picture was copied
+    ASSERT_TRUE(until("got and c.status == 'off'"));
+    ASSERT_TRUE(untilOff("a"));
+    fake->unplug("a");
+    run("c = nil; i = Image { got.source, width = 160, height = 120 }; root = Column { i }; collectgarbage()");
+    ASSERT_TRUE(until("i.status == 'ready'"));
+    expectHalves(false);
+    expectNear(quarters(photo()), {leftLuma, rightLuma, leftLuma, rightLuma});
+    run("root = Column {}; i = nil; got = nil; collectgarbage(); collectgarbage()");
+    EXPECT_EQ(video::heldPictureBytes(), 0u);
+}
+
+TEST_F(CameraTest, APhotoOfAPictureThatChangesItsSizeIsOneOfThem) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.device.formats = {{16, 12, 30}, {32, 24, 30}};
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, resolution = { width = 16, height = 12 } }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    // While the camera gives others by itself, a photo in each frame.
+    run("sizes = {}");
+    for (int i = 0; i < 40; ++i) {
+        if (i == 10) fake->with("a", [](FakeCamera& f) { f.becomes = Format{16, 8, 30}; });
+        run("c:capture():next(function(p) sizes[p.width .. 'x' .. p.height] = true end, "
+            "function(e) failed = tostring(e) end)");
+        frame();
+    }
+    ASSERT_TRUE(until("sizes['16x12'] and sizes['16x8']"));
+    check("failed == nil");
+    fake->with("a", [](FakeCamera& f) { f.becomes.reset(); });
+    // Another format turns it off and on: meanwhile there is none, and then one of the new size.
+    run("c.resolution = { width = 32, height = 24 }; sizes = {}; failed = nil");
+    ASSERT_TRUE(until(
+        [&] {
+            run("c:capture():next(function(p) sizes[p.width .. 'x' .. p.height] = true end, "
+                "function(e) failed = tostring(e) end)");
+            return holds("sizes['32x24']");
+        },
+        "a photo of the new size"));
+    check("failed == 'Camera:capture: there is no picture yet'");
+    run("for size in pairs(sizes) do assert(size == '32x24' or size == '16x12' or size == '16x8', size) end");
+}
+
+TEST_F(CameraTest, WithoutAPictureAPhotoSaysWhy) {
+    run("c = Camera { width = 160, onError = function() end }; root = Column {}");
+    frames(2);
+    expectNoPhoto("the camera is off, as it is only on while the element is seen");
+    fake->holdList(true);
+    run("root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'starting'"));
+    expectNoPhoto("there is no picture yet");
+    fake->holdList(false);
+    ASSERT_TRUE(until("c.status == 'missing'"));
+    expectNoPhoto("there is no camera");
+    FakeCamera camera = small("a");
+    camera.refuses = Problem::Busy;
+    fake->plug(std::move(camera));
+    ASSERT_TRUE(until("c.status == 'busy'"));
+    expectNoPhoto("another app uses the camera");
+    fake->with("a", [](FakeCamera& f) { f.refuses.reset(); });
+    m_h.advanceTime(3);
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("c.device = 'other'"); // until the next frame looks for it
+    expectNoPhoto("there is no picture yet");
+    ASSERT_TRUE(until("c.status == 'missing'"));
+    expectNoPhoto("there is no camera \\'other\\'");
+    run("c.device = 'a'");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    setForeground(false);
+    expectNoPhoto("the camera is off while the app is in the background");
+    setForeground(true);
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("c.active = false");
+    expectNoPhoto("the camera is off (active = false)");
+    run("c.active = true");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("root.visible = false");
+    ASSERT_TRUE(until("c.status == 'off'"));
+    expectNoPhoto("the camera is off, as it is only on while the element is seen");
+    run("root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    fake->with("a", [](FakeCamera& f) { f.fails = Problem::Failed; });
+    ASSERT_TRUE(until("c.status == 'error'"));
+    expectNoPhoto("the camera failed");
+}
+
+TEST_F(CameraTest, APhotoWithoutThePermissionSaysSo) {
+    fake->plug(small("a"));
+    allow(permissions::Status::Denied);
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'denied'"));
+    expectNoPhoto("the camera isn\\'t allowed");
+    setBackend(std::make_unique<BrowserBackend>(browser));
+    allow(permissions::Status::Granted);
+    ASSERT_TRUE(until("c.status == 'asking'"));
+    expectNoPhoto("the user is still being asked for the camera");
+}
+
+TEST_F(CameraTest, ATerminalTakesNoPhoto) {
+    fake->plug(small("a"));
+    m_h.renderer().setCharacters(true);
+    run("c = Camera { alt = 'The camera' }; root = Column { c }");
+    frames(3);
+    expectNoPhoto("a terminal shows no camera");
+}
+
+TEST_F(CameraTest, AWrongPhotoOptionIsNamed) {
+    fake->plug(small("a"));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    const auto problem = [&](std::string_view options) { return m_h.run(std::format("c:capture({})", options)); };
+    EXPECT_NE(problem("{ mirrored = 'auto' }").find("bad argument #1 to 'Camera:capture' (CameraCaptureOptions.mirrored: "
+                                                    "true or false expected, got string \"auto\")"),
+              std::string::npos)
+        << problem("{ mirrored = 'auto' }");
+    EXPECT_NE(problem("{ mirrored = 1 }").find("true or false expected, got number"), std::string::npos);
+    EXPECT_NE(problem("false").find("CameraCaptureOptions expected, got boolean"), std::string::npos) << problem("false");
 }
 
 // ---- which camera, which format
@@ -559,6 +794,9 @@ TEST_F(CameraTest, ASystemThatAsksItselfWhenACameraIsOpenedIsWaitedFor) {
     struct Asking final : Stream {
         [[nodiscard]] State state() const override { return asked(); }
         video::MovingPicture present(int) override { return {}; }
+        [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override {
+            return std::unexpected{std::string{video::noPictureYet}};
+        }
     };
     struct Browser final : Backend {
         void watch(std::function<void(std::vector<Device>)> found) override { found({{.id = "a"}}); }

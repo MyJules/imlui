@@ -17,6 +17,8 @@ export namespace imlui::test {
 /// The left half of each picture and its right half, by how bright they are.
 inline constexpr std::uint8_t leftLuma = 60;
 inline constexpr std::uint8_t rightLuma = 180;
+/// Its top left quarter, with FakeCamera::marked.
+inline constexpr std::uint8_t cornerLuma = 230;
 
 /// One camera, as the test sets it up and sees what became of it.
 struct FakeCamera {
@@ -28,6 +30,7 @@ struct FakeCamera {
     bool stalls = false;                      ///< read() gives nothing until it is cancelled
     bool deaf = false;                        ///< and isn't when it is
     bool flat = false;                        ///< every picture is `leftLuma` all over
+    bool marked = false;                      ///< every picture's top left quarter is `cornerLuma`
     std::optional<camera::Format> becomes{};  ///< its pictures' size changes to this one
 
     int opened = 0; ///< times it was turned on
@@ -82,7 +85,7 @@ private:
 
 /// A picture of that size in `layout`: rows without padding, or for a JPEG the file.
 [[nodiscard]] std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
-                                                std::uint8_t right);
+                                                std::uint8_t right, std::uint8_t corner);
 
 } // namespace imlui::test
 
@@ -91,18 +94,18 @@ module :private;
 namespace imlui::test {
 
 std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
-                                  std::uint8_t right) {
+                                  std::uint8_t right, std::uint8_t corner) {
     using camera::RawLayout;
     const auto w = static_cast<std::size_t>(width);
     const auto h = static_cast<std::size_t>(height);
-    const auto luma = [&](std::size_t x) { return x < w / 2 ? left : right; };
+    const auto luma = [&](std::size_t x, std::size_t y) { return x >= w / 2 ? right : y < h / 2 ? corner : left; };
     std::vector<std::uint8_t> out;
     for (std::size_t y = 0; y < h; ++y) {
         for (std::size_t x = 0; x < w; ++x) {
-            out.push_back(luma(x));
+            out.push_back(luma(x, y));
             if (layout == RawLayout::Yuy2) out.push_back(128);
             if (layout == RawLayout::Rgba || layout == RawLayout::MotionJpeg)
-                out.insert(out.end(), {luma(x), luma(x), 0});
+                out.insert(out.end(), {luma(x, y), luma(x, y), 0});
         }
     }
     if (layout == RawLayout::MotionJpeg) return encodeJpeg(width, height, out, 100);
@@ -178,6 +181,7 @@ public:
         camera::RawPicture raw{.color = {.matrix = video::ColorMatrix::Bt601, .fullRange = true}};
         video::Rotation rotation = video::Rotation::None;
         std::uint8_t right = rightLuma;
+        std::uint8_t corner = leftLuma;
         {
             std::unique_lock lock{m_cameras->m_mutex};
             FakeCamera& own = m_cameras->m_all.at(m_id);
@@ -195,8 +199,9 @@ public:
             raw.layout = own.layout;
             rotation = own.rotation;
             if (own.flat) right = leftLuma;
+            if (own.marked) corner = cornerLuma;
         }
-        const std::vector<std::byte> pixels = fakePixels(raw.layout, raw.width, raw.height, leftLuma, right);
+        const std::vector<std::byte> pixels = fakePixels(raw.layout, raw.width, raw.height, leftLuma, right, corner);
         raw.bytes = pixels;
         auto frame = camera::frameOf(raw);
         if (!frame) return std::unexpected{camera::Failure{.message = frame.error()}};

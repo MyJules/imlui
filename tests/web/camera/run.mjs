@@ -1,14 +1,14 @@
 // The Camera element in a real browser (web.camera, tests/web/CMakeLists.txt), with cameras Chrome makes up (a green
 // picture with a clock in it): each check looks at the element's properties, at what the page asked the browser for, and
 // at the page's pixels.
-//   node run.mjs <the app's folder> [<screenshot.png>] [--gpu]
+//   node run.mjs <the app's folder> [<screenshot.png> [<photo.png>]] [--gpu]
 // Exits with 77 (skipped) without a Chrome. --gpu: the machine's own graphics, not a software renderer.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { findChrome, openPage, serve, wait } from '../browser.mjs';
 
 const args = process.argv.slice(2).filter((arg) => arg !== '--gpu');
-const [app, screenshotFile] = args;
+const [app, screenshotFile, photoFile] = args;
 const chrome = findChrome();
 if (!chrome) {
     console.log('skipped: no Chrome (set CHROME to its program)');
@@ -90,6 +90,66 @@ const checks = {
         const uploads = await page.run('uploads');
         await page.until('more pictures', async () => await page.run('uploads') > uploads + 10);
         if (screenshotFile) writeFileSync(screenshotFile, Buffer.from(await page.screenshot(), 'base64'));
+    },
+
+    async 'a photo is its whole picture, mirrored as it is shown or not'() {
+        await page.run(`window.photos = {}, HTMLAnchorElement.prototype.click = function() {
+            const name = this.download;
+            fetch(this.href).then((r) => r.blob()).then(async (blob) => {
+                const bitmap = await createImageBitmap(blob);
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext('2d');
+                context.drawImage(bitmap, 0, 0);
+                const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+                photos[name] = { blob, width: bitmap.width, height: bitmap.height, data };
+            });
+        }, 0`);
+        const saved = (name) => page.until(name, () => page.run(`!!photos['${name}']`));
+        // As soon as it runs, before its first picture was drawn; cut off in its box.
+        await lua('c.active = false');
+        await until('c.status == "off"');
+        await lua(`taken, failed = nil, nil
+            c = camera { width = 100, height = 200, fillMode = "crop" }
+            local told = c.onStatusChanged
+            c.onStatusChanged = function(self, status)
+                told(self, status)
+                if status ~= "running" or taken then return end
+                taken = { self:capture(), self:capture { mirrored = false }, self:capture { mirrored = true } }
+                for i, name in ipairs { "shown.png", "seen.png", "mirrored.jpg" } do
+                    taken[i]:next(function(p) return p:save(name) end):catch(function(e) failed = tostring(e) end)
+                end
+            end
+            show(c)`);
+        for (const name of ['shown.png', 'seen.png', 'mirrored.jpg']) await saved(name);
+        assert.equal(await lua('return failed'), 'nil');
+        assert.deepEqual(await page.run('Object.values(photos).map(({ width, height }) => [width, height])'),
+                         [[1280, 720], [1280, 720], [1280, 720]]);
+        // The three are of one moment: the one shown is the other with left and right swapped, pixel for pixel.
+        const compared = await page.run(`(() => {
+            const { shown, seen } = { shown: photos['shown.png'].data, seen: photos['seen.png'].data };
+            let unlike = 0, uneven = 0;
+            for (let y = 0; y < 720; y++) for (let x = 0; x < 1280; x++) for (let c = 0; c < 4; c++) {
+                const at = (y * 1280 + x) * 4 + c, across = (y * 1280 + 1279 - x) * 4 + c;
+                if (shown[at] !== seen[across]) unlike++;
+                if (seen[at] !== seen[across]) uneven++;
+            }
+            return [unlike, uneven > 0, [...seen.slice(0, 4)]];
+        })()`);
+        assert.equal(compared[0], 0);
+        assert.ok(compared[1], 'Chrome\'s picture looks the same mirrored: nothing is checked');
+        assert.ok(isGreen(compared[2]), `its corner: ${compared[2]}`);
+        if (photoFile)
+            writeFileSync(photoFile, Buffer.from(await page.run(`photos['seen.png'].blob.arrayBuffer().then((b) => {
+                let text = '';
+                for (const byte of new Uint8Array(b)) text += String.fromCharCode(byte);
+                return btoa(text);
+            })`), 'base64'));
+        await lua('c.active = false');
+        await until('c.status == "off"');
+        await lua('c:capture():catch(function(e) failed = tostring(e) end)');
+        await until('failed ~= nil');
+        assert.equal(await lua('return failed'), 'Camera:capture: the camera is off (active = false)');
+        await page.run('delete HTMLAnchorElement.prototype.click, 0');
+        await running('width = 320');
     },
 
     async 'hidden it is off, and on again'() {

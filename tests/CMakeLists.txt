@@ -422,6 +422,7 @@ imlui_add_feature_tests(imlui_feature_camera_tests FEATURE camera SKINS material
 target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                   FILES features/camera/camera_pictures.cppm
                                                         features/camera/fake_camera.cppm
+                                                        features/video/fake_shader.cppm
                                                         features/video/log_capture.cppm)
 if(TARGET ext::sdl_camera)
     # SDL's driver and what imlui has around it, on a made-up device: made_up_device.c includes imlui_sdl_camera.c, so

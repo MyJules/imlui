@@ -1,8 +1,9 @@
 ---@meta imlui_feature_camera
 -- The camera feature's editor definitions (imlui_add_app's FEATURES camera): written next to imlui.lua as
 -- feature_camera.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files as
--- imlui:/definitions/features/camera.lua. The Camera element, its constructor and its props are in types.lua, generated
--- from the program's registered types (Camera among them when the feature is linked).
+-- imlui:/definitions/features/camera.lua. The Camera element, its constructor, its props and its methods (capture) are in
+-- types.lua, generated from the program's registered types (Camera among them when the feature is linked); the Picture
+-- that capture() gives is in the video feature's file.
 
 ---A size and a rate a camera can give.
 ---@class CameraFormat

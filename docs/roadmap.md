@@ -82,7 +82,7 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 5 built and 6 on Windows, Linux and Android: two optional features, `video` (a [`Video`](elements.md#video) element that
+Planned (2026-12-24), steps 1 to 7 built: two optional features, `video` (a [`Video`](elements.md#video) element that
 plays files and URLs, on Windows, Linux, Android and the web) and `camera` (a `Camera` element: preview, photos,
 recording), the camera on top of the video feature.
 *Decided*:
@@ -203,8 +203,13 @@ The steps, each landing alone with tests that need no hardware (a generated clip
      `INFO_DEVICE_STATE_SENSOR_ORIENTATION_MAP`) keeps the turn it had when it was turned on.
    - **Formats that are skipped** on the desktop: UYVY, YVYU, NV21, and on Windows RGB. A camera with nothing else
      isn't listed.
-7. **Photos**: a frame saved as JPEG or PNG, turned the right way up on a phone: `Video`'s `capture()` has the
-   [`Picture`](elements.md#a-picture-taken) for it.
+7. **Photos**: done on Windows, Linux, Android and the web ([changelog](changelog.md)): [`Camera`](elements.md#camera)'s
+   `capture()`, the stream's picture as a [`Picture`](elements.md#a-picture-taken). *Decided* 2026-12-28: a photo is as shown,
+   so mirrored if the preview is, and `capture { mirrored = false }` is what the camera saw; it is as large as the
+   stream. Not tried: a real phone, a browser's real camera. Left:
+   - **Photos in the sensor's full resolution on Android** (12 megapixels and more, where the stream has one or two), to
+     be looked at after recording (step 9): a second `AImageReader` for JPEGs in the capture session and a still capture
+     request, with the turn in the file's EXIF or done by imlui.
 8. **Microphone capture** in the audio feature ([below](#smaller-binaries-and-optional-features)), which a recording
    with sound needs.
 9. **Recording**: video with sound to MP4 through the system's encoders.

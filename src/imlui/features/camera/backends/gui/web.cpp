@@ -29,6 +29,10 @@ char* imlui_web_camera_error(int camera);
 bool imlui_web_camera_tells_pictures(int camera);
 /// The GL texture with the newest picture; 0 without one.
 uint32_t imlui_web_camera_picture(int camera, int maxTextureSize);
+/// The width and height of the picture in that texture; 0, 0 without one.
+void imlui_web_camera_picture_size(int camera, int* size);
+/// Its pixels, RGBA. False when the browser doesn't give them.
+bool imlui_web_camera_picture_read(int camera, uint8_t* pixels);
 }
 
 module imlui.features.camera.backends.gui.platform;
@@ -39,6 +43,8 @@ import imgui;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
 import imlui.features.camera.formats;
+import imlui.features.video.frame;
+import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
 import imlui.runtime.frame_request;
 
@@ -69,6 +75,7 @@ public:
 
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
+    [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
 
 private:
     int m_camera;
@@ -108,6 +115,23 @@ video::MovingPicture WebStream::present(int maxTextureSize) {
     const std::uint32_t texture = imlui_web_camera_picture(m_camera, maxTextureSize);
     if (texture == 0) return {};
     return {.texture = ImTextureRef{static_cast<ImTextureID>(texture)}, .shown = true}; // upright, and RGB
+}
+
+/// From the texture, which is what is on screen; the first picture is put there for it. The browser turned it upright.
+std::expected<video::ShownPicture, std::string> WebStream::capture() const {
+    std::array<int, 2> size{};
+    imlui_web_camera_picture_size(m_camera, size.data());
+    if (size[0] <= 0) {
+        (void)imlui_web_camera_picture(m_camera, 0);
+        imlui_web_camera_picture_size(m_camera, size.data());
+    }
+    const auto [width, height] = size;
+    if (width <= 0 || height <= 0) return std::unexpected{std::string{video::noPictureYet}};
+    video::ShownPicture shown{.width = width, .height = height, .shownWidth = width, .shownHeight = height};
+    shown.pixels.resize(video::rgbaBytes(width, height));
+    if (!imlui_web_camera_picture_read(m_camera, shown.pixels.data()))
+        return std::unexpected{std::string{"the browser doesn't give the picture's pixels"}};
+    return shown;
 }
 
 /// Whom to tell of the cameras: the browser calls back into the program, not into an object.

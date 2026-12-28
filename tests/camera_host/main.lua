@@ -1,9 +1,10 @@
 -- The camera host's window (main.cpp): the list of cameras, and with `on` a camera's picture for a few seconds. What
--- it finds and what the camera does is logged as `camera_host:` lines. On a phone it stays open, with a button for each
--- camera.
+-- it finds and what the camera does is logged as `camera_host:` lines. With `photo <path>` it takes one, too. On a phone
+-- it stays open, with a button for each camera and one for a photo.
 local phone = ui.platform == "android"
 local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
+if phone then ui.app { app = "camera_host" } end -- its storage folder, for the photos
 
 local function describe()
     local list, known = cameras()
@@ -25,6 +26,21 @@ onCamerasChanged(function()
 end)
 if on and not phone then setTimeout(quit, seconds * 1000) end
 
+local photoPath = args[4] == "photo" and args[5] or nil
+local photoAfter = 1500 -- ms after the first picture: a webcam's first ones are dark
+local photos = 0
+
+--- Saves what `camera` shows to `path`, and next to it as the camera saw it.
+local takePhoto = async(function(camera, path)
+    local taken, problem = pcall(function()
+        local shown, seen = camera:capture(), camera:capture { mirrored = false }
+        for name, photo in pairs { [path] = await(shown), [path:gsub("(%.%w+)$", "-unmirrored%1")] = await(seen) } do
+            log.info("camera_host: photo %d x %d: %s", photo.width, photo.height, await(photo:save(name)))
+        end
+    end)
+    if not taken then log.info("camera_host: no photo: %s", tostring(problem)) end
+end)
+
 local camera = Camera {
     args[3] or "default",
     active = on,
@@ -32,6 +48,11 @@ local camera = Camera {
     height = "fill",
     onStatusChanged = function(self, status)
         log.info("camera_host: %s, %d x %d, %g a second", status, self.videoWidth, self.videoHeight, self.videoFrameRate)
+        if status == "running" and photoPath then
+            local path = photoPath
+            photoPath = nil -- one
+            setTimeout(function() takePhoto(self, path) end, photoAfter)
+        end
     end,
     onError = function(_, message) log.info("camera_host: %s", message) end,
 }
@@ -52,6 +73,13 @@ return ApplicationWindow {
                     return Button { c.name, onClicked = function() camera.device = c.id end }
                 end,
             },
+        } or nil,
+        phone and Row {
+            spacing = 8,
+            Button { "Photo", onClicked = function()
+                photos = photos + 1
+                takePhoto(camera, ("%s/photo%d.jpg"):format(ui.storage.folder(), photos))
+            end },
             Button { "Off", onClicked = function() camera.active = not camera.active end },
         } or nil,
         on and camera or nil,

@@ -62,6 +62,31 @@ TEST(PictureTest, IsTurnedUpright) {
     }
 }
 
+TEST(PictureTest, IsMirroredOnceItIsUpright) {
+    struct Turned {
+        Rotation rotation;
+        std::vector<int> grays;
+    };
+    for (const Turned& t : {Turned{Rotation::None, {3, 2, 1, 6, 5, 4}}, Turned{Rotation::Clockwise90, {1, 4, 2, 5, 3, 6}},
+                            Turned{Rotation::Clockwise180, {4, 5, 6, 1, 2, 3}},
+                            Turned{Rotation::Clockwise270, {6, 3, 5, 2, 4, 1}}}) {
+        ShownPicture shown = shownGrays(3, 2, {1, 2, 3, 4, 5, 6});
+        shown.rotation = t.rotation;
+        shown.mirrored = true;
+        EXPECT_EQ(graysOf(makePicture(std::move(shown)).pixels), t.grays) << static_cast<int>(t.rotation);
+    }
+}
+
+// As large as a camera's: no pixel is mixed with the one next to it.
+TEST(PictureTest, AMirroredPictureKeepsItsPixels) {
+    const Picture picture = manyColors(1921, 7);
+    const auto mirrored = [](std::vector<std::uint8_t> pixels) {
+        return makePicture({.width = 1921, .height = 7, .pixels = std::move(pixels), .shownWidth = 1921,
+                            .shownHeight = 7, .mirrored = true}).pixels;
+    };
+    EXPECT_TRUE(mirrored(mirrored(picture.pixels)) == picture.pixels);
+}
+
 TEST(PictureTest, IsAsWideAsItIsShown) {
     ShownPicture shown = shownGrays(2, 2, {0, 100, 200, 40});
     shown.shownWidth = 4;
