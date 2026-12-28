@@ -23,6 +23,14 @@ inline constexpr Format usualFormat{.width = 1280, .height = 720, .frameRate = 3
 /// the first of which it isn't known (a desktop's), otherwise the one with that id. Null for none.
 [[nodiscard]] const Device* chooseDevice(std::span<const Device> devices, std::string_view wanted);
 
+/// Where the camera `wanted` names is to look: Unknown unless it is "front" or "back".
+[[nodiscard]] Facing wantedFacing(std::string_view wanted);
+
+/// The camera `wanted` names while the one with the id `current` is on: that one as long as it is there, though another
+/// came before it; but not when it is known by now to look the other way than wanted, and there is one that doesn't.
+[[nodiscard]] const Device* keepDevice(std::span<const Device> devices, std::string_view wanted,
+                                       std::string_view current);
+
 } // namespace imlui::camera
 
 module :private;
@@ -79,11 +87,25 @@ const Device* chooseDevice(std::span<const Device> devices, std::string_view wan
     };
     if (wanted == "default") return devices.empty() ? nullptr : &devices.front();
     if (wanted == "front" || wanted == "back") {
-        const Facing facing = wanted == "front" ? Facing::Front : Facing::Back;
+        const Facing facing = wantedFacing(wanted);
         const Device* const there = first([&](const Device& d) { return d.facing == facing; });
         return there ? there : first([](const Device& d) { return d.facing == Facing::Unknown; });
     }
     return first([&](const Device& d) { return d.id == wanted; });
+}
+
+Facing wantedFacing(std::string_view wanted) {
+    if (wanted == "front") return Facing::Front;
+    return wanted == "back" ? Facing::Back : Facing::Unknown;
+}
+
+const Device* keepDevice(std::span<const Device> devices, std::string_view wanted, std::string_view current) {
+    const auto on = std::ranges::find(devices, current, &Device::id);
+    const Device* const chosen = chooseDevice(devices, wanted);
+    if (on == devices.end()) return chosen;
+    const Facing facing = wantedFacing(wanted);
+    const bool wrong = facing != Facing::Unknown && on->facing != Facing::Unknown && on->facing != facing;
+    return wrong && chosen && chosen->facing == facing ? chosen : &*on;
 }
 
 } // namespace imlui::camera
