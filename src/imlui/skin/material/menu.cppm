@@ -59,6 +59,25 @@ void popMenuStyle();
 
 namespace {
 
+/// A menu's elevation, Material 3's level 2 at every level (Material Web: `md.comp.menu.container.elevation`, a
+/// sub-menu's menu too); placeAnchoredPopup() draws the same.
+constexpr float menuElevation = 2.0f;
+
+/// The shadow of the menu whose window just began (a menu bar's or a submenu), under everything the window draws: its
+/// draw commands go to the front of the window's. So it follows the window on the same frame, and lies over the menu
+/// the submenu opens from.
+void menuShadow() {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 a = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    dl->PushClipRectFullScreen();
+    if (dl->CmdBuffer.back().ElemCount != 0) dl->AddDrawCmd();
+    const int first = dl->CmdBuffer.Size - 1;
+    draw::drawShadow(dl, a, {a.x + size.x, a.y + size.y}, dp(widgets::shape().extraSmall), menuElevation);
+    dl->PopClipRect(); // the current command is a new one, the last
+    ImDrawCmd* commands = dl->CmdBuffer.Data;
+    if (const int last = dl->CmdBuffer.Size - 1; last > first) std::rotate(commands, commands + first, commands + last);
+}
+
 /// A menu row's leading icon slot, with the space after it: a row's label starts there while the menu has a checkable
 /// row (or the row an icon).
 float leadWidth() { return dp(24) + dp(12); }
@@ -78,7 +97,10 @@ bool submenuPart(const char* label, ImVec2 p, float x0, float w, float h, float 
     pushMenuStyle();
     ImGui::PopStyleVar(); // beginSubmenuOver() has its own item spacing
     const bool open = widgets::beginSubmenuOver(label, a, b, p.y, submenuGap(), x0 > 0.0f);
-    if (open) windows::note(); // the submenu's window, the element's
+    if (open) {
+        windows::note(); // the submenu's window, the element's
+        menuShadow();
+    }
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
 
@@ -242,7 +264,10 @@ bool beginMenu(const char* label, float minWidth) {
         if (open) windows::note(); // the menu's window, the element's
         ImGui::PopStyleVar(3);
         ImGui::PopStyleColor(2);
-        if (open) beginMenuContent(minWidth);
+        if (open) {
+            menuShadow();
+            beginMenuContent(minWidth);
+        }
         return open;
     }
 

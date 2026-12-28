@@ -91,13 +91,22 @@ struct MenuChecks {
 /// One per open menu box, innermost last: as deep as the menus are nested.
 std::vector<MenuChecks> menuChecks;
 
-/// ImGui::BeginMenu(`label`), closed while the item is disabled: ImGui opens one on hover under BeginDisabled() alone,
+/// ImGui::BeginMenu(`label`) with the border the menu's style has (PopupBorderSize) at every level: ImGui makes a
+/// submenu of a menu it began with BeginMenu a child window, with a child's border.
+bool beginMenuWindow(const char* label, bool enabled = true) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, ImGui::GetStyle().PopupBorderSize);
+    const bool open = ImGui::BeginMenu(imguiLabel(label).c_str(), enabled);
+    ImGui::PopStyleVar();
+    return open;
+}
+
+/// beginMenuWindow(`label`), closed while the item is disabled: ImGui opens one on hover under BeginDisabled() alone,
 /// and with an arrow key even when BeginMenu itself is told it is disabled (it had the focus as that changed).
 bool beginEnabledMenu(const char* label) {
     ImGuiContext& g = *ImGui::GetCurrentContext();
-    if ((g.CurrentItemFlags & ImGuiItemFlags_Disabled) == 0) return ImGui::BeginMenu(imguiLabel(label).c_str());
+    if ((g.CurrentItemFlags & ImGuiItemFlags_Disabled) == 0) return beginMenuWindow(label);
     const ImGuiDir move = std::exchange(g.NavMoveDir, ImGuiDir_None);
-    const bool open = ImGui::BeginMenu(imguiLabel(label).c_str(), false);
+    const bool open = beginMenuWindow(label, false);
     g.NavMoveDir = move;
     return open;
 }

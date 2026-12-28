@@ -208,6 +208,10 @@ protected:
         ASSERT_NE(open(2), nullptr) << "the third level didn't open";
         expectBeside(1, open(2)->Pos.x < open(1)->Pos.x);
         expectTop(2, deep);
+        for (const int depth : {1, 2}) {
+            EXPECT_EQ(open(depth)->WindowBorderSize, open(0)->WindowBorderSize) << depth;
+            EXPECT_EQ(open(depth)->WindowRounding, open(0)->WindowRounding) << depth;
+        }
     }
 
     float m_gap = 0.0f; ///< the submenuGap token in effect, dp: both designs' default
