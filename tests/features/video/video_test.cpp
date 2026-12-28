@@ -216,6 +216,8 @@ TEST_F(LuaVideoTest, ASourceThatCantSeekPlaysOn) {
     for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
         SCOPED_TRACE(static_cast<int>(seeking));
         video->seeking = seeking;
+        // The one before plays on until it is collected, and would count its end too.
+        run("root = Column {}; v = nil; collectgarbage(); collectgarbage()");
         test::LogCapture capture;
         run(R"(ended = 0
                v = Video { "clip.mp4", playing = true, onEnded = function() ended = ended + 1 end }
