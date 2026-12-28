@@ -3,18 +3,22 @@
 # linked.cpp, linked by a program that names `camera` in its FEATURES. DEPENDS video: a camera's picture is shown and
 # converted as a video's frames are.
 imlui_feature(camera DEPENDS video
-              DESCRIPTION "the Camera element (a live preview) and the list of cameras (Windows, Linux, a browser's)"
+              DESCRIPTION "the Camera element (a live preview) and the list of cameras (Windows, Linux, Android, a browser's)"
               NAMES Camera cameras onCamerasChanged)
 
 # The system's cameras (backends/gui.cppm), only in a program with a window: a terminal shows none, and a test harness
-# has none. SDL's camera drivers, with what they take of SDL (external/CMakeLists.txt, ext::sdl_camera); in a browser
-# its own (web/camera.lib.js).
+# has none. SDL's camera drivers, with what they take of SDL (external/CMakeLists.txt, ext::sdl_camera); on Android the
+# NDK's cameras and image reader (in every device from API 24 on), and SDL for the Java VM; in a browser its own
+# (web/camera.lib.js).
 if(EMSCRIPTEN)
     set(platform backends/gui/web.cpp)
     set(links "")
 elseif(TARGET imlui_ext_sdl_camera)
     set(platform backends/gui/sdl.cpp)
     set(links ext::sdl_camera)
+elseif(ANDROID)
+    set(platform backends/gui/android.cpp)
+    set(links camera2ndk mediandk ext::sdl3)
 else()
     set(platform backends/gui/other.cpp)
     set(links "")

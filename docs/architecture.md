@@ -4305,13 +4305,14 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 | `imlui.features.camera.frame_stream` | `FrameStream`: a `Stream` for frames in memory, and its `FrameSink`, where a thread puts them (`opened`, `frame`, `failed`) |
 | `imlui.features.camera.driver_backend` | `driverBackend(Driver)`: a `Backend` made of a system's calls that block: a `Driver` lists the cameras and waits for a change, a `Reader` opens one and reads it, each on a thread of its own |
 | `imlui.features.camera.raw_picture` | `frameOf(RawPicture)`: a camera's bytes (NV12, I420, YV12, YUY2, RGBA, Motion JPEG) as a `Frame`, or why they are none: every size is checked against the bytes there are |
+| `imlui.features.camera.phone_camera` | What a phone's camera says, in the feature's terms, with nothing of Android's: `pictureTurn(sensor, display, facing)`, `phoneFormats` and `rangeFor` (sizes, their shortest times and the ranges of rates), `nameByFacing`, and `frameOf(SampledPicture)`: planes with any step from sample to sample (Android's YUV_420_888) as a `Frame` |
 | `imlui.features.camera.motion_jpeg` | `decodeMotionJpeg`: a webcam's JPEG, which leaves out its Huffman tables |
 | `imlui.features.camera.cameras` | The service: `setBackend`, `devices()`, `devicesVersion()`, `setForeground`, and `CameraUse`, a hold on a camera, which is on while there is one |
 | `imlui.features.camera.permission` | `access()`: the `camera` permission, asked for once by itself; `askAgain()` |
 | `imlui.features.camera.camera` | The `Camera` element |
 | `imlui.features.camera.lua_functions` | `native.cameraDevices`, `cameraVersion`, and `cameraNone` for the UI tests' watch mode |
 | `imlui.features.camera.linked` | The entry, `imlui::camera::linkedFeature` |
-| `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `web.cpp` for a browser, `other.cpp` ("isn't supported on this platform yet") for the rest |
+| `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `android.cpp`, `web.cpp` for a browser, `other.cpp` ("isn't supported on this platform yet") for the rest |
 
 - **On only while seen.** A `Camera` ticks; one that wasn't rendered on screen for two ticks lets go of its `CameraUse`, and so do one
   that isn't `active`, a dropped one, and all of them in the background (`LinkedFeature::foreground`). A minimized window has only ticks, for which the
@@ -4354,8 +4355,19 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   - *A page nobody sees* renders no frames, so nothing would tick a camera off: `visibilitychange` calls the service's
     `setForeground` itself. A question the browser still shows can't be taken back; allowed after nobody waits for it
     any more, the camera's tracks are stopped at once.
+- **Android: the NDK's camera API** (`ACameraManager`, a capture session, `AImageReader`), as a `Driver`: opening and
+  closing a camera blocks for up to a second. The NDK's callbacks come on the system's threads and leave a note for the
+  reader's. The only Java is `Display.getRotation()`, asked for each picture, as the NDK doesn't tell it; with the sensor's
+  orientation it gives `Frame::rotation`, so a picture taken as the phone is turned has its own turn. The front camera's
+  turn counts the other way round; the element mirrors the upright picture. Colors are BT.601 in full range, what this
+  format means on Android. Most phones give NV21 (V before U), whose chroma is sorted into NV12 on the reader's thread;
+  I420 and NV12 are taken as they are. `onDisconnected` doesn't say why: a camera that is still listed was taken by another
+  app (`Busy`), otherwise it is `Unplugged`. One that was taken isn't opened again while the other app has it, since
+  Android would take it back for this one, unless Android says that the apps' priorities changed. Nothing tells that
+  the camera service is there again after it ended: a list with a camera that couldn't be asked about is read again after
+  2 s.
 - **For another platform**: a unit next to `sdl.cpp` with `platformBackend()`, chosen in the feature's `CMakeLists.txt`.
-  Where the system's calls block, a `Driver`; where frames come by callbacks, a `Backend` that gives `FrameStream`s and
+  Where the system's calls block, a `Driver`; where there are callbacks alone, a `Backend` that gives `FrameStream`s and
   feeds their sinks; where the picture is a texture already (a browser), a `Stream` of its own.
 - **No test reaches a real camera**: `SdlCamera.*` runs the glue and SDL's own driver, from the list to the frame, on a
   made-up device (`tests/features/camera/made_up_device.c`, in place of the calls that make one); the

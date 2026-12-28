@@ -1,6 +1,8 @@
 -- The camera host's window (main.cpp): the list of cameras, and with `on` a camera's picture for a few seconds. What
--- it finds and what the camera does is logged as `camera_host:` lines.
-local on = args[1] == "on"
+-- it finds and what the camera does is logged as `camera_host:` lines. On a phone it stays open, with a button for each
+-- camera.
+local phone = ui.platform == "android"
+local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
 
 local function describe()
@@ -21,7 +23,7 @@ onCamerasChanged(function()
     log.info("camera_host: %s", describe())
     if not on then setTimeout(quit, seconds * 1000) end
 end)
-if on then setTimeout(quit, seconds * 1000) end
+if on and not phone then setTimeout(quit, seconds * 1000) end
 
 local camera = Camera {
     args[3] or "default",
@@ -42,6 +44,16 @@ return ApplicationWindow {
         padding = 8,
         spacing = 8,
         Text { text = function() return on and "status: " .. camera.status or describe() end },
+        phone and Row {
+            spacing = 8,
+            Repeater {
+                model = function() return (cameras()) end,
+                delegate = function(c)
+                    return Button { c.name, onClicked = function() camera.device = c.id end }
+                end,
+            },
+            Button { "Off", onClicked = function() camera.active = not camera.active end },
+        } or nil,
         on and camera or nil,
     },
 }

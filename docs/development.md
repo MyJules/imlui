@@ -727,7 +727,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     all of those on the GPU and in software, and `GpuDecoder.*`: the same pictures from both, and the fallback, with devices
     that aren't there, aren't a GPU or are lost on the way (`gpu_device.cppm`), skipped without a GPU that decodes H.264; where an Android codec's buffer has its picture, on every machine),
     `imlui_feature_camera_tests` (`tests/features/camera/`: which format a wish takes, each raw layout and Motion JPEG to
-    its colors, SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
+    its colors, what a phone says of its cameras and how its planes lie (on every machine), SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
     `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
     busy, unplugged, stalled, refused, turned; [no real one](#a-real-camera)). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
@@ -1026,6 +1026,19 @@ build/clang-debug/bin/imlui_camera_host on 5            # the first one's pictur
 ```
 
 `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
+
+For Android it is an app, with a button for each camera. An emulator's own cameras are named when it starts, so that it
+doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
+phone.
+
+```sh
+emulator -avd <name> -no-window -no-audio -camera-back virtualscene -camera-front emulated &
+cmake --build build/android-x86_64 --target imlui_camera_host_app_apk       # configured with IMLUI_BUILD_TESTS=ON
+adb install -r build/android-x86_64/bin/imlui_camera_host_app-x86_64.apk
+adb shell am start -S -n org.imlui.camerahost/org.imlui.ImluiActivity
+adb exec-out screencap -p > screen.png
+adb emu rotate                                                              # the phone is turned by 90 degrees
+```
 
 ### Browser tests
 

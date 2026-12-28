@@ -3587,8 +3587,8 @@ Column {
 
 A camera's live picture as an element, drawn like a [`Video`](#video)'s. Part of the `camera`
 [feature](features.md#camera), which brings `video` and `audio`: a program has it when its build names `FEATURES
-camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows, on Linux and in a
-browser**; on Android, for now, its `status` is `"error"` and `onError` says that the camera isn't supported there yet. Photos and
+camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows, Linux, Android and in a
+browser**. Photos and
 recordings are [planned](roadmap.md#video-and-camera).
 
 ```lua
@@ -3640,7 +3640,7 @@ one of the last four:
 | `"running"` | There is a picture. The screen stays on, as for a `Video` that plays. |
 | `"denied"` | The user or the system's settings don't allow it. |
 | `"missing"` | There is no such camera, or it was unplugged. One that is plugged in is taken at once. |
-| `"busy"` | Another app has it. Tried again every 2 seconds. |
+| `"busy"` | Another app has it. Tried again every 2 seconds. Android may take a camera from an app for another one: it comes back once that one lets go of it. |
 | `"error"` | Anything else: `onError`'s message. Tried again when the cameras change, when it is shown again, or when a prop that says what to open is set. |
 
 Without a picture the element is an empty box in the scheme's `surfaceContainerHighest`, at its size: put a message
