@@ -7,8 +7,7 @@
 // the keyboard focus and nothing else (at rest the accent only colors text and marks), a pressed control is reversed,
 // a hovered one a step lighter.
 //
-// What it doesn't draw itself is Material's (a split menu row, the modal drawer's and the bottom sheet's frames, the
-// refresh indicator).
+// What it doesn't draw itself is Material's (the modal drawer's and the bottom sheet's frames, the refresh indicator).
 export module imlui.skin.terminal.terminal_skin;
 
 import std;
@@ -76,6 +75,7 @@ public:
     [[nodiscard]] ImVec2 expanderSize(std::string_view supporting, float width) const override;
     bool menuItem(const char* id, const imlui::MenuItemOptions& o) const override;
     bool beginMenu(const char* label, float minWidth) const override;
+    imlui::SplitMenuResult beginSplitMenu(const char* label, float minWidth) const override;
     void endMenu() const override;
     bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const override;
     void endAnchoredMenu() const override;
@@ -403,7 +403,8 @@ bool TerminalSkin::slider(const char* id, double* v, double vmin, double vmax, d
     const int thumb = static_cast<int>(std::lround(widgets::sliderFraction(*v, range) * static_cast<float>(cols - 1)));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     tui::fill(dl, a, {a.x + sz.x, a.y + sz.y}, ink.bg);
-    // The value, while the keyboard or the pointer is on it, in the track's longer side: above, it would cover the label.
+    // The value, while the keyboard or the pointer is on it, in the track's longer side: above, it would cover the
+    // label.
     std::string value;
     if (showsValue) value = " " + widgets::sliderLabel(format, *v);
     int left = thumb, right = cols - thumb - 1;
@@ -730,6 +731,23 @@ bool TerminalSkin::menuItem(const char* id, const MenuItemOptions& o) const {
     return clicked;
 }
 
+namespace {
+
+/// ImGui's BeginMenu of the submenu `label` in the menu's style, its invisible item `x0` from the row at `at`, up to
+/// `w`. A split row's arrow part has an `x0`.
+bool beginSubmenuAt(const char* label, ImVec2 at, float x0, float w, float submenuGap) {
+    // The gap in whole columns: what is less than one is none.
+    const float gap = tui::cellW * std::floor(submenuGap / tui::cellW);
+    tui::pushMenuStyle();
+    const bool open =
+        widgets::beginSubmenuOver(label, {at.x + x0, at.y}, {at.x + w, at.y + tui::cellH}, at.y, gap, x0 > 0.0f);
+    tui::popMenuStyle();
+    if (open) windows::note(); // the submenu's window, the element's
+    return open;
+}
+
+} // namespace
+
 bool TerminalSkin::beginMenu(const char* label, float minWidth) const {
     ImGuiWindow* parent = ImGui::GetCurrentWindow();
     if (parent->DC.MenuBarAppending) { // a title in a menu bar, as ImGui draws it
@@ -745,17 +763,44 @@ bool TerminalSkin::beginMenu(const char* label, float minWidth) const {
     const bool lead = widgets::menuHasChecks();
     const ImVec2 at = ImGui::GetCursorScreenPos(), a = tui::snap(at);
     const float w = tui::fit(layout::claimWidth(tui::cols(5) + (lead ? tui::cols(2) : 0.0f) + tui::textWidth(text)));
-    // The gap in whole columns: what is less than one is none.
-    const float gap = tui::cellW * std::floor(tokens().submenuGap / tui::cellW);
-    tui::pushMenuStyle();
-    const bool open = widgets::beginSubmenuOver(label, at, {at.x + w, at.y + tui::cellH}, at.y, gap);
-    tui::popMenuStyle();
-    if (open) windows::note(); // the submenu's window, the element's
+    const bool open = beginSubmenuAt(label, at, 0.0f, w, tokens().submenuGap);
     const tui::State st = open ? tui::State{.hovered = true} : tui::itemState();
     tui::drawRow(parent->DrawList, a, {w, tui::cellH}, st, {.label = text, .trailing = "▸", .iconSlot = lead});
     if (open) tui::beginMenuRows(minWidth);
     return open;
 }
+
+// " Label   │ ▸ ": the arrow where a plain submenu's row has it, with a column on each side as a list row's trailing
+// button, and a line before it. Each part has its own states.
+SplitMenuResult TerminalSkin::beginSplitMenu(const char* label, float minWidth) const {
+    ImGuiWindow* parent = ImGui::GetCurrentWindow();
+    if (parent->DC.MenuBarAppending) return {beginMenu(label, minWidth), false};
+    const std::string_view text = widgets::visibleLabel(label);
+    const bool lead = widgets::menuHasChecks();
+    constexpr float arrowW = tui::cols(tui::trailingCols);
+    const float natural = tui::cols(3) + (lead ? tui::cols(2) : 0.0f) + tui::textWidth(text) + arrowW;
+    const ImVec2 at = ImGui::GetCursorScreenPos(), a = tui::snap(at);
+    const float w = tui::fit(layout::claimWidth(natural)), arrowX = w - arrowW;
+    // The line is the label part's for the mouse, so no column of the row is nobody's.
+    for (const ImGuiCol c : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
+        ImGui::PushStyleColor(c, tui::none.vec4());
+    const bool clicked = widgets::splitLabel(label, {arrowX, tui::cellH});
+    ImGui::PopStyleColor(4);
+    const tui::State main = tui::itemState();
+    const bool open = beginSubmenuAt(label, at, arrowX, w, tokens().submenuGap);
+    const tui::State arrow = open ? tui::State{.hovered = true} : tui::itemState();
+
+    ImDrawList* dl = parent->DrawList;
+    const float lineX = a.x + arrowX - tui::cellW;
+    tui::drawRow(dl, a, {lineX - a.x, tui::cellH}, main, {.label = text, .iconSlot = lead});
+    tui::put(dl, lineX, a.y, main.disabled ? tui::dim() : widgets::scheme().outlineVariant, "│");
+    const tui::Ink ink = tui::inkIn(arrow, tui::plainInk());
+    tui::fill(dl, {a.x + arrowX, a.y}, {a.x + w, a.y + tui::cellH}, ink.bg);
+    tui::put(dl, a.x + arrowX + tui::cellW, a.y, ink.quiet, "▸");
+    if (open) tui::beginMenuRows(minWidth);
+    return {open, clicked};
+}
+
 void TerminalSkin::endMenu() const {
     tui::endMenuRows();
     ImGui::EndMenu();
@@ -1178,8 +1223,8 @@ Design design() {
     d.both.tokens = {{.name = "ripple", .value = false}};
     d.shape = Theme::Shape{.extraSmall = 0, .small = 0, .medium = 0, .large = 0, .extraLarge = 0};
     d.spacing = 16.0f;
-    // Material's under the theme (its fills, the hover and pressed ones at the theme's hoverOpacity and pressedOpacity),
-    // in cells.
+    // Material's under the theme (its fills, the hover and pressed ones at the theme's hoverOpacity and
+    // pressedOpacity), in cells.
     d.tokens = [](const Theme& t) {
         SkinTokens k = material::tokensUnder(t);
         k.controlHeight = k.compactHeight = k.iconSize = tui::cellH;

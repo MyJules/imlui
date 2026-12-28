@@ -1386,6 +1386,7 @@ and shows a focus rectangle for keyboard focus (see [The Fluent design](#the-flu
 - **Submenus.** The row of a `Menu` inside a menu is a `MenuItem`'s row: as high, with its paddings, `bodyLarge` label,
   check mark slot, state layers and disabled colors, and a trailing 24dp `chevron_right` in `onSurfaceVariant` (Material
   Web's sub-menu), the row's padding from its end. It keeps the hover layer while its submenu is open. A `split` one has
-  a divider before the arrow. The submenu's top is at the row's, its side `submenuGap` from the menu's edge.
+  a divider before the arrow. The submenu's top is at the row's, its side `submenuGap` from the menu's edge. Its surface
+  is every menu's: `surfaceContainer`, the extra-small corners, the shadow of elevation level 2, no border.
 - **Focus and selection.** Text fields switch to `primary` (or `error`) for the indicator, label and caret.
   Selected list, navigation and segmented items use `secondaryContainer` / `onSecondaryContainer`.
