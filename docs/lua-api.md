@@ -1210,7 +1210,9 @@ the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner 
 ## Cameras
 
 The computer's or phone's cameras, for a choice of one ([`Camera { id }`](elements.md#camera)). Part of the
-[`camera` feature](features.md#camera). Listing them turns none on and needs no permission on a desktop.
+[`camera` feature](features.md#camera). Listing them turns none on and needs no permission on a desktop. A browser
+tells of them only once its user allowed a camera, which a [`Camera`](elements.md#camera) asks for: until then the list
+is one "Camera 1" with the id `"default"`, or empty where there is none, and then it changes.
 
 | Function | Description |
 |---|---|
@@ -1219,7 +1221,7 @@ The computer's or phone's cameras, for a choice of one ([`Camera { id }`](elemen
 
 `id` names a camera for `Camera`'s `device`; it stays the same while the camera is in the same place, across runs too, so
 an app may store it. `facing` is `"front"` (at the user), `"back"` (away) or `"unknown"` (a desktop's webcam). `formats`
-is what it can give, `{ { width, height, frameRate }, ... }`, by size and rate.
+is what it can give, `{ { width, height, frameRate }, ... }`, by size and rate; empty in a browser, which doesn't tell.
 
 ```lua
 onCamerasChanged(function()

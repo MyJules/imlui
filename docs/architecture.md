@@ -4300,8 +4300,8 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 
 | Module | Purpose |
 |---|---|
-| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`; `present(maxTextureSize)` → a `MovingPicture`; its destructor turns the camera off without waiting). `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
-| `imlui.features.camera.formats` | `chooseFormat(formats, wish)`, `chooseDevice(devices, "front")`, `listed(formats)`: sorted, each once |
+| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`, and which `device` it turned out to be; `present(maxTextureSize)` → a `MovingPicture`; its destructor turns the camera off without waiting). `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
+| `imlui.features.camera.formats` | `chooseFormat(formats, wish)`, `chooseDevice(devices, "front")`, `keepDevice` (the same while one is on), `listed(formats)`: sorted, each once |
 | `imlui.features.camera.frame_stream` | `FrameStream`: a `Stream` for frames in memory, and its `FrameSink`, where a thread puts them (`opened`, `frame`, `failed`) |
 | `imlui.features.camera.driver_backend` | `driverBackend(Driver)`: a `Backend` made of a system's calls that block: a `Driver` lists the cameras and waits for a change, a `Reader` opens one and reads it, each on a thread of its own |
 | `imlui.features.camera.raw_picture` | `frameOf(RawPicture)`: a camera's bytes (NV12, I420, YV12, YUY2, RGBA, Motion JPEG) as a `Frame`, or why they are none: every size is checked against the bytes there are |
@@ -4311,7 +4311,7 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 | `imlui.features.camera.camera` | The `Camera` element |
 | `imlui.features.camera.lua_functions` | `native.cameraDevices`, `cameraVersion`, and `cameraNone` for the UI tests' watch mode |
 | `imlui.features.camera.linked` | The entry, `imlui::camera::linkedFeature` |
-| `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `other.cpp` ("isn't supported on this platform yet") for the rest |
+| `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `web.cpp` for a browser, `other.cpp` ("isn't supported on this platform yet") for the rest |
 
 - **On only while seen.** A `Camera` ticks; one that wasn't rendered on screen for two ticks lets go of its `CameraUse`, and so do one
   that isn't `active`, a dropped one, and all of them in the background (`LinkedFeature::foreground`). A minimized window has only ticks, for which the
@@ -4332,6 +4332,28 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   colors are imlui's too. It leans on SDL's internals (`SDL_syscamera.h`): *look at that file again with every new SDL*.
   SDL's drivers don't tell of cameras plugged in here, so `sdl.cpp` listens itself: `CM_Register_Notification` on
   Windows, inotify on `/dev` on Linux.
+- **In a browser** (`backends/gui/web.cpp`, `web/camera.lib.js`) `getUserMedia`'s stream plays in a `<video>` nobody sees,
+  whose pictures go into a WebGL texture by the video feature's own code (`imluiVideo.picture`, [above](#video-feature-srcimluifeaturesvideo-target-imluifeature_video)):
+  a `Stream` of its own, no `FrameStream`, no thread and no pixel in the app. Everything comes by events, which ask for a
+  frame (`imlui_web_camera_changed`); the state is read in the next tick.
+  - *The list.* Until its user allowed a camera a browser lists one without a name or an id. It is "Camera 1", id
+    `"default"`, a word `Camera`'s `device` takes for the first one afterwards too. Allowed, it turns out to be one with an id: were
+    the list told alone, the element would see its camera gone and open another, and the user might be asked again. So no
+    list is told while a camera is being opened, and the new one comes in the same event with `Stream::State::device`, by
+    which the service renames the camera that is on (`SharedCamera::identify`). `"front"` and `"back"` share the unnamed one;
+    `keepDevice` parts them once it is known where they look. Before that the wish for one goes along in the opened
+    `Device`'s `facing`, as `facingMode`.
+  - *What is asked for* is `ideal` (size, rate, `facingMode`), so no wish keeps a camera from opening; but the id is `exact`: as
+    one wish among others the browser could weigh it against the size and open another camera. There are no `formats`, so
+    each other `resolution` or `frameRate` opens it again.
+  - *The permission* is the browser's: `imlui.app.permissions` says "granted" there. `Asking` unless
+    `navigator.permissions` says it is granted; where that says denied, nothing is asked for at all. A change of it lists the cameras
+    again, which has a denied `Camera` try once more.
+  - *A track that ended* was unplugged, unless the camera is still listed and the permission gone: then it was taken back
+    (`Denied`, not tried again by the clock).
+  - *A page nobody sees* renders no frames, so nothing would tick a camera off: `visibilitychange` calls the service's
+    `setForeground` itself. A question the browser still shows can't be taken back; allowed after nobody waits for it
+    any more, the camera's tracks are stopped at once.
 - **For another platform**: a unit next to `sdl.cpp` with `platformBackend()`, chosen in the feature's `CMakeLists.txt`.
   Where the system's calls block, a `Driver`; where frames come by callbacks, a `Backend` that gives `FrameStream`s and
   feeds their sinks; where the picture is a texture already (a browser), a `Stream` of its own.

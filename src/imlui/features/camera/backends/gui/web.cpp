@@ -1,0 +1,164 @@
+// A browser's cameras: web/camera.lib.js has the browser open one (getUserMedia) and play it in a <video> element
+// nobody sees, whose picture is a WebGL texture of the app's context, as a video's is: no pixel comes to the app. Here
+// is the app's side: the list, what a camera's state is, and the frames asked for.
+//
+// The browser asks its user when a camera is opened, and names the cameras only once one is allowed. Until then there
+// is one, "Camera 1" with the id "default"; opened, it turns out to be another (Stream::State::device).
+module;
+
+#include <emscripten/emscripten.h>
+#include <stdint.h>
+
+// web/camera.lib.js. The strings are to free().
+extern "C" {
+/// Why a page has no cameras here; "": it may have some.
+char* imlui_web_camera_unsupported();
+void imlui_web_camera_watch();
+void imlui_web_camera_unwatch();
+/// Three lines for each camera: its id, its name, and "front", "back" or "".
+char* imlui_web_camera_list();
+/// The camera's number, from 1. `facing`: "user", "environment" or "", for the id "default".
+int imlui_web_camera_open(const char* id, const char* facing, int width, int height, double frameRate);
+void imlui_web_camera_close(int camera);
+/// Fills `numbers` (Numbers) and returns a Stream::Status.
+int imlui_web_camera_state(int camera, double* numbers);
+/// The id of the one it turned out to be.
+char* imlui_web_camera_device(int camera);
+char* imlui_web_camera_error(int camera);
+/// Whether the browser says when a new picture is there.
+bool imlui_web_camera_tells_pictures(int camera);
+/// The GL texture with the newest picture; 0 without one.
+uint32_t imlui_web_camera_picture(int camera, int maxTextureSize);
+}
+
+module imlui.features.camera.backends.gui.platform;
+
+import std;
+
+import imgui;
+import imlui.features.camera.backend;
+import imlui.features.camera.cameras;
+import imlui.features.camera.formats;
+import imlui.features.video.picture_draw;
+import imlui.runtime.frame_request;
+
+namespace imlui::camera::backends::gui {
+
+namespace {
+
+struct Numbers {
+    double width = 0;
+    double height = 0;
+    double frameRate = 0;
+    double problem = 0; ///< camera.lib.js's fail(): 1 Failed, 2 Busy, 3 Unplugged, 4 Denied
+    double known = 0;   ///< 1: imlui_web_camera_device() tells
+};
+
+/// How often its next picture is looked for, in a browser that doesn't tell of it.
+constexpr double pictureInterval = 1.0 / 30;
+
+std::string taken(char* text) {
+    const std::unique_ptr<char, decltype(&std::free)> own{text, &std::free};
+    return own.get();
+}
+
+class WebStream final : public Stream {
+public:
+    WebStream(const Device& device, const Wish& wish);
+    ~WebStream() override { imlui_web_camera_close(m_camera); }
+
+    [[nodiscard]] State state() const override;
+    video::MovingPicture present(int maxTextureSize) override;
+
+private:
+    int m_camera;
+    mutable std::string m_device; ///< asked for once it is known
+};
+
+WebStream::WebStream(const Device& device, const Wish& wish) {
+    const bool sized = wish.width > 0 && wish.height > 0; // as chooseFormat() takes a wish
+    const char* const facing = device.facing == Facing::Front  ? "user"
+                               : device.facing == Facing::Back ? "environment"
+                                                               : "";
+    m_camera = imlui_web_camera_open(device.id.c_str(), facing, sized ? wish.width : usualFormat.width,
+                                     sized ? wish.height : usualFormat.height,
+                                     wish.frameRate > 0 ? wish.frameRate : usualFormat.frameRate);
+}
+
+Stream::State WebStream::state() const {
+    Numbers numbers;
+    State state{.status = static_cast<Status>(imlui_web_camera_state(m_camera, &numbers.width))};
+    if (m_device.empty() && numbers.known != 0) m_device = taken(imlui_web_camera_device(m_camera));
+    state.device = m_device;
+    if (state.status == Status::Failed) {
+        constexpr std::array problems{Problem::Failed, Problem::Failed, Problem::Busy, Problem::Unplugged,
+                                      Problem::Denied};
+        state.failure = {.problem = problems.at(static_cast<std::size_t>(numbers.problem)),
+                         .message = taken(imlui_web_camera_error(m_camera))};
+    } else if (state.status == Status::Running) {
+        state.width = static_cast<int>(numbers.width);
+        state.height = static_cast<int>(numbers.height);
+        state.frameRate = numbers.frameRate;
+    }
+    return state;
+}
+
+video::MovingPicture WebStream::present(int maxTextureSize) {
+    if (!imlui_web_camera_tells_pictures(m_camera)) requestFrameAfter(pictureInterval);
+    const std::uint32_t texture = imlui_web_camera_picture(m_camera, maxTextureSize);
+    if (texture == 0) return {};
+    return {.texture = ImTextureRef{static_cast<ImTextureID>(texture)}, .shown = true}; // upright, and RGB
+}
+
+/// Whom to tell of the cameras: the browser calls back into the program, not into an object.
+std::function<void(std::vector<Device>)>& listener() {
+    static std::function<void(std::vector<Device>)> told;
+    return told;
+}
+
+class WebBackend final : public Backend {
+public:
+    std::string unsupported() const override { return m_unsupported; }
+    void watch(std::function<void(std::vector<Device>)> found) override {
+        listener() = std::move(found);
+        imlui_web_camera_watch();
+    }
+    std::unique_ptr<Stream> open(const Device& device, const Wish& wish) override {
+        return std::make_unique<WebStream>(device, wish);
+    }
+    void shutdown() override {
+        imlui_web_camera_unwatch();
+        listener() = {};
+    }
+
+private:
+    std::string m_unsupported = taken(imlui_web_camera_unsupported());
+};
+
+} // namespace
+
+std::unique_ptr<Backend> platformBackend() { return std::make_unique<WebBackend>(); }
+
+} // namespace imlui::camera::backends::gui
+
+// Called by web/camera.lib.js.
+
+/// Something is new about a camera.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_camera_changed() { imlui::requestFrame(); }
+
+/// imlui_web_camera_list() has another list.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_camera_listed() {
+    using namespace imlui::camera;
+    std::istringstream lines{backends::gui::taken(imlui_web_camera_list())};
+    std::vector<Device> devices;
+    Device device;
+    for (std::string facing;
+         std::getline(lines, device.id) && std::getline(lines, device.name) && std::getline(lines, facing);
+         devices.push_back(device))
+        device.facing = facing == "front" ? Facing::Front : facing == "back" ? Facing::Back : Facing::Unknown;
+    if (const auto& told = backends::gui::listener()) told(std::move(devices));
+    imlui::requestFrame(); // the same list may come with a camera's name
+}
+
+/// Somebody sees the page, or nobody does any more: another tab, a minimized window.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_camera_seen(bool on) { imlui::camera::setForeground(on); }
