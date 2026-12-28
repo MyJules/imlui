@@ -31,7 +31,6 @@ import std;
 import imlui.features.audio.mixer;
 import imlui.features.audio.service;
 import imlui.features.audio.time_stretch;
-import imlui.features.video.convert;
 import imlui.features.video.decode_threads;
 import imlui.features.video.decoder;
 import imlui.features.video.decoder_maker;
@@ -39,7 +38,6 @@ import imlui.features.video.frame;
 import imlui.features.video.playback_clock;
 import imlui.features.video.playback;
 import imlui.features.video.picture;
-import imlui.features.video.planes;
 import imlui.features.video.player_state;
 import imlui.features.video.presenter;
 import imlui.features.video.queue;
@@ -533,25 +531,11 @@ Playback::Picture Player::present(int maxTextureSize) {
 }
 
 std::expected<ShownPicture, std::string> Player::capture() const {
-    if (!m_presenter.shown()) return std::unexpected{std::string{noPictureYet}};
-    if (const StoredFrame* planes = m_presenter.planes())
-        return ShownPicture{.width = planes->width,
-                            .height = planes->height,
-                            .shownWidth = m_info.width,
-                            .shownHeight = m_info.height,
-                            .rotation = planes->rotation,
-                            .convert = [frame = *planes] {
-                                std::vector<std::uint8_t> rgba(rgbaBytes(frame.width, frame.height));
-                                if (!convertToRgba(planesOf(frame), rgba)) rgba.clear();
-                                return rgba;
-                            }};
-    const StreamTexture& texture = m_presenter.texture();
-    return ShownPicture{.width = texture.width(),
-                        .height = texture.height(),
-                        .pixels = {std::from_range, texture.pixels()},
-                        .shownWidth = m_info.width,
-                        .shownHeight = m_info.height,
-                        .rotation = m_presenter.rotation()};
+    std::optional<ShownPicture> shown = m_presenter.capture();
+    if (!shown) return std::unexpected{std::string{noPictureYet}};
+    shown->shownWidth = m_info.width;
+    shown->shownHeight = m_info.height;
+    return std::move(*shown);
 }
 
 void Player::present() {

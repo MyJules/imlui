@@ -15,6 +15,7 @@ import imlui.diag.cache_registry;
 import imlui.features.video.color;
 import imlui.features.video.convert;
 import imlui.features.video.frame;
+import imlui.features.video.picture;
 import imlui.features.video.planes;
 import imlui.features.video.queue;
 import imlui.image.shader_picture;
@@ -54,6 +55,8 @@ public:
     [[nodiscard]] StreamTexture& texture() { return m_texture; }
     [[nodiscard]] const StreamTexture& texture() const { return m_texture; }
     [[nodiscard]] Rotation rotation() const { return m_rotation; }
+    /// A copy of it, to take a picture of; nullopt before the first frame.
+    [[nodiscard]] std::optional<ShownPicture> capture() const;
     /// The time of the frame shown; nullopt before the first.
     [[nodiscard]] std::optional<double> shownTime() const { return m_shownTime; }
     /// Why the last frame couldn't be shown (larger than the graphics device's textures); "" when it was.
@@ -108,6 +111,15 @@ bool FramePresenter::takesPlanes() const { return shaderPictures() && shaderPict
 void FramePresenter::setMaxTextureSize(int most) {
     m_mostSide = most;
     m_texture.setMaxTextureSize([most] { return most; });
+}
+
+std::optional<ShownPicture> FramePresenter::capture() const {
+    if (!shown()) return std::nullopt;
+    if (m_planar) return shownFrame(m_planes);
+    return shownFrame({.width = m_texture.width(),
+                       .height = m_texture.height(),
+                       .rotation = m_rotation,
+                       .pixels = {std::from_range, m_texture.pixels()}});
 }
 
 bool FramePresenter::present(double now, bool running) {
