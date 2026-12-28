@@ -84,6 +84,7 @@ public:
     Pace& operator=(Pace&&) = delete;
 
     /// The sound is about to run out for want of a picture: it is to come now, before the pictures that aren't ready.
+    /// Also when another place is wanted: whatever comes now goes nowhere, so the picture isn't worth the wait.
     [[nodiscard]] virtual bool soundFirst() = 0;
     /// Where the sound is, in the decoder's time, once it went ahead of the pictures: those before it come too late.
     /// Minus infinity as long as it didn't.

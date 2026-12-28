@@ -57,6 +57,8 @@ protected:
     /// A video that isn't rendered any more is hidden from its third update on, which come up to 1/15, 1/4 and 1/15 of
     /// a second after one another: later than this it asks for no frames.
     static constexpr double noticesHidden = 0.5;
+    /// Several times what the sound waits for the first picture of a new place: a second.
+    static constexpr int mostWaitsInVain = 20;
 
     void SetUp() override {
         audio::newState();
@@ -100,14 +102,23 @@ protected:
     void tick() {
         const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds{500};
         while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
-        for (int i = 0; patient && i < 200 && std::ranges::any_of(seen, &PlayerTest::soundIsShort); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        if (patient) waitForSound();
         heard = deviceRuns ? audio::renderOffline(static_cast<std::size_t>(step * audio::mixRate)) : std::vector<float>{};
         h.advanceTime(step);
         video->tell(clockTime());
         runPosted();
         if (secondsUntilFrame() <= 0) frame();
         if (eachTick) eachTick();
+    }
+    /// Real time for the decode thread to bring sound. One that waits for the app's time brings none, however long:
+    /// that is told rather than waited out at every tick.
+    void waitForSound() {
+        const auto isShort = [&] { return std::ranges::any_of(seen, &PlayerTest::soundIsShort); };
+        for (int i = 0; i < 200 && isShort(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        waitsInVain = isShort() ? waitsInVain + 1 : 0;
+        if (waitsInVain < mostWaitsInVain) return;
+        patient = false;
+        ADD_FAILURE() << "no sound came in real time at " << clockTime();
     }
     void play(double seconds) {
         for (int i = 0; i < static_cast<int>(std::lround(seconds / step)); ++i) tick();
@@ -161,6 +172,7 @@ protected:
     bool deviceRuns = true;
     int maxTextureSize = 0; ///< 0: not known
     bool patient = false; ///< time stands until there is sound to play: this machine may be busy
+    int waitsInVain = 0;  ///< waitForSound()'s, one after another
     int frames = 0;
     imlui::testing::HeadlessFrame h{imlui::testing::HeadlessFrame::Options{
         .width = 60,
@@ -1343,6 +1355,30 @@ TEST_F(PlayerTest, ASlowDecoderIsWaitedForWhereItLeavesNothingOut) {
         EXPECT_EQ(video->pictures, 25);
         EXPECT_GE(shown.size(), 10U);
         eachTick = {};
+        s.player.reset();
+    }
+}
+
+// The app's time stands here, so a picture under way is never done: the decode thread is to leave it for the new place.
+TEST_F(PlayerTest, ASeekDoesNotWaitForThePictureUnderWay) {
+    video->hasGpu = true;
+    video->seconds = video->soundSeconds = video->duration = 4;
+    video->pictureTakes = 0.4;
+    for (const bool playing : {false, true}) {
+        SCOPED_TRACE(playing);
+        Seen& s = openReady();
+        s.player->setPlaying(playing);
+        play(0.1);
+        decodeAhead();
+        const auto seeks = video->seeksSoFar().size();
+        s.player->seek(2);
+        EXPECT_TRUE(eventually([&] { return video->seeksSoFar().size() > seeks; }));
+        ASSERT_TRUE(playUntil([&] { return pictureTime(s) >= 2; }));
+        decodeAhead();
+        const int made = video->made;
+        s.player->setDecoder(DecoderChoice::Software);
+        frame(); // whose update starts it
+        EXPECT_TRUE(eventually([&] { return video->made > made; }));
         s.player.reset();
     }
 }

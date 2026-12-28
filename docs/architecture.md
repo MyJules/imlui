@@ -4013,8 +4013,9 @@ each where there is room, waiting otherwise. The audio thread reads the ring, wi
   the sound is at. A decoder that follows it gives its sound then without the pictures before it, and drops the packets
   up to the last key frame that is due already: decoding starts again there. Pictures that are late are shown all the
   same, until better ones come: a few old ones say more than none. A new place's first picture is waited for a second,
-  so that a seek doesn't begin with sound alone. Android's decoder follows; the others are waited for, and the clock with
-  them.
+  so that a seek doesn't begin with sound alone. When another place is wanted, `soundFirst()` holds too: what comes then
+  goes nowhere, and the seek needn't wait for the picture under way. Android's decoder follows; the others are waited
+  for, and the clock with them.
 - **Sound never goes on over nothing unsaid.** While a place has no picture yet the status is `Buffering`. A decoder that
   reaches the end and gave none of a video's pictures is an error (`takeEnd()`), and so is a picture the presenter
   can't show (larger than the device's textures).
