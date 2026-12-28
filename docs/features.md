@@ -23,7 +23,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
-| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 152 KB over `video` | Windows, Linux | `video` |
+| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 152 KB over `video` | Windows, Linux, Android | `video` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -532,8 +532,14 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
 
 - **Windows and Linux.** On Windows the cameras of Media Foundation (loaded when the app first asks for a camera; Windows
   N has none until its user installs the Media Feature Pack), on Linux those of V4L2 (`/dev/video*`, which the user must
-  be allowed to open, as a desktop session is). Both through SDL's camera drivers, compiled into this feature alone. On
-  Android and in a browser the app builds and runs, and a `Camera` is an `onError` that says it isn't supported there yet.
+  be allowed to open, as a desktop session is). Both through SDL's camera drivers, compiled into this feature alone. In a
+  browser the app builds and runs, and a `Camera` is an `onError` that says it isn't supported there yet.
+- **Android**: the phone's cameras through the NDK, in imlui's own code. The picture is upright however the phone is
+  held, also when it is turned while the camera is on. `PERMISSIONS camera` also says in the manifest that the app runs on
+  devices without a camera. Android has no names for cameras: they are "Back camera", "Front camera" and "Camera", in
+  English, from the second of a kind on with a number; an app in other languages goes by `facing`. When the user has
+  switched the camera off for all apps (Android 12 and later, a tile of the quick settings), Android gives black pictures
+  and doesn't tell the app: `status` stays `"running"`.
 - **Off unless seen**: [when](elements.md#camera) the camera is on. The app's end turns it off too.
 - **Colors** are the camera's own (NV12, I420, YUY2 or Motion JPEG), converted by the video feature, on the GPU
   where the renderer can. Uncompressed pictures are preferred to JPEGs of the same size and rate. A camera that gives

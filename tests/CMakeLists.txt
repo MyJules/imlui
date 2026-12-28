@@ -417,7 +417,7 @@ target_compile_definitions(imlui_feature_video_tests PRIVATE
 # (imlui.features.camera.backends.gui), and IMLUI_CAMERA=none shuts them out there too.
 imlui_add_feature_tests(imlui_feature_camera_tests FEATURE camera SKINS material fluent
                         SOURCES features/camera/camera_test.cpp features/camera/formats_test.cpp
-                                features/camera/raw_picture_test.cpp
+                                features/camera/raw_picture_test.cpp features/camera/phone_camera_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                   FILES features/camera/camera_pictures.cppm
@@ -647,6 +647,16 @@ imlui_set_skins(imlui_camera_host material)
 imlui_set_warnings(imlui_camera_host)
 imlui_set_hardening(imlui_camera_host)
 imlui_add_resources(imlui_camera_host camera_host/resources.lua EMBED ON)
+if(ANDROID) # the phone's, as an app: its _apk
+    imlui_add_app(imlui_camera_host_app camera_host/main.cpp BACKENDS gui SKINS material FEATURES camera
+                  PERMISSIONS camera PACKAGE org.imlui.camerahost LABEL "imlui camera")
+    imlui_set_warnings(imlui_camera_host_app)
+    imlui_set_hardening(imlui_camera_host_app)
+    imlui_add_resources(imlui_camera_host_app camera_host/resources.lua EMBED ON)
+    # A folder of its own: every app's library is libmain.so.
+    set_target_properties(imlui_camera_host_app PROPERTIES EXCLUDE_FROM_ALL ON
+                          LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/camera_host)
+endif()
 imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tests
                    imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests

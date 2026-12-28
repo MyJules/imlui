@@ -3,9 +3,9 @@
 // (imlui.features.camera.cameras, setBackend()).
 //
 // Two ways to write one, by what the system has:
-//  * calls that block (Windows, Linux, the tests' made-up camera): a Driver, which imlui.features.camera.driver_backend
-//    runs on threads of its own;
-//  * callbacks, or a picture that isn't in the app's memory (Android, a browser): a Backend itself. Its Stream is a
+//  * calls that block (Windows, Linux, Android, the tests' made-up camera): a Driver, which
+//    imlui.features.camera.driver_backend runs on threads of its own;
+//  * callbacks alone, or a picture that isn't in the app's memory (a browser): a Backend itself. Its Stream is a
 //    FrameStream (imlui.features.camera.frame_stream) where frames come in memory, whose sink takes them on any thread,
 //    or one of its own.
 export module imlui.features.camera.backend;

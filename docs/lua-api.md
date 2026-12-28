@@ -1218,7 +1218,8 @@ The computer's or phone's cameras, for a choice of one ([`Camera { id }`](elemen
 | `onCamerasChanged(fn) -> stop` | Calls `fn()` once the cameras are known and each time they change. It belongs to the [scope](#element-ids) it is set up in, as `onFrame`; `stop()` ends it. |
 
 `id` names a camera for `Camera`'s `device`; it stays the same while the camera is in the same place, across runs too, so
-an app may store it. `facing` is `"front"` (at the user), `"back"` (away) or `"unknown"` (a desktop's webcam). `formats`
+an app may store it. `name` is the system's; Android has none, so there it is `"Back camera"`, `"Front camera 2"` and the
+like, in English. `facing` is `"front"` (at the user), `"back"` (away) or `"unknown"` (a desktop's webcam). `formats`
 is what it can give, `{ { width, height, frameRate }, ... }`, by size and rate.
 
 ```lua
