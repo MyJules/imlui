@@ -1044,6 +1044,19 @@ adb emu rotate                                                              # th
 adb logcat -d | grep camera_host:                                           # what the camera does, where a photo went
 ```
 
+### A real microphone
+
+As with a camera, no test opens one, and one program does, when it is told to. It logs the level twice a second, and plays
+and keeps nothing:
+
+```sh
+build/clang-debug/bin/imlui_microphone_host             # lists the microphones, none is turned on
+build/clang-debug/bin/imlui_microphone_host on 10       # the default one for 10 seconds; an id after that: another
+```
+
+For Android it is an app too (`imlui_microphone_host_app_apk`, `org.imlui.microphonehost`) with a button. The emulator
+gives the computer's microphone only when it is told to (`-allow-host-audio`), and with `-no-audio` no sound at all.
+
 ### Browser tests
 
 `tests/web/` has apps built for the web, each driven in a real Chrome by a Node.js script (22 or later, no packages).
@@ -1052,16 +1065,16 @@ them after a change to the video or camera feature or their JavaScript.
 
 ```sh
 cmake --preset web-tests                                          # EMSDK set, as for `web`
-cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page
+cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page imlui_web_audio_page
 ctest --preset web-tests -L web -V
 ```
 
 - **`tests/web/browser.mjs`**: a server for the app's folder (in ranges, with other answers where a test wants them), a
   headless Chrome with a profile of its own, silent (`--mute-audio`), drawing in software unless `--gpu` is given, and
   its DevTools protocol: JavaScript in the page, clicks, screenshots, the colors in them. Chrome is found in its usual
-  places or through the environment variable `CHROME`; without one the test is skipped. Its cameras are always made up
+  places or through the environment variable `CHROME`; without one the test is skipped. Its cameras and microphones are always made up
   (`--use-fake-device-for-media-stream`): *no browser is to be started for a test without that*, or a page allowed the camera
-  turns the computer's on.
+  or the microphone turns the computer's on.
 - **`tests/web/lua_runner.cppm`**: how a script has its app run Lua (`page.lua(code)`).
 - **`web.video`** (`tests/web/video/run.mjs`): the [`Video`](elements.md#video) element with the native tests' clips.
   The app hands its Lua to the script (`imlui_test_run`), and the page's pixels show which picture is seen. It covers
@@ -1076,6 +1089,10 @@ ctest --preset web-tests -L web -V
   app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the
   errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
   file name after the app's folder saves a screenshot.
+- **`web.audio`** (`tests/web/audio/run.mjs`): the [`Microphone`](elements.md#microphone) element with Chrome's made-up
+  microphones, which beep twice a second: the list, the permission and the question as the camera's, the first click,
+  the level, a recorder in C++ that gets every sample in time, the page and the element hidden, the errors, an insecure
+  page, an app that quits, and that the page plays nothing but silence.
 
 ### The skin test kit
 
@@ -1692,6 +1709,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
 | `IMLUI_VIDEO_DECODING=software` | Every [`Video`](features.md#video) as if its `decoder` were `"software"`, whatever it says: none is decoded on the GPU (Windows, Linux; on Android as far as Android has a software decoder for it; nothing in a browser). To tell whether a problem is the GPU's. The log says what decodes each one. |
 | `IMLUI_CAMERA=none` | The app finds no cameras ([camera](features.md#camera)): for a run that mustn't turn one on (a screenshot of an app that shows a `Camera`). |
+| `IMLUI_MICROPHONE=none` | The app finds no microphones ([audio](features.md#audio)). A run with `--screenshot` finds none anyway. |
 | `IMLUI_STARTUP_TIMES=1` | Log the [startup timeline](#startup-timeline): each phase from the process's start to the first frame on screen, with its time and the private bytes after it, then the memory before the window opened and 3 s after it did (`imlui.platform.startup`). Any build. |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |

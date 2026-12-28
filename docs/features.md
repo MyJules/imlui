@@ -12,7 +12,7 @@ the in-app `Dialog`s and menus) is always there.
 |---|---|---|---|---|
 | [`notifications`](#notifications) | `notify`, `cancelNotification`, `onNotification`: the system's notifications | 175 KB | Windows, Linux, Android | — |
 | [`charts`](#charts) | The `Plot` element: line and bar charts with a hover readout | 60 KB | all | — |
-| [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices | 470 KB (all four formats) | all | — |
+| [`audio`](#audio) | `playSound` and the `AudioPlayer` element: WAV, Ogg, MP3 and FLAC, the output devices; the `Microphone` element | 470 KB (all four formats) | all | — |
 | [`filedialogs`](#filedialogs) | `pickFile`, `pickFiles`, `pickSaveFile`, `pickFolder` (the file dialogs), `readFile`, `writeFile` | 103 KB | Windows, macOS, Linux, Android, a browser (no save dialog) | — |
 | [`markdown`](#markdown) | A `Text`'s `format = "markdown"`: bold, italic, code and links in a line of text | 13 KB | all | — |
 | [`calendar`](#calendar) | The `Calendar`, `DatePicker` and `TimePicker` elements | 304 KB | all | — |
@@ -226,6 +226,28 @@ Slider { value = bind(player, "position"), max = bind(player, "duration") }
 `imlui_set_feature_option(<target> audio formats wav ogg)`). The decoders add FLAC 108 KB, Ogg Vorbis 59 KB, MP3 52 KB and WAV 39 KB;
 playing a file whose format isn't linked is an error that names `AUDIO_FORMATS`. Reference: [Audio](lua-api.md#audio),
 [AudioPlayer](elements.md#audioplayer).
+
+**A microphone**: the [`Microphone`](elements.md#microphone) element has one on and says how loud it is, and
+[`microphones()`](lua-api.md#microphones) lists them.
+
+- Through miniaudio, as what is played: WASAPI on Windows, PulseAudio (PipeWire's too) or ALSA on Linux, AAudio or OpenSL ES
+  on Android; in a browser its own (`getUserMedia`), on a page from `https` or `localhost`. A page in another's `<iframe>`
+  needs that one's `allow="microphone"`.
+- The app names it in its `PERMISSIONS microphone`; the element asks the user. An app that only plays sound asks for
+  nothing.
+- **It is on only while the element renders**, never in the background; the app's end turns it off too. Nothing of it
+  is ever played.
+- **The sound as it is**: a browser's echo canceller, noise filter and automatic gain are off, and on Android it is the
+  source meant for videos. For a recording, not for a call.
+- **Another app that uses the microphone** doesn't matter on most systems. From Android 10 on only one of two gets the
+  sound and the other silence, without being told; so it is too when the user has switched the microphone off for all
+  apps (Android 12 and later).
+- **In a test there is no microphone**: UI tests see none, headless and in `--watch`, nor does a run that takes a
+  screenshot (`--screenshot`). `IMLUI_MICROPHONE=none` in the environment does the same for an app. A terminal has none
+  either.
+- **In C++** an app can have the samples themselves, each block with its time
+  ([how](architecture.md#microphones)): 48 kHz, mono or stereo, floats or 16 bits.
+- **Not there yet:** recordings ([roadmap](roadmap.md#video-and-camera)).
 
 ## filedialogs
 

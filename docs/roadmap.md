@@ -70,8 +70,8 @@ tests per feature and core-only. A program that names no feature is a third smal
 ([Binary size](architecture.md#binary-size)). The size budget weighs it, and each feature, on Windows, Linux, Android
 and the web ([Size budget](development.md#size-budget)). Left:
 
-- **Audio**: input devices and capture, then visualisation (the output devices, `playSound` and `AudioPlayer` are
-  done: [audio](features.md#audio)).
+- **Audio**: visualisation (the output devices, `playSound`, `AudioPlayer` and [`Microphone`](elements.md#microphone)
+  are done: [audio](features.md#audio)).
 - **Decisions on what was measured but not applied** ([Binary size](architecture.md#binary-size)): `-Oz` for the web
   (the `.wasm` -22%, the download -149 KB; slower code by an amount not measured yet: a frame-time comparison would
   decide), lld for `clang-linux-ship` (-179 KB, once the LLVM archive's `ld.lld` runs where `libxml2.so.2` is gone),
@@ -82,7 +82,7 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 7 built: two optional features, `video` (a [`Video`](elements.md#video) element that
+Planned (2026-12-24), steps 1 to 8 built: two optional features, `video` (a [`Video`](elements.md#video) element that
 plays files and URLs, on Windows, Linux, Android and the web) and `camera` (a `Camera` element: preview, photos,
 recording), the camera on top of the video feature.
 *Decided*:
@@ -210,8 +210,14 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **Photos in the sensor's full resolution on Android** (12 megapixels and more, where the stream has one or two), to
      be looked at after recording (step 9): a second `AImageReader` for JPEGs in the capture session and a still capture
      request, with the turn in the file's EXIF or done by imlui.
-8. **Microphone capture** in the audio feature ([below](#smaller-binaries-and-optional-features)), which a recording
-   with sound needs.
+8. **Microphone capture** in the audio feature: done on Windows, Linux, Android and the web ([changelog](changelog.md),
+   [Architecture](architecture.md#microphones)): [`Microphone`](elements.md#microphone), `microphones()`, and timed samples
+   in C++ for step 9. Tried with made-up microphones, miniaudio's null device and Chrome's. Not tried: a real
+   microphone on any system, one that is busy or unplugged there, Bluetooth, Windows' privacy switch, PulseAudio and ALSA with
+   a device, a real phone, Firefox, Safari. Left:
+   - **`permission("microphone")` in a browser** always says `"granted"`, as the camera's.
+   - **A phone that gives silence** because another app has the microphone: Android tells it
+     (`AudioRecordingCallback`), imlui doesn't ask.
 9. **Recording**: video with sound to MP4 through the system's encoders.
 10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
     web.
@@ -299,8 +305,7 @@ Found by an app made for a desktop and a phone (2026-12-26), reported, not looke
 - **A `contextMenu` on a `Box` with layers never opens** over a later layer (a right click does nothing, a long press
   ends as a click): `Renderer::contextMenu` asks `IsItemHovered`, and later layers are child windows.
 - **An anchored menu stops at 8 rows and a finger can't scroll it**, so on a phone the rows after them can't be reached.
-- **`onAudioDevicesChanged` polls on Android** (a probe every 2 s in the log, an input device too), where the docs say
-  it doesn't.
+- **`onAudioDevicesChanged` polls on Android**: a probe of the output every 2 s in the log, for a list that never changes.
 - **`pickSaveFile` ignores `name` on Android**: the file is called "(invalid)".
 - **A file from Android's picker** has no readable name, and its leave ends with the run.
 - **A menu bar's titles** are 16 dp times `fontScale`, with no token or prop; a `MenuBar` doesn't follow `visible`.

@@ -2982,8 +2982,8 @@ it runs again when one changes, and when the program does ([The build checks the
 scripts](features.md#the-build-checks-the-scripts)).
 
 **Permissions.** The core's names are `camera`, `microphone`, `location`, `photos`, `contacts`, `bluetooth` and
-`internet` (`imlui.runtime.permissions`; `microphone` stays there until audio's capture
-owns it; `camera` stays, as an app may ask for it without the camera feature, for a camera of its own). A feature adds its own: at run time its `LinkedFeature::permissions` (a
+`internet` (`imlui.runtime.permissions`; `camera` and
+`microphone` stay there, as an app may ask for them without the camera or the audio feature, for a device of its own). A feature adds its own: at run time its `LinkedFeature::permissions` (a
 `FeaturePermission`: the Android permissions from an SDK level on, the Windows privacy key and settings page), which
 `isKnown`, `androidMapping`, `windowsConsentStore` and `windowsSettingsUri` consult after the core's; at build time
 `imlui_feature_permission(<feature> <name> MANIFEST <lines>)`, the manifest lines `imlui_add_app`'s `PERMISSIONS`
@@ -3774,7 +3774,9 @@ Linux, AAudio or OpenSL ES on Android, Web Audio in a browser, and its null back
 `onAudioDevicesChanged` sees what miniaudio and the device list tell: the playing device following a new default
 output (`rerouted`: WASAPI, Core Audio, AAudio), the playing device going away (`stopped`, then reopened on the
 default), and, while a handler is live, devices plugged in or removed, by reading the list every two seconds on the
-main thread (miniaudio has no such event; WASAPI's enumeration needs the thread's COM). On Android and in a browser
+main thread (miniaudio has no such event; WASAPI's enumeration needs the thread's COM). The outputs are listed with
+`ma_context_enumerate_devices`, which ends at Android's one output: `ma_context_get_devices` goes on to the input, and
+finds out whether there is one by turning the microphone on. On Android and in a browser
 the list holds only the default output, so a handler sees the default changing and nothing else; a page has no
 watching at all.
 
@@ -3788,10 +3790,11 @@ watching at all.
 | `imlui.features.audio.time_stretch` | `TimeStretch`: sound at another rate with its pitch kept, pulled from a function that gives the input ([how](#a-rate-with-the-pitch-kept)); `heldRate(rate)` (`minRate` 0.25 to `maxRate` 4). Allocates only when made; no locks. Pure C++ |
 | `imlui.features.audio.mixer` | `Mixer`: voices summed into stereo floats at 48 kHz, each with a gain, a pan (balance: the far side drops linearly), a rate (`setRate`: a voice at another than 1 gets a `TimeStretch`, made on the main thread), loop, pause, seek and linear fades (`fade`, `stop` with a fade-out, `fadeIn` at play), a master gain, the sum clamped to [-1, 1]. `render()` runs on the audio thread; the other calls queue a command under a short lock, applied at the next buffer's start. `VoiceState` (atomics: position, playing, paused, gain; the length) is what the main thread reads back. A voice that ends (its source ran out, or a stop's fade finished) is reported once to the ended handler, on the audio thread. `setHeld` keeps it silent without advancing (tests). `Source` (a voice's samples in the mixer's format), `Clip`/`ClipSource` (decoded samples shared by the voices of a sound). Pure C++: the tests render it offline |
 | `imlui.features.audio.service` | The main thread's side: `load(bytes, name, stream)` (decoded at load into the mixer's format, or streamed: the file stays encoded and each voice decodes it on the audio thread; by default sounds over 20 s stream), `play` (a loaded sound, or a `Source` of the caller's: a video's sound), `hasOutput`, `isOffline`, the voice calls, `voiceInfo`, `takeEnded` (posted from the audio thread: `post()` wakes the loop), `outputs` (`id`: imlui's, kept by a device while the program runs; `name`; `isDefault`), `output`/`setOutput`, `takeDevicesChanged` (miniaudio's `rerouted` and `stopped` notifications; a lost device reopens on the default), `watchDevices` (the list read every two seconds, on the main thread, while a Lua handler is live; not on the web), the master gain. The device (`ma_device`, float stereo 48 kHz, miniaudio converting to the device's format; its data callback is the mixer's `render`) opens at the first play; `newState` stops every voice and forgets the sounds, `shutdown` closes the device and the `ma_context`. A browser starts the page's audio suspended and miniaudio resumes it at the first click or tap: the callback doesn't run before, so the voices wait (logged once). On Android the device stops while the app is in the background (SDL's app events) and starts after. For the tests: `setOffline`/`renderOffline` (no device, the test mixes), `followClock` (no device; `takeEnded`, called every frame, mixes what the app's clock moved by: the UI test runner's default) and `useNullBackend` (miniaudio's null backend) |
-| `imlui.features.audio.lua_functions` | `luaFunctions()`: the feature's functions in `imlui.native` (`audioLoad`, `audioIsPath`, `audioLoadFile`, `audioSoundInfo`, `audioRelease`, `audioPlay`, `audioVoice`, `audioVoiceInfo`, `audioTakeEnded`, `audioMasterGain`, `audioOutputs`, `audioOutput`, `audioSetOutput`, `audioDevicesChanged`, `audioWatchDevices`, `audioPlayerLoader`, `audioFollowClock`; for tests `audioOffline`, `audioRenderOffline`, `audioNullBackend`) |
+| `imlui.features.audio.sound_sink`, `capture_clock`, `microphone_backend`, `microphones`, `microphone`, `backends.gui` | [Microphones](#microphones), below |
+| `imlui.features.audio.lua_functions` | `luaFunctions()`: the feature's functions in `imlui.native` (`audioLoad`, `audioIsPath`, `audioLoadFile`, `audioSoundInfo`, `audioRelease`, `audioPlay`, `audioVoice`, `audioVoiceInfo`, `audioTakeEnded`, `audioMasterGain`, `audioOutputs`, `audioOutput`, `audioSetOutput`, `audioDevicesChanged`, `audioWatchDevices`, `audioPlayerLoader`, `audioFollowClock`, `microphoneDevices`, `microphoneVersion`; for tests `audioOffline`, `audioRenderOffline`, `audioNullBackend`, `microphoneNone`) |
 | `imlui.features.audio.player` | The `AudioPlayer` element: a ticking element (like `Timer`) that owns one voice of its `source`, loaded through the Lua part's loader (`audioPlayerLoader`, kept in the Lua registry under `playerLoaderKey`, so a resource's sound is shared with `playSound` and goes with the state; a file's is the player's own, released with its `source`). A source that fails is `status` `"error"`, `onError` (a script error without a handler) and `playing` off, as `Video`'s, so `playing` turned on again is another try. Its tick makes the voice follow the props (start, pause, resume, seek, volume, loop), notices its end (`onEnded`), reads its position every 1/15 s while it plays and asks for a frame then; paused or stopped it asks for none. A seek's old position is ignored until the mixer applies it, so a binding never sees it jump back. `dropped()` stops the voice when its container dropped it, also while a variable holds it (`playing` false, the position kept); `destroyed()` stops it when it's collected or the state closed |
 | `imlui.features.audio.transport` | `transport`/`transportSize`/`transportOutset`: the player's `controls = true` row, composed of the skin's `iconButton` (its glyphs drawn over it, as the skin draws only the icons it lists) and `slider` and the theme's text (`seekable = false`, after an error: the slider alone is disabled, the button tries again): play, the times, the position, mute, volume, a video's subtitles and full screen; `TransportResult` says what the user set, the element applies it; given the element's `Frame` it records its controls as parts (`rectOf(video, "mute")`); `timeLabel`. No look: it is the same under every skin. The kit draws it as the feature's control (`CONTROLS`) |
-| `imlui.features.audio.linked` | The entry, `imlui::audio::linkedFeature`: its functions, `AudioPlayer` (`registerTypes`), the kit's transport (`controls`, `sampleElements`), its hooks (a new Lua state, the Engine's shutdown) and its files, defined in `linked.cpp` |
+| `imlui.features.audio.linked` | The entry, `imlui::audio::linkedFeature`: its functions, `AudioPlayer` and `Microphone` (`registerTypes`), the kit's transport (`controls`, `sampleElements`), its hooks (a new Lua state, the foreground, the Engine's shutdown) and its files, defined in `linked.cpp` |
 
 Its Lua part (`imlui:/imlui/_features/audio.lua`) resolves a sound's name like `ui.resource` (through `dsl.callerScript`,
 which the scripts part exports for the features), reads the file with `imlui.resource`, loads it once per Lua state
@@ -4291,6 +4294,46 @@ threads either). `Player` and what is under it are compiled and not linked: noth
   told; an unknown one gets none, and the browser looks for itself.
 - **Letting go**: the listeners go with an `AbortController`, the frame callback is cancelled, and the element loses its
   source, which frees the decoder and the connection at once.
+
+#### Microphones
+
+A microphone is asked for by its id (`MicrophoneUse`), a service turns it on once for all that want it, a platform's
+`MicrophoneBackend` has it running, and its samples go through a `SoundSink` to a meter and to any number of
+`SoundReader`s, each emptied by a thread of its own: an encoder's.
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.audio.microphone_backend` | What a platform implements: `MicrophoneBackend` (`unsupported`, `watch(found)`, `setForeground`, `open(id, sink)` → what turns it off, `shutdown`), `MicrophoneDevice` (`id`, `name`, `isDefault`). No call waits for a device |
+| `imlui.features.audio.sound_sink` | `SoundSink`: the device's end (`asking`, `starting`, `opened(format, channels, rate, device)`, `samples(bytes, now)`, `failed`; any thread) and the app's (`state()`: `Asking`, `Starting`, `Running`, `Failed` with a `MicrophoneFailure`: `Busy`, `Unplugged`, `Denied`, `Failed`; `takePeak`, `listen`, `close`). Everything becomes the mixer's format by the `StreamConverter`. `SoundReader::read(wait)` gives `SoundBlock`s (`time`, `frame`, `frames`, `samples`) in the `SoundWish`'s format (floats or 16 bits, 1 or 2 channels, 48 kHz), nullopt when none came, or why there won't be more, after all that came before; `cancel()` ends a wait. It holds ten seconds, then leaves out the oldest, which `frame` shows |
+| `imlui.features.audio.capture_clock` | `captureNow()`, the clock sound is timed on (`steady_clock`), and `CaptureClock`: the time of a sample from how many came and when |
+| `imlui.features.audio.microphones` | The service, main thread: `setMicrophoneBackend`, `microphones()`, `microphonesVersion`, `chooseMicrophone(all, wanted, inUse)` (what `device` means), `MicrophoneUse` (`state`, `level`, `listen`, `id`), `setMicrophonesForeground`, `microphonesOn` |
+| `imlui.features.audio.microphone` | The `Microphone` element: a ticking one that holds a `MicrophoneUse` while it renders, and `microphonePermission()`, the app's one question (`imlui.app.permission_question`, the camera's too) |
+| `imlui.features.audio.backends.gui`, `.platform` | The part for a window ([Backends](#backends)): `use()` sets the platform's microphones, unless `IMLUI_MICROPHONE=none` or the run takes a screenshot (`isScreenshotRun()`). `backends/gui/miniaudio.cpp`, in a browser `web.cpp` with `web/microphone.lib.js` |
+
+- **Time.** A sound card's samples come in blocks, late by whatever the system was doing, and without a time. The time of
+  a sample is its place in the stream, moved onto the steady clock by the least late blocks of the last second; it follows
+  slowly, so jitter isn't heard as gaps, and a sound card whose clock is a little off stays in step. What a device left out
+  (more than 0.1 s) is a jump of `frame`. The device's own delay, a few milliseconds and with Bluetooth more, isn't known
+  to miniaudio, so the times are late by it.
+- **With a camera's pictures**: `video::Frame::time` is on the camera's own clock (Media Foundation's or V4L2's, from the
+  first picture on; Android's, which is another one per device). A recorder gives a second `CaptureClock` each picture's
+  `time` as its `position` and `captureNow()` when it arrived; then both are on the steady clock. In a browser neither
+  comes to C++ for a recording: `MediaRecorder` takes the two streams.
+- **miniaudio.cpp** has everything done on one thread of its own (listing, opening and closing block, a Bluetooth headset for
+  seconds), and the list read again every two seconds while someone wants it. A device is opened in its own format.
+  miniaudio reports a loss as `stopped`; Android's goes over to another microphone by itself (`rerouted`), which counts as
+  a loss too, so that nobody records with another one than was asked for. Its error for an id that is gone is a general
+  one: the list, read again, tells the two apart.
+- **Android** has no list in AAudio, and miniaudio tries by turning the input on: Java is asked instead
+  (`AudioManager.getDevices`). The number of a device is a new one each time it is plugged in; the id is made of its kind,
+  name and address. The input preset is the camcorder's. With OpenSL ES (before Android 8.1) an id isn't followed: it is
+  the default one.
+- **A browser**: miniaudio's own way knows one microphone and reports no error, so imlui has its own: an `AudioContext`
+  for each, whose worklet posts 512 frames at a time to the page's thread. The worklet is a script from a `blob:` address,
+  which a page's Content-Security-Policy has to allow (`script-src blob:`).
+- **No test reaches a real microphone**: the platform's come with a window alone, a UI test in one calls
+  `native.microphoneNone()` first; the tests' are made up (`tests/features/audio/fake_microphone.cppm`), and
+  `miniaudio.cpp` runs on miniaudio's null device (`nullMicrophones()`).
 
 ### Camera feature (`src/imlui/features/camera/`, target `imlui::feature_camera`)
 
