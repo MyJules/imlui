@@ -4,6 +4,7 @@
 local phone = ui.platform == "android"
 local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
+if phone then ui.app { app = "camera_host" } end -- its storage folder, for the photos
 
 local function describe()
     local list, known = cameras()
@@ -72,6 +73,9 @@ return ApplicationWindow {
                     return Button { c.name, onClicked = function() camera.device = c.id end }
                 end,
             },
+        } or nil,
+        phone and Row {
+            spacing = 8,
             Button { "Photo", onClicked = function()
                 photos = photos + 1
                 takePhoto(camera, ("%s/photo%d.jpg"):format(ui.storage.folder(), photos))
