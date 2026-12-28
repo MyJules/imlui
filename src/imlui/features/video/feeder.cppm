@@ -9,7 +9,8 @@
 // A decoder slower than the video. One that follows the player's Pace lets the sound go ahead when it is about to run
 // out, and leaves out pictures from key frame to key frame: the sound plays on with fewer pictures, shown late rather
 // than not at all, those before the place of a seek too. With one that doesn't, or without sound, the clock waits.
-// After a seek the sound waits a second (soundPatience) for the first picture.
+// After a seek the sound waits a second (soundPatience) for the first picture. The seek itself doesn't wait for the
+// picture under way: such a decoder is told to give its sound, which goes nowhere.
 //
 // The decoder lands at or before a place, and the thread skips what lies between. A loop needs no generation: the
 // thread goes back to the start by itself (a source that can't seek is opened again: SourceReader::startOver()) and the
@@ -155,7 +156,8 @@ bool Feeder::soundFirst() {
     double rate = 1;
     {
         const std::scoped_lock lock{m_shared->mutex};
-        if (!m_shared->playing || m_shared->silent || m_shared->generation != m_generation) return false;
+        if (m_shared->generation != m_generation) return true; // nobody waits for the picture, and the next place does
+        if (!m_shared->playing || m_shared->silent) return false;
         rate = m_shared->rate;
     }
     if (m_seenPicture < m_from - FrameQueue::dueTolerance && steadySeconds() < m_begun + soundPatience) return false;

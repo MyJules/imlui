@@ -46,7 +46,7 @@ struct FakeVideo {
     Seeks seeking = Seeks::Work;
     /// How long each picture takes to be decoded, on the clock tell() moves; the next is begun when the one before is
     /// done.
-    double pictureTakes = 0;
+    std::atomic<double> pictureTakes = 0;
     bool followsPace = true; ///< with pictureTakes: as Decoder::setPace() says
     bool swallows = false;   ///< it takes the pictures' packets, and gives neither pictures nor an error
     double failsAt = std::numeric_limits<double>::infinity(); ///< next() fails when it gets there
