@@ -189,6 +189,17 @@ const checks = {
         await page.until('its picture', async () => isGreen((await page.colors([20, 100]))[0]));
     },
 
+    async 'without requestVideoFrameCallback (older browsers) its picture moves too'() {
+        await lua('c.active = false');
+        await untilLive(0);
+        await page.run(`window.kept = HTMLVideoElement.prototype.requestVideoFrameCallback,
+                        delete HTMLVideoElement.prototype.requestVideoFrameCallback, 0`);
+        await running('width = 320');
+        const uploads = await page.run('uploads');
+        await page.until('more pictures', async () => await page.run('uploads') > uploads + 5);
+        await page.run('HTMLVideoElement.prototype.requestVideoFrameCallback = kept, 0');
+    },
+
     async 'the permission taken back is a denial, and given again it goes on'() {
         await running('width = 320');
         await permission('denied');
