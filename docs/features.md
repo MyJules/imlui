@@ -480,7 +480,7 @@ error, that video isn't supported there yet (sound alone, below, plays).
 - **On Android a URL needs the app's [`PERMISSIONS internet`](getting-started.md#permissions)**, and an `http://` one
   also a manifest of the app's own (`MANIFEST`) with `android:usesCleartextTraffic="true"` on its `<application>`:
   Android allows only `https://` otherwise. The `onError` says which is missing ("Operation not permitted", "Cleartext
-  HTTP traffic ... not permitted").
+  HTTP traffic ... not permitted"). Seeking there needs a server that answers in ranges, as on Linux.
 - **A cut's start** is where its edit list says, between two key frames too, and the picture starts with the sound; on
   Windows not for a URL whose index is behind its pictures, and on Android 10 only roughly.
 - **On Android a `content://` address is a source**, the path [`pickFile`](lua-api.md#file-dialogs-and-the-users-files) gives there: read through the

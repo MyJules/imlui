@@ -4023,8 +4023,8 @@ each where there is room, waiting otherwise. The audio thread reads the ring, wi
   it, the last.
 - **A source that can't seek** says so (`Decoder::seekable()`): Media Foundation by the source's characteristics
   (`MFMEDIASOURCE_CAN_SEEK`), FFmpeg by the demuxer's flag (a live HLS list) or a connection without ranges. Then `seek()`
-  and `setSoundTrack()` do nothing, a line in the log aside, and nothing that waits is lost. Android tells only by an
-  `AMediaExtractor_seekTo` that fails. A generation that was started all the same (that seek, a video shown again) is
+  and `setSoundTrack()` do nothing, a line in the log aside, and nothing that waits is lost. On
+  Android the server is asked for a part of the file as it is opened (below). A generation that was started all the same (that seek, a video shown again) is
   answered with a `Refusal`, the place where what the decoder gave ends; the player starts the next one there, with
   no seek, and the sound track goes back. A `seek()` that fails on a source that can seek is an error, as before. At its
   end such a video is opened again to play again (`mustReopen()`, the element's part). In a browser a place outside of
@@ -4148,11 +4148,18 @@ nothing.
   matrix without the file's word is BT.709 from 720 rows up.
 - **Sound** goes through `imlui.features.audio.converter`, and its time is counted: files round theirs.
 - **A seek** starts the sound 0.1 s early, as a codec's first packet after one only primes it. The start is reached by
-  choosing the tracks again: a seek to 0 leaves the priming packet, which is before 0, out. Android 10 doesn't
+  choosing the tracks again: a seek to 0 leaves the priming packet, which is before 0, out. An Ogg's and an MPEG-TS's
+  stay where they were then, so those are sought to 0. Android 10 doesn't
   apply an MP4's edit list, so there AAC begins 21 ms late, and a loop has a gap that long.
 - **No Java of imlui's**, but the system reads URLs through its own, so those threads are attached to the VM
   (`SDL_GetAndroidJNIEnv`). It tries an address that doesn't answer for half a minute and doesn't say why, so
   `HttpURLConnection` asks for it first, through JNI: "the server answers 404" is its answer.
+- **Whether a URL can seek** that request tells too: it asks for the file from its second byte on, as the system does
+  after a seek, and anything but a 206 means that the server gives no parts. The system itself only tells by an
+  `AMediaExtractor_seekTo` that returns what it does at the end of a file (`AMEDIA_ERROR_END_OF_STREAM`), and the
+  extractor has no place any more then, so nothing could go on. Up to about 20 MB of a file stay in the system's memory,
+  where it can seek without the server; that isn't relied on. Another codec that is tried, or one that was taken back,
+  still goes back to its place that way (`goTo()`). A file and a `content://` address can always seek: a pipe isn't opened.
 - **A `content://` address** goes the same way, on the opening's thread: `ContentResolver.openFileDescriptor` through
   JNI, whose number the extractor gets (`AMediaExtractor_setDataSourceFd`). What Java throws (no permission, no such
   file) is the error's text. SDL's own way there (`SDL_IOFromFile`) loses that text.

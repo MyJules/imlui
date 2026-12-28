@@ -20,6 +20,7 @@ import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.test.fake_video;
+import imlui.test.log_capture;
 import imlui.testing.headless_frame;
 import imlui.testing.rasterizer;
 
@@ -1035,12 +1036,12 @@ TEST_F(PlayerTest, ALiveStreamEndsWhereItWouldLoop) {
     for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
         video->seeking = seeking;
         video->made = 0;
-        ::testing::internal::CaptureStderr();
+        test::LogCapture capture;
         Seen& s = openReady({.loop = true});
         s.player->setPlaying(true);
         EXPECT_TRUE(playUntil([&] { return s.player->takeEnded(); }));
         play(0.3);
-        const std::string log = ::testing::internal::GetCapturedStderr();
+        const std::string log = capture.take();
         const std::size_t first = log.find("doesn't loop");
         ASSERT_NE(first, std::string::npos) << log;
         EXPECT_EQ(log.find("doesn't loop", first + 1), std::string::npos) << log;

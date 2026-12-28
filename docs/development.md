@@ -977,6 +977,40 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   the source folders while the other two use what the last build embedded or packed, so run it after building: an
   edited smoke app file fails it until the next build.
 
+### Running tests on an Android emulator
+
+A test program built for Android runs on the emulator from `adb shell`, without an app. It looks for its files by the
+paths they have in the source tree, taken as relative ones, so they are pushed under the folder it is started from with
+their whole path (here `E:/imlui`). The video feature's, in Git Bash (`MSYS_NO_PATHCONV` keeps it from changing the
+device's paths), with `IMLUI_ANDROID_ROOT` and `JAVA_HOME` set as for [any Android build](getting-started.md#android):
+
+```sh
+export MSYS_NO_PATHCONV=1
+cmake --preset android-x86_64 -DIMLUI_BUILD_TESTS=ON
+cmake --build build/android-x86_64 --target imlui_feature_video_tests
+emulator -avd <name> -no-window -no-audio -camera-back none -camera-front none &
+
+adb shell mkdir -p /data/local/tmp/imlui/E:/imlui/tests/features/video
+adb push tests/features/video/data /data/local/tmp/imlui/E:/imlui/tests/features/video/
+adb push build/android-x86_64/bin/imlui_feature_video_tests /data/local/tmp/imlui/
+adb shell "cd /data/local/tmp/imlui && chmod 755 imlui_feature_video_tests && ./imlui_feature_video_tests"
+```
+
+Such a program has no Java, with which Android reads a URL: the tests that need it are skipped. For those the decoder's
+tests are an app as well (`imlui_video_tests_app`, `tests/features/video/android_app.cpp`), which uses the same pushed
+clips, takes GoogleTest's arguments from a system property (91 characters at most) and writes what it prints to a file:
+
+```sh
+cmake --build build/android-x86_64 --target imlui_video_tests_app_apk
+adb install -r build/android-x86_64/bin/imlui_video_tests_app-x86_64.apk
+adb shell setprop debug.imlui.tests "'--gtest_filter=*Server*'"
+adb shell am start -S -n org.imlui.videotests/org.imlui.ImluiActivity
+adb shell cat /sdcard/Android/data/org.imlui.videotests/files/tests.txt     # "exit 0" is its last line
+```
+
+A test that reads the log takes it with `imlui.test.log_capture`: on Android it goes to logcat, not to stderr. With
+several devices `adb -s <serial>` picks one.
+
 ### Browser tests
 
 `tests/web/` has apps built for the web, each driven in a real Chrome by a Node.js script (22 or later, no packages).
