@@ -51,10 +51,10 @@ class CameraTest : public ::testing::Test {
 protected:
     void SetUp() override {
         permissions::reset();
-        allow(permissions::Status::Granted);
         luaui::clearErrors();
         setBackend(FakeCameras::backend(fake));
         run("root = Column {}; seen = {}; told = {}");
+        allow(permissions::Status::Granted); // a new Lua state, as the first run() makes, forgets it
     }
     void TearDown() override {
         EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
@@ -227,6 +227,17 @@ TEST_F(CameraTest, APictureTurnedByTheCameraIsShownUpright) {
     EXPECT_NEAR(red(60, 130), rightLuma, 3);
 }
 
+TEST_F(CameraTest, ATurnedPictureIsMirroredAsItIsSeen) {
+    FakeCamera camera = small("a", Facing::Front);
+    camera.rotation = video::Rotation::Clockwise90;
+    fake->plug(std::move(camera));
+    run("c = Camera { 'front', height = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    frames(2);
+    EXPECT_NEAR(red(60, 30), leftLuma, 3); // upright first, then left and right swapped: the top stays the top
+    EXPECT_NEAR(red(60, 130), rightLuma, 3);
+}
+
 TEST_F(CameraTest, WithoutAPictureItIsAnEmptyBox) {
     fake->holdList(true);
     run("c = Camera { width = 160, resolution = { width = 1600, height = 800 } }; root = Column { c }");
@@ -396,8 +407,8 @@ TEST_F(CameraTest, IsOffInAMinimizedWindow) {
     check("c.status == 'off'");
     EXPECT_EQ(camerasOn(), 0u);
     fake->with("a", [](FakeCamera& f) { f.stalls = false; });
-    ASSERT_TRUE(untilOff("a"));
-    ASSERT_TRUE(until("c.status == 'running'")); // restored
+    ASSERT_TRUE(until("c.status == 'running'"));                                 // restored
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 2); // off in between
     // One that is plugged in meanwhile isn't turned on.
     fake->unplug("a");
     ASSERT_TRUE(until("c.status == 'missing'"));
@@ -426,6 +437,7 @@ TEST_F(CameraTest, AReloadTurnsItOffAndTheNewScriptOn) {
     run("c = Camera {}; root = Column { c }");
     ASSERT_TRUE(until("c.status == 'running'"));
     ASSERT_EQ(m_h.reload("told = {}; c = Camera {}; root = Column { c }"), "");
+    allow(permissions::Status::Granted);
     ASSERT_TRUE(until("c.status == 'running'"));
     EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.most; }), 1);
 }
