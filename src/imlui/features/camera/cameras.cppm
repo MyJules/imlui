@@ -178,6 +178,7 @@ Stream::State CameraUse::state() const {
     Stream::State state;
     if (camera.stream) state = camera.stream->state();
     if (state.status == Stream::Status::Failed) camera.fail(state.failure);
+    if (state.status == Stream::Status::Asking) camera.openedAt = clockTime(); // the user takes as long as they like
     if (camera.stream && state.status == Stream::Status::Starting) {
         const double left = camera.openedAt + firstPictureWait - clockTime();
         if (left <= 0)

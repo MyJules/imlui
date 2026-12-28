@@ -1,6 +1,6 @@
 // What the Camera element needs of a system's cameras: a list of them that follows what is plugged in, and pictures
 // from one of them. A Backend is chosen when the app gets its window (backends/gui.cppm), or by a test
-// (imlui.features.camera.devices, setBackend()).
+// (imlui.features.camera.cameras, setBackend()).
 //
 // Two ways to write one, by what the system has:
 //  * calls that block (Windows, Linux, the tests' made-up camera): a Driver, which imlui.features.camera.driver_backend

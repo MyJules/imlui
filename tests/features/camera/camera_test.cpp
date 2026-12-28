@@ -14,6 +14,7 @@ import imlui.features.camera.driver_backend;
 import imlui.features.camera.raw_picture;
 import imlui.features.video.awake;
 import imlui.features.video.frame;
+import imlui.features.video.picture_draw;
 import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
@@ -38,6 +39,12 @@ FakeCamera small(std::string id, Facing facing = Facing::Unknown) {
                        .name = "Fake",
                        .facing = facing,
                        .formats = {{.width = 16, .height = 12, .frameRate = 30}}}};
+}
+
+/// What the camera of ASystemThatAsksItself... says.
+Stream::State& asked() {
+    static Stream::State state;
+    return state;
 }
 
 class CameraTest : public ::testing::Test {
@@ -458,6 +465,35 @@ TEST_F(CameraTest, APermissionTheAppDoesNotDeclareIsAnError) {
     EXPECT_TRUE(until("c.status == 'error'"));
     check("told[1]:find(\"permission 'camera' isn't declared\", 1, true)");
     permissions::setDeclared(std::nullopt);
+}
+
+TEST_F(CameraTest, ASystemThatAsksItselfWhenACameraIsOpenedIsWaitedFor) {
+    // As a browser: the camera is opened, and its user is asked then.
+    Stream::State& state = asked();
+    struct Asking final : Stream {
+        [[nodiscard]] State state() const override { return asked(); }
+        video::MovingPicture present(int) override { return {}; }
+    };
+    struct Browser final : Backend {
+        void watch(std::function<void(std::vector<Device>)> found) override { found({{.id = "a"}}); }
+        std::unique_ptr<Stream> open(const Device&, const Wish&) override { return std::make_unique<Asking>(); }
+        void shutdown() override {}
+    };
+    state = {.status = Stream::Status::Asking};
+    setBackend(std::make_unique<Browser>());
+    run("c = Camera { onError = function(self, m) told[#told + 1] = m end }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'asking'"));
+    m_h.advanceTime(60);
+    frames(3);
+    check("c.status == 'asking'");
+    state = {.status = Stream::Status::Starting};
+    frames(3);
+    check("c.status == 'starting'"); // from now on it has the time others have
+    state = {.status = Stream::Status::Failed, .failure = {.problem = Problem::Denied, .message = "no"}};
+    ASSERT_TRUE(until("c.status == 'denied'"));
+    m_h.advanceTime(60);
+    frames(3);
+    check("c.status == 'denied' and #told == 1"); // not asked again by itself
 }
 
 // ---- what goes wrong
