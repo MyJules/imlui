@@ -60,7 +60,8 @@ picker; Windows' "all of them" is from before.
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
-browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 152 KB to what `video` does.
+browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 152 KB to what `video` does, on
+Android 136 KB.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
