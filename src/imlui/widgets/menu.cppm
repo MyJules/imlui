@@ -47,6 +47,8 @@ bool beginBarMenu(const char* label);
 ///
 /// The submenu lies beside the menu, `gap` whole pixels from its edge (a skin's `submenuGap` token; 0: edge to edge),
 /// at its left when the right has no room: ImGui's own covers the menu's last ItemInnerSpacing.x, and its scrollbar.
+/// The submenu of a submenu goes on to the side that one opened at while it has room there: ImGui's own always tries
+/// the right first, over the menu before when that one had to open at the left.
 /// The pointer crosses the gap freely: ImGui closes a submenu only while the pointer is over its menu and not on the
 /// way to it, and in the gap it is over neither.
 ///
@@ -98,6 +100,18 @@ bool beginEnabledMenu(const char* label) {
     const bool open = ImGui::BeginMenu(imguiLabel(label).c_str(), false);
     g.NavMoveDir = move;
     return open;
+}
+
+/// The open submenu of `label` in the submenu `parent` tries the side `parent` opened at first. ImGui tries the side a
+/// menu's window had on the last frame before the others, and has no public way to say which (BeginMenu sets the
+/// window's position itself).
+void preferParentsSide(const ImGuiWindow* parent, ImGuiID popup) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiDir side = parent->AutoPosLastDirection; // a menu bar's menu: down
+    if ((parent->Flags & ImGuiWindowFlags_ChildMenu) == 0 || (side != ImGuiDir_Left && side != ImGuiDir_Right)) return;
+    if (g.OpenPopupStack.Size <= g.BeginPopupStack.Size) return;
+    const ImGuiPopupData& open = g.OpenPopupStack[g.BeginPopupStack.Size];
+    if (open.PopupId == popup && open.Window) open.Window->AutoPosLastDirection = side;
 }
 
 /// What the arrow key pressed this frame does with a part of the split row of `label`.
@@ -178,6 +192,7 @@ bool beginSubmenu(const char* label, float right, float gap) {
     // ImGui places the submenu beside the menu's rect less the scrollbar, and less ItemInnerSpacing.x at each side: a
     // negative one is a gap. Only the placement reads it here (a menu's window has no title bar).
     parent->ScrollbarSizes.x = 0.0f;
+    preferParentsSide(parent, parent->GetID(imguiLabel(label).c_str()));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, {-gap, ImGui::GetStyle().ItemInnerSpacing.y});
     const bool open = beginEnabledMenu(label);
     ImGui::PopStyleVar();

@@ -361,6 +361,34 @@ TEST(TerminalMenu, ASplitRowsPartsAreTheirOwn) {
     EXPECT_NO_THROW(app.run("assert(chosen == 1, tostring(chosen))"));
 }
 
+// A third level goes on to the left after a second one that had no room at the right.
+TEST(TerminalMenu, TheThirdLevelGoesOnToTheLeft) {
+    terminal::App app = appOf("menu_left", R"(menuBar = MenuBar {
+        Menu { title = "A title that takes a good deal of the bar", MenuItem { "None" } },
+        Menu { title = "File", MenuItem { "Open" }, Menu { title = "Recent", MenuItem { "One" },
+            Menu { title = "Deep", MenuItem { "Two" } } } } })");
+    app.resize(62, 8);
+    shownBy(app);
+    const std::size_t file = cellsOf(app, 0, 62, 0).find(U"File");
+    ASSERT_NE(file, std::u32string::npos);
+    terminal::play(app, std::format("click:{},0", file));
+    shownBy(app);
+    const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+    ASSERT_EQ(popups.Size, 1);
+    const auto open = [&](int level, int line) {
+        const float x = popups[level].Window->Rect().GetCenter().x;
+        const int row = static_cast<int>(std::lround(popups[level].Window->Pos.y / terminal::cellHeight)) + line;
+        terminal::play(app, std::format("click:{},{}", static_cast<int>(x / terminal::cellWidth), row));
+        shownBy(app);
+    };
+    open(0, 1);
+    ASSERT_EQ(popups.Size, 2);
+    open(1, 1);
+    ASSERT_EQ(popups.Size, 3) << app.grid().text();
+    EXPECT_FLOAT_EQ(popups[1].Window->Rect().Max.x, popups[0].Window->Pos.x) << app.grid().text();
+    EXPECT_FLOAT_EQ(popups[2].Window->Rect().Max.x, popups[1].Window->Pos.x) << app.grid().text();
+}
+
 // Next to the menu by default; a theme's submenuGap is in whole columns, less than one none.
 TEST(TerminalMenu, ASubmenusGapIsInWholeColumns) {
     for (const auto& [gap, columns] : {std::pair{4, 0}, {8, 1}, {20, 2}}) {

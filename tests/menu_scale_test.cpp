@@ -2,7 +2,8 @@
 // submenu's row kept the width it once had (at a larger zoom, or another menu's, whose window ImGui reuses), and the
 // submenu opened at that far edge. In a menu bar, under a Button and as a contextMenu, with a split row too, under
 // both designs. And a submenu lies the submenuGap token beside its menu, on either side and at every level, while the
-// pointer still gets into it. The terminal's is TerminalMenu.* (tests/terminal/skin_test.cpp).
+// pointer still gets into it. The third level goes on to the side the second opened at. The terminal's is
+// TerminalMenu.* (tests/terminal/skin_test.cpp).
 #include <gtest/gtest.h>
 
 import std;
@@ -25,6 +26,18 @@ protected:
         luaui::clearErrors();
         run(std::format("theme {{ design = '{}' }}", std::get<0>(GetParam())));
         ASSERT_TRUE(applyPendingTheme());
+        showAt(500);
+    }
+    void TearDown() override {
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+        setZoom(1.0f);
+        setTheme(Theme{});
+        applyPendingTheme();
+    }
+
+    /// Shows the window with the menus, its left edge at `x` dp.
+    void showAt(int x) {
+        run("root = nil; collectgarbage()"); // the last one's elements, and their ids
         run(std::format(R"(
             local function rows(name)
                 return MenuItem {{ id = name .. "Row", "Add to the list...", keys = "Ctrl+Shift+O" }},
@@ -38,7 +51,7 @@ protected:
                 local row, sub, line, last = rows(name)
                 return Menu {{ title = title, row, sub, line, last }}
             end
-            root = Window {{ title = "Window", x = 500, y = 0, width = 700, height = 700,
+            root = Window {{ title = "Window at {1}", x = {1}, y = 0, width = 700, height = 700,
                 menuBar = MenuBar {{
                     menu("bar", "File"),
                     Menu {{ title = "View", MenuItem {{ "A row that is a good deal longer than all the others are" }},
@@ -49,18 +62,15 @@ protected:
                     Menu {{ id = "longSub", title = "Recent", split = {0}, MenuItem {{ "One" }} }},
                     MenuItem {{ "1" }}, MenuItem {{ "2" }}, MenuItem {{ "3" }}, MenuItem {{ "4" }}, MenuItem {{ "5" }},
                     MenuItem {{ "6" }}, MenuItem {{ "7" }}, MenuItem {{ "8" }}, MenuItem {{ "9" }} }} }},
+                Button {{ id = "wide", "Wide", menu = Menu {{
+                    Menu {{ id = "wideSub", title = "Recent", split = {0},
+                        Menu {{ id = "wideDeep", title = "Deeper", split = {0},
+                            MenuItem {{ "Wider than the room at a side" }} }} }} }} }},
                 Text {{ id = "area", "Right click", contextMenu = menu("context") }},
             }})",
-                        std::get<1>(GetParam())));
+                        std::get<1>(GetParam()), x));
         frames(3);
     }
-    void TearDown() override {
-        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
-        setZoom(1.0f);
-        setTheme(Theme{});
-        applyPendingTheme();
-    }
-
     void run(std::string_view code) { ASSERT_EQ(m_h.run(code), "") << code; }
     void frames(int n) { m_h.renderFrames("root", n); }
     /// Changes the zoom as the Engine does between frames.
@@ -192,7 +202,7 @@ protected:
         ASSERT_NO_FATAL_FAILURE(expectBeside(0, left));
         EXPECT_NEAR(open(0)->Size.x, row.GetWidth(), 1.0f);
         expectTop(1, sub);
-        // The third level, beside the second, at whichever side ImGui found room.
+        // The third level, beside the second, at whichever side has room.
         const ImRect deep = rect(name + "Deep");
         hover(deep);
         ASSERT_NE(open(2), nullptr) << "the third level didn't open";
@@ -201,8 +211,7 @@ protected:
     }
 
     float m_gap = 0.0f; ///< the submenuGap token in effect, dp: both designs' default
-    test::HeadlessFrame m_h{
-        test::HeadlessFrame::Options{.width = 1800.0f, .height = 1200.0f, .builtins = true}};
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.width = 1800.0f, .height = 1200.0f, .builtins = true}};
 };
 
 std::string paramName(const ::testing::TestParamInfo<MenuScaleTest::ParamType>& info) {
@@ -251,6 +260,89 @@ TEST_P(MenuScaleTest, AnOpenMenuFollowsTheScale) {
         expectFits(kind);
         closeAll();
     }
+}
+
+// Where the second level had to open at the left, the third goes on to the left, not back over the first menu.
+TEST_P(MenuScaleTest, TheThirdLevelGoesOnToTheLeft) {
+    for (const float gap : {0.0f, 10.0f})
+        for (const std::string_view kind : {"bar", "button", "context"})
+            for (const float zoom : {0.75f, 1.0f, 1.25f}) {
+                SCOPED_TRACE(std::format("{} dp, {} at {}", gap, kind, zoom));
+                m_h.setSize(1800.0f, 1200.0f);
+                zoomTo(zoom);
+                gapTo(gap);
+                openMenu(kind);
+                ASSERT_NE(open(0), nullptr);
+                m_h.setSize(open(0)->Rect().Max.x + 20.0f, 1200.0f);
+                frames(3);
+                ASSERT_NO_FATAL_FAILURE(expectFits(kind, true));
+                expectBeside(1, true);
+                EXPECT_GE(open(2)->Pos.x, 0.0f);
+                m_h.setSize(1800.0f, 1200.0f);
+                escapeAll();
+            }
+}
+
+// It turns to the other side only without room at its own: to the right after the left, to the left after the right.
+TEST_P(MenuScaleTest, TheThirdLevelTurnsWithoutRoom) {
+    openMenu("button");
+    ASSERT_NE(open(0), nullptr);
+    m_h.setSize(open(0)->Rect().Max.x + 20.0f, 1200.0f);
+    frames(3);
+    ASSERT_NO_FATAL_FAILURE(expectFits("button", true));
+    expectBeside(1, true);
+    // The window further to the left: the room at the left of the second level is less than the third's width.
+    const int shift = static_cast<int>(open(2)->Pos.x) + 40;
+    m_h.setSize(1800.0f, 1200.0f);
+    escapeAll();
+    showAt(500 - shift);
+    openMenu("button");
+    ASSERT_NE(open(0), nullptr);
+    m_h.setSize(open(0)->Rect().Max.x + 20.0f, 1200.0f);
+    frames(3);
+    ASSERT_NO_FATAL_FAILURE(expectFits("button", true));
+    ASSERT_LT(open(1)->Pos.x, open(2)->Size.x);
+    expectBeside(1, false);
+
+    m_h.setSize(1800.0f, 1200.0f);
+    escapeAll();
+    openMenu("button");
+    ASSERT_NO_FATAL_FAILURE(expectFits("button"));
+    expectBeside(1, false);
+    m_h.setSize(open(1)->Rect().Max.x + 20.0f, 1200.0f);
+    frames(3);
+    expectBeside(0);
+    ASSERT_GE(open(1)->Pos.x, open(2)->Size.x);
+    expectBeside(1, true);
+}
+
+// The second level turning to the left as the window gets narrower takes the third with it.
+TEST_P(MenuScaleTest, AnOpenThirdLevelFollowsItsMenu) {
+    openMenu("button");
+    ASSERT_NO_FATAL_FAILURE(expectFits("button"));
+    expectBeside(1, false);
+    m_h.setSize(open(0)->Rect().Max.x + 20.0f, 1200.0f);
+    frames(3);
+    expectBeside(0, true);
+    expectBeside(1, true);
+}
+
+// Without room at either side the third level lies over the menus, all of it on the screen.
+TEST_P(MenuScaleTest, WithoutRoomAtEitherSideItStaysOnTheScreen) {
+    showAt(0);
+    const ImVec2 at = rect("wide").GetCenter();
+    m_h.click("root", at.x, at.y, 5);
+    ASSERT_NE(open(0), nullptr);
+    hover(rect("wideSub"));
+    ASSERT_NO_FATAL_FAILURE(expectBeside(0));
+    const float width = open(1)->Rect().Max.x + 20.0f;
+    m_h.setSize(width, 1200.0f);
+    frames(3);
+    hover(rect("wideDeep"));
+    ASSERT_NE(open(2), nullptr);
+    ASSERT_LT(open(1)->Pos.x, open(2)->Size.x);
+    EXPECT_GE(open(2)->Pos.x, 0.0f);
+    EXPECT_LE(open(2)->Rect().Max.x, width);
 }
 
 // The menus of a bar share ImGui's window: one after a wider one.
@@ -306,9 +398,9 @@ TEST_P(MenuScaleTest, AtTheBottomEdgeItMovesUp) {
 }
 
 // The pointer crosses the gap, where it is over neither menu, on either side, straight and across the rows below, fast
-// and slowly; it may rest there, and go back. (Slowly at a slant across the whole menu, to a submenu at the left, is left
-// out: ImGui reads the direction from a frame's whole pixels, and a step of 1 down and 2 aside points past the submenu
-// from there, with or without a gap.)
+// and slowly; it may rest there, and go back. (Slowly at a slant across the whole menu, to a submenu at the left, is
+// left out: ImGui reads the direction from a frame's whole pixels, and a step of 1 down and 2 aside points past the
+// submenu from there, with or without a gap.)
 TEST_P(MenuScaleTest, ThePointerCrossesTheGap) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     for (const std::string_view kind : {"bar", "button", "context"})
@@ -317,8 +409,8 @@ TEST_P(MenuScaleTest, ThePointerCrossesTheGap) {
                 for (const float down : {0.0f, 0.7f})
                     for (const float step : {2.0f, 8.0f}) {
                         if (left && down > 0.0f && step < 8.0f) continue;
-                        SCOPED_TRACE(std::format("{}, {} dp, {} to {} by {}", kind, gap, left ? "left" : "right", down,
-                                                 step));
+                        SCOPED_TRACE(
+                            std::format("{}, {} dp, {} to {} by {}", kind, gap, left ? "left" : "right", down, step));
                         m_h.setSize(1800.0f, 1200.0f);
                         gapTo(gap);
                         openMenu(kind);
