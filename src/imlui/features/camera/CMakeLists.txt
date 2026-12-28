@@ -3,12 +3,16 @@
 # linked.cpp, linked by a program that names `camera` in its FEATURES. DEPENDS video: a camera's picture is shown and
 # converted as a video's frames are.
 imlui_feature(camera DEPENDS video
-              DESCRIPTION "the Camera element (a live preview) and the list of cameras (Windows, Linux)"
+              DESCRIPTION "the Camera element (a live preview) and the list of cameras (Windows, Linux, a browser's)"
               NAMES Camera cameras onCamerasChanged)
 
 # The system's cameras (backends/gui.cppm), only in a program with a window: a terminal shows none, and a test harness
-# has none. SDL's camera drivers, with what they take of SDL (external/CMakeLists.txt, ext::sdl_camera).
-if(TARGET imlui_ext_sdl_camera)
+# has none. SDL's camera drivers, with what they take of SDL (external/CMakeLists.txt, ext::sdl_camera); in a browser
+# its own (web/camera.lib.js).
+if(EMSCRIPTEN)
+    set(platform backends/gui/web.cpp)
+    set(links "")
+elseif(TARGET imlui_ext_sdl_camera)
     set(platform backends/gui/sdl.cpp)
     set(links ext::sdl_camera)
 else()
@@ -17,3 +21,8 @@ else()
 endif()
 imlui_feature_backend(camera gui MODULES backends/gui/platform.cppm LINKS ${links})
 target_sources(imlui_feature_camera_backend_gui PRIVATE ${platform})
+if(EMSCRIPTEN)
+    set(library ${CMAKE_CURRENT_SOURCE_DIR}/web/camera.lib.js)
+    target_link_options(imlui_feature_camera_backend_gui INTERFACE "SHELL:--js-library \"${library}\"")
+    set_property(TARGET imlui_feature_camera_backend_gui APPEND PROPERTY INTERFACE_LINK_DEPENDS ${library})
+endif()

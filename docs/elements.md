@@ -3587,8 +3587,8 @@ Column {
 
 A camera's live picture as an element, drawn like a [`Video`](#video)'s. Part of the `camera`
 [feature](features.md#camera), which brings `video` and `audio`: a program has it when its build names `FEATURES
-camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows and Linux**; on Android and in a
-browser, for now, its `status` is `"error"` and `onError` says that the camera isn't supported there yet. Photos and
+camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows, on Linux and in a
+browser**; on Android, for now, its `status` is `"error"` and `onError` says that the camera isn't supported there yet. Photos and
 recordings are [planned](roadmap.md#video-and-camera).
 
 ```lua
@@ -3620,6 +3620,14 @@ stays off, and the element is its `alt`.
 a refusal it is `"denied"` and the user isn't asked again, until the app sets `active` from `false` to `true` (a "turn the
 camera on" button) or calls `requestPermission("camera")`. An app that wants to explain first starts with `active = false`.
 A permission granted later, in the system's settings too, is followed at once.
+
+**In a browser** the browser asks, each time a camera is opened until its user allowed it for good, and that is `"asking"`
+too. `permission("camera")` says nothing of it (always `"granted"`), and `requestPermission` and `openAppSettings` do
+nothing there: after a refusal set `active` from `false` to `true`, and where the user blocked the camera for the page only the browser's own settings
+for the page allow it again, which is followed at once. The page must come from `https` or `localhost`, else `status` is
+`"error"`. Before a camera is allowed the browser tells only that there is one: [`cameras()`](lua-api.md#cameras) has it
+as "Camera 1" with the id `"default"`, and afterwards all of them with their names and ids. A page nobody sees (another
+tab is in front) turns the camera off, as a minimized window does.
 
 **What goes wrong goes away by itself where it can.** `status` says what it is, `onError` is called once as it becomes
 one of the last four:
@@ -3658,7 +3666,7 @@ ComboBox {
 **The size and the rate** are what the camera has: `resolution` and `frameRate` ask for one, the nearest is taken (the size
 first, then the rate), and `videoWidth`, `videoHeight` and `videoFrameRate` say which. By itself (`"auto"`) it is about
 1280 x 720 at 30 a second, smaller where the camera can't give that smoothly. A camera's `formats` in `cameras()` are all it
-has. A change turns the camera off and on again, a second without a picture. In the dark many cameras give fewer
+has; a browser tells none, and may cut or scale a picture to the size asked for. A change turns the camera off and on again, a second without a picture. In the dark many cameras give fewer
 pictures than they say.
 
 **Several `Camera`s show one camera at once**, the same picture, each with its own size, `fillMode` and `mirrored`. The one

@@ -80,3 +80,19 @@ TEST(CameraDevices, AreFoundByWhereTheyLookOrTheirId) {
     EXPECT_EQ(idOf({{.id = "0", .facing = Facing::Back}}, "front"), "none");
     EXPECT_EQ(idOf({}, "default"), "none");
 }
+
+TEST(CameraFormats, TheCameraThatIsOnIsKept) {
+    const std::vector<Device> phone{{.id = "0", .facing = Facing::Back}, {.id = "1", .facing = Facing::Front}};
+    const auto kept = [](const std::vector<Device>& all, std::string_view wanted, std::string_view current) {
+        const Device* const device = keepDevice(all, wanted, current);
+        return device ? device->id : "none";
+    };
+    EXPECT_EQ(kept(phone, "default", "1"), "1");
+    EXPECT_EQ(kept(phone, "default", "2"), "0"); // it is gone
+    EXPECT_EQ(kept({}, "default", "1"), "none");
+    EXPECT_EQ(kept(phone, "front", "1"), "1");
+    EXPECT_EQ(kept(phone, "back", "1"), "0"); // it looks the other way, as is known by now
+    // Nothing better, or nothing known: it stays.
+    EXPECT_EQ(kept({{.id = "1", .facing = Facing::Front}, {.id = "usb"}}, "back", "1"), "1");
+    EXPECT_EQ(kept({{.id = "0", .facing = Facing::Back}, {.id = "usb"}}, "back", "usb"), "usb");
+}

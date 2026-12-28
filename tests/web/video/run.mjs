@@ -85,16 +85,7 @@ const before = `
     };`;
 
 let page;
-const lua = async (code) => {
-    const answer = await page.run(`(() => {
-        const code = stringToNewUTF8(${JSON.stringify(code)});
-        const answer = UTF8ToString(Module._imlui_test_run(code));
-        _free(code);
-        return answer;
-    })()`);
-    assert.doesNotMatch(answer, /^error: |^no answer$/);
-    return answer;
-};
+const lua = (code) => page.lua(code);
 const until = (condition, ms) =>
     page.until(condition, async () => await lua(`return ${condition}`) === 'true', ms).catch(async (error) => {
         error.message += `\n${await lua('return v and table.concat({ v.status, tostring(v.playing), v.position, ' +

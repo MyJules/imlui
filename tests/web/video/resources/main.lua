@@ -1,6 +1,6 @@
 -- The app run.mjs drives: `show(element)` puts an element at the window's top left corner, `video(props)` makes a Video
 -- that counts its events. All globals, for the code run.mjs sends; `test` is main.cpp's own object.
----@diagnostic disable: lowercase-global, undefined-field
+---@diagnostic disable: lowercase-global, undefined-field, duplicate-set-field
 theme { seed = "#006A6A", dark = false }
 
 local shown = state { page = 0, visible = true }

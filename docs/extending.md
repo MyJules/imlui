@@ -2913,7 +2913,8 @@ imports no feature.
 
 **The web.** A feature's JavaScript (an Emscripten `addToLibrary` file) is linked only with the feature: on the web its
 `CMakeLists.txt` adds it to the `_core` target's interface (`filedialogs`' `web/filedialogs.lib.js`, `video`'s
-`web/video.lib.js` and `web/picture.lib.js`):
+`web/video.lib.js` and `web/picture.lib.js`), or to that of a part for a backend (below; `camera`'s
+`web/camera.lib.js`, to `imlui_feature_camera_backend_gui`):
 
 ```cmake
 if(EMSCRIPTEN)

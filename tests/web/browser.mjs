@@ -56,23 +56,31 @@ export async function serve(folders, { headers = {}, answer = () => false } = {}
 }
 
 /**
- * Opens `url` in a new headless browser, silent and with a profile of its own. `before`: JavaScript that runs first in
- * the page.
+ * Opens `url` in a new headless browser, silent and with a profile of its own, whose cameras are made up, `cameras` of
+ * them: a test never turns a real one on. `before`: JavaScript that runs first in the page; `args`: more of Chrome's.
  */
-export async function openPage(chrome, url, { before = '', gpu = false } = {}) {
+export async function openPage(chrome, url, { before = '', gpu = false, cameras = 1, args = [] } = {}) {
     const profile = mkdtempSync(join(tmpdir(), 'imlui-web-test-'));
     const browser = spawn(chrome, [
+        `--use-fake-device-for-media-stream=device-count=${cameras}`,
         '--headless=new', '--mute-audio', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
         '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
         '--autoplay-policy=document-user-activation-required', // as on a desktop, whatever headless does by default
         ...(gpu ? [] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), // the same pictures on every machine
-        '--window-size=800,600', 'about:blank',
+        '--window-size=800,600', ...args, 'about:blank',
     ], { stdio: 'ignore' });
     const gone = new Promise((resolve) => browser.once('exit', resolve));
     const close = async () => {
         browser.kill();
         await gone;
-        rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+        // Its helper programs end a little later, and may still write there.
+        for (let i = 0; i < 50 && existsSync(profile); ++i) {
+            try {
+                rmSync(profile, { recursive: true, force: true });
+            } catch {
+                await wait(200);
+            }
+        }
     };
     try {
         const portFile = join(profile, 'DevToolsActivePort');
@@ -134,6 +142,18 @@ class Page {
             await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
         return result.value;
+    }
+
+    /** What the app's Lua returns for `code`, a function's body, as text (lua_runner.cppm). */
+    async lua(code) {
+        const answer = await this.run(`(() => {
+            const code = stringToNewUTF8(${JSON.stringify(code)});
+            const answer = UTF8ToString(Module._imlui_test_run(code));
+            _free(code);
+            return answer;
+        })()`);
+        if (/^error: |^no answer$/.test(answer)) throw new Error(`${code}: ${answer}`);
+        return answer;
     }
 
     /** Waits until `condition()` gives something, which it returns. */

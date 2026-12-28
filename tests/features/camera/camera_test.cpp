@@ -47,6 +47,58 @@ Stream::State& asked() {
     return state;
 }
 
+/// A browser's cameras: until its user allows one it lists one it knows nothing of, "default", and the one opened as
+/// that turns out to be `becomes`.
+struct Browser {
+    std::vector<Device> list{{.id = "default", .name = "Camera 1"}};
+    std::string becomes = "real";
+    Stream::Status status = Stream::Status::Asking;
+    std::vector<Device> opened{};
+    std::vector<Wish> wishes{};
+    int on = 0;
+    std::function<void(std::vector<Device>)> found{};
+
+    void allow(std::vector<Device> all) {
+        list = std::move(all);
+        status = Stream::Status::Running;
+        found(list);
+    }
+};
+
+class BrowserStream final : public Stream {
+public:
+    BrowserStream(Browser& browser, bool known) : m_browser{browser}, m_known{known} { ++browser.on; }
+    ~BrowserStream() override { --m_browser.on; }
+    [[nodiscard]] State state() const override {
+        State state{.status = m_browser.status, .width = 16, .height = 12};
+        if (!m_known && state.status == Status::Running) state.device = m_browser.becomes;
+        return state;
+    }
+    video::MovingPicture present(int) override { return {}; }
+
+private:
+    Browser& m_browser;
+    bool m_known;
+};
+
+class BrowserBackend final : public Backend {
+public:
+    explicit BrowserBackend(Browser& browser) : m_browser{browser} {}
+    void watch(std::function<void(std::vector<Device>)> found) override {
+        m_browser.found = std::move(found);
+        m_browser.found(m_browser.list);
+    }
+    std::unique_ptr<Stream> open(const Device& device, const Wish& wish) override {
+        m_browser.opened.push_back(device);
+        m_browser.wishes.push_back(wish);
+        return std::make_unique<BrowserStream>(m_browser, device.id != "default");
+    }
+    void shutdown() override { m_browser.found = {}; }
+
+private:
+    Browser& m_browser;
+};
+
 class CameraTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -118,6 +170,7 @@ protected:
     }
 
     std::shared_ptr<FakeCameras> fake = std::make_shared<FakeCameras>();
+    Browser browser;
     imlui::testing::RasterImage shot;
     imlui::testing::HeadlessFrame m_h{imlui::testing::HeadlessFrame::Options{
         .width = 400,
@@ -515,6 +568,63 @@ TEST_F(CameraTest, ASystemThatAsksItselfWhenACameraIsOpenedIsWaitedFor) {
     m_h.advanceTime(60);
     frames(3);
     check("c.status == 'denied' and #told == 1"); // not asked again by itself
+}
+
+TEST_F(CameraTest, ACameraNamedOnceItIsAllowedStaysOn) {
+    setBackend(std::make_unique<BrowserBackend>(browser));
+    run(R"(c = Camera { width = 80, onStatusChanged = function(self, s) told[#told + 1] = s end }
+           d = Camera { width = 80 }; root = Column { c, d })");
+    ASSERT_TRUE(until("c.status == 'asking' and d.status == 'asking'"));
+    check("cameras()[1].name == 'Camera 1' and c.currentDevice == 'default'");
+    browser.allow({{.id = "other", .name = "Other"}, {.id = "real", .name = "Real"}});
+    ASSERT_TRUE(until("c.status == 'running' and d.status == 'running'"));
+    frames(5);
+    check("c.currentDevice == 'real' and d.currentDevice == 'real' and cameras()[2].name == 'Real'");
+    EXPECT_EQ(browser.opened.size(), 1u); // the user isn't asked again
+    // One that is wanted by its id now shares it.
+    run("e = Camera { 'real', width = 80 }; root = Column { c, d, e }");
+    ASSERT_TRUE(until("e.status == 'running'"));
+    EXPECT_EQ(browser.opened.size(), 1u);
+    // On again after the background: the one it was.
+    setForeground(false);
+    EXPECT_EQ(browser.on, 0);
+    setForeground(true);
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'real'"));
+    ASSERT_EQ(browser.opened.size(), 2u);
+    EXPECT_EQ(browser.opened.back().id, "real");
+    check("table.concat(told, ' ') == 'asking running'");
+}
+
+TEST_F(CameraTest, FrontAndBackAreToldApartOnceTheyAreKnown) {
+    setBackend(std::make_unique<BrowserBackend>(browser));
+    run("c = Camera { 'back', width = 80 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'asking'"));
+    EXPECT_EQ(browser.opened.back().facing, Facing::Back); // what to ask the browser for
+    run("d = Camera { 'front', width = 80 }; root = Column { c, d }");
+    ASSERT_TRUE(until("d.status == 'asking'"));
+    EXPECT_EQ(browser.opened.size(), 1u);
+    browser.allow({{.id = "selfie", .facing = Facing::Front}, {.id = "real", .facing = Facing::Back}});
+    ASSERT_TRUE(until("d.currentDevice == 'selfie' and d.status == 'running'"));
+    check("c.currentDevice == 'real' and c.status == 'running'");
+    ASSERT_EQ(browser.opened.size(), 2u);
+    EXPECT_EQ(browser.opened.back().id, "selfie");
+    EXPECT_EQ(browser.on, 2);
+}
+
+TEST_F(CameraTest, ACameraWithoutFormatsIsOpenedAgainForAnotherWish) {
+    browser.list = {{.id = "real", .name = "Real"}};
+    browser.status = Stream::Status::Running;
+    setBackend(std::make_unique<BrowserBackend>(browser));
+    run("c = Camera { resolution = { width = 640, height = 480 } }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("c.resolution = { width = 1280, height = 720 }");
+    ASSERT_TRUE(until([&] { return browser.opened.size() == 2; }, "opened again"));
+    EXPECT_EQ(browser.wishes.back(), (Wish{.width = 1280, .height = 720}));
+    EXPECT_EQ(browser.on, 1);
+    run("c.resolution = { width = 1280, height = 720 }"); // the same
+    frames(5);
+    EXPECT_EQ(browser.opened.size(), 2u);
+    check("c.status == 'running'");
 }
 
 // ---- what goes wrong

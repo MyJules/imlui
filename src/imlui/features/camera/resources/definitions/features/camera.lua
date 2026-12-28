@@ -13,7 +13,7 @@
 ---One of the system's cameras.
 ---@class CameraDevice
 ---@field id string What `Camera`'s `device` takes. It stays the same between runs, so an app may keep it.
----@field name string For the user to read; `""` when the system doesn't tell (a browser, before the user allowed the camera).
+---@field name string For the user to read; in a browser `"Camera 1"` until its user allowed a camera, and `""` when the system doesn't tell.
 ---@field facing "front"|"back"|"unknown" Where it looks: from a phone's screen, from its back, or not known (a desktop's).
 ---@field formats CameraFormat[] The sizes and rates it has, smallest first; empty when the system doesn't tell.
 

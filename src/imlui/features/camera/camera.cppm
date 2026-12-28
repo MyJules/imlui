@@ -364,10 +364,7 @@ const Device* Camera::wantedDevice() {
         if (!m_failed) set(&Camera::m_status, Status::Starting, "status");
         return nullptr;
     }
-    // The one that is on stays, also when another comes before it in the list.
-    if (m_use)
-        if (const Device* const current = chooseDevice(*all, m_use->id())) return current;
-    const Device* const device = chooseDevice(*all, m_device);
+    const Device* const device = m_use ? keepDevice(*all, m_device, m_use->id()) : chooseDevice(*all, m_device);
     if (!device) stand(Status::Missing, all->empty() ? "there is no camera" : "there is no camera '" + m_device + "'");
     return device;
 }
@@ -387,10 +384,13 @@ void Camera::follow(double now) {
             requestFrame();
             return;
         }
-        m_facing = device->facing;
-        m_use = std::make_unique<CameraUse>(*device, wish());
-        set(&Camera::m_currentDevice, device->id, "currentDevice");
+        Device taken = *device;
+        if (taken.facing == Facing::Unknown) taken.facing = wantedFacing(m_device);
+        m_use = std::make_unique<CameraUse>(taken, wish());
     }
+    // In each tick: a browser tells which camera it is, and where it looks, once it is allowed.
+    m_facing = device->facing;
+    set(&Camera::m_currentDevice, device->id, "currentDevice");
     m_use->setWish(wish());
     followStream(now);
 }

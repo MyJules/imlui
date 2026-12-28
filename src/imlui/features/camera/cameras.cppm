@@ -50,6 +50,7 @@ public:
     [[nodiscard]] Stream::State state() const;
     /// The picture to draw in this frame, the same for all that use the camera.
     [[nodiscard]] video::MovingPicture present(int maxTextureSize);
+    /// The camera's id: another one than it was taken with, once that is known (Stream::State::device).
     [[nodiscard]] const std::string& id() const;
 
 private:
@@ -90,6 +91,8 @@ struct SharedCamera {
     void follow();
     void open();
     void fail(Failure why);
+    /// Takes the id of the camera it turned out to be (Stream::State::device).
+    void identify();
     /// Whether the two wishes mean another format of this camera.
     [[nodiscard]] bool differ(const Wish& a, const Wish& b) const;
     static const Wish& wishOf(const CameraUse& use) { return use.m_wish; }
@@ -123,6 +126,11 @@ void SharedCamera::fail(Failure why) {
     if (!failure) failure = std::move(why);
 }
 
+void SharedCamera::identify() {
+    if (!stream) return;
+    if (std::string known = stream->state().device; !known.empty()) device.id = std::move(known);
+}
+
 bool SharedCamera::differ(const Wish& a, const Wish& b) const {
     if (device.formats.empty()) return a != b;
     return chooseFormat(device.formats, a) != chooseFormat(device.formats, b);
@@ -146,6 +154,8 @@ void SharedCamera::follow() {
 
 CameraUse::CameraUse(const Device& device, const Wish& wish) : m_camera{nullptr}, m_wish{wish} {
     auto& inUse = cameras().inUse;
+    for (const auto& camera : inUse)
+        camera->identify();
     const auto it =
         std::ranges::find_if(inUse, [&](const auto& c) { return c->device.id == device.id && !c->failure; });
     if (it == inUse.end()) {
@@ -201,7 +211,10 @@ video::MovingPicture CameraUse::present(int maxTextureSize) {
     return camera.picture;
 }
 
-const std::string& CameraUse::id() const { return m_camera->device.id; }
+const std::string& CameraUse::id() const {
+    m_camera->identify();
+    return m_camera->device.id;
+}
 
 void setBackend(std::unique_ptr<Backend> backend) {
     Cameras& all = cameras();

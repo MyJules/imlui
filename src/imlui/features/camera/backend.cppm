@@ -30,7 +30,7 @@ struct Format {
 
 struct Device {
     std::string id{};   ///< the system's; the same the next time the app runs, as long as the system says so
-    std::string name{}; ///< for the user to read; may be empty (a browser, before it is allowed)
+    std::string name{}; ///< for the user to read; may be empty
     Facing facing = Facing::Unknown;
     std::vector<Format> formats{}; ///< each once, by size, then rate; empty where the system doesn't tell
 
@@ -73,6 +73,9 @@ public:
         int height = 0;
         double frameRate = 0; ///< as the camera says; 0: it doesn't
         Failure failure{};
+        /// The camera's Device::id where it turned out to be another than the one opened (a browser tells the ids only
+        /// once its user allowed a camera): from when watch()'s list has it. Empty: the one opened.
+        std::string device{};
     };
 
     Stream() = default;
@@ -101,7 +104,7 @@ public:
     /// they are known, and again whenever they changed (one plugged in or out, names a browser tells once allowed).
     /// Called once.
     virtual void watch(std::function<void(std::vector<Device>)> found) = 0;
-    /// Turns `device` on, without waiting for it.
+    /// Turns `device` on, without waiting for it. Its `facing` is the one wanted where the list doesn't tell it.
     [[nodiscard]] virtual std::unique_ptr<Stream> open(const Device& device, const Wish& wish) = 0;
     /// The program ends, every Stream is gone: waits a moment for the cameras to be off, and `found` isn't called any
     /// more.
