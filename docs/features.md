@@ -23,7 +23,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
-| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 152 KB over `video` | Windows, Linux, Android, a browser | `video` |
+| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 182 KB over `video` | Windows, Linux, Android, a browser | `video` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -60,8 +60,8 @@ picker; Windows' "all of them" is from before.
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
-browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 152 KB to what `video` does, on
-Android 136 KB, on the web 66 KB.
+browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 182 KB to what `video` does, on
+Android 156 KB, on the web 84 KB.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
