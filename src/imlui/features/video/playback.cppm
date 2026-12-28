@@ -6,11 +6,10 @@ export module imlui.features.video.playback;
 
 import std;
 
-import imgui;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
-import imlui.image.shader_picture;
+import imlui.features.video.picture_draw;
 
 export namespace imlui::video {
 
@@ -32,14 +31,7 @@ public:
         std::optional<std::size_t> soundTrack{}; ///< setSoundTrack()
         DecoderChoice decoder = DecoderChoice::Auto; ///< setDecoder()
     };
-    struct Picture {
-        ImTextureRef texture{}; ///< good for this frame
-        Rotation rotation = Rotation::None;
-        bool shown = false; ///< false: there is none yet
-        /// What `texture` is drawn with, given `constants`; null: it is RGB.
-        const ShaderPicture* shader = nullptr;
-        ShaderPicture::Constants constants{};
-    };
+    using Picture = MovingPicture;
 
     Playback() = default;
     virtual ~Playback() = default;

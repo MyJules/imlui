@@ -22,6 +22,7 @@ import imlui.features.video.frame;
 import imlui.features.video.full_screen;
 import imlui.features.video.language;
 import imlui.features.video.picture;
+import imlui.features.video.picture_draw;
 import imlui.features.video.picture_object;
 import imlui.features.video.picture_store;
 import imlui.features.video.playback;
@@ -30,7 +31,6 @@ import imlui.features.video.subtitle_view;
 import imlui.features.video.subtitles;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
-import imlui.image.shader_picture;
 import imlui.lua.errors;
 import imlui.lua.resources;
 import imlui.resources;
@@ -314,7 +314,7 @@ constexpr double cueLeastWait = 0.001;
 /// The base a relative source resolves against without `__base` (an element made outside a script).
 constexpr std::string_view videoDefaultBase = "app:/";
 
-/// The quads a Video draws, kept from frame to frame as Image's.
+/// The quads of a poster, kept from frame to frame as Image's.
 std::vector<ImageQuad> videoQuads;
 
 bool isUrl(std::string_view source) {
@@ -352,35 +352,6 @@ std::expected<MediaSource, std::string> findMedia(const Resources* resources, st
 
 /// The bar of a full screen's controls keeps this much around them (dp).
 constexpr float barPadding = 12.0f;
-
-/// The point of the stored picture seen at `uv` of the upright one.
-ImVec2 inStored(ImVec2 uv, Rotation rotation) {
-    switch (rotation) {
-    case Rotation::None: break;
-    case Rotation::Clockwise90: return {uv.y, 1.0f - uv.x};
-    case Rotation::Clockwise180: return {1.0f - uv.x, 1.0f - uv.y};
-    case Rotation::Clockwise270: return {1.0f - uv.y, uv.x};
-    }
-    return uv;
-}
-
-/// AddImageRounded, for a picture that is turned.
-void drawTurned(ImDrawList* dl, ImTextureRef texture, const ImageQuad& q, Rotation rotation, ImU32 color,
-                float radius) {
-    dl->PushTexture(texture);
-    const int first = dl->VtxBuffer.Size;
-    dl->PathRect(q.min, q.max, radius);
-    dl->PathFillConvex(color);
-    const ImVec2 size{q.max.x - q.min.x, q.max.y - q.min.y};
-    for (int i = first; i < dl->VtxBuffer.Size; ++i) {
-        ImDrawVert& v = dl->VtxBuffer[i];
-        // Clamped: the antialiased edge lies half a pixel outside.
-        const float x = std::clamp((v.pos.x - q.min.x) / size.x, 0.0f, 1.0f);
-        const float y = std::clamp((v.pos.y - q.min.y) / size.y, 0.0f, 1.0f);
-        v.uv = inStored({q.uvMin.x + x * (q.uvMax.x - q.uvMin.x), q.uvMin.y + y * (q.uvMax.y - q.uvMin.y)}, rotation);
-    }
-    dl->PopTexture();
-}
 
 /// A cue's lines after each other, for a terminal's one line.
 std::string oneLine(std::string cue) {
@@ -1021,13 +992,14 @@ void Video::drawPicture(const imlui::Frame& frame, ImVec2 pos, ImVec2 size, Fill
         return;
     }
     if (!picture.shown) return;
-    placeImage(pos, size, {static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)}, frame.dp(1.0f),
-               fillMode, videoQuads);
-    const float radius = videoQuads.size() == 1 ? rounding : 0.0f;
-    if (picture.shader) picture.shader->begin(*dl, picture.constants);
-    for (const ImageQuad& q : videoQuads)
-        drawTurned(dl, picture.texture, q, picture.rotation, color.u32(), radius);
-    if (picture.shader) ShaderPicture::end(*dl);
+    drawMovingPicture(*dl, picture,
+                      {.pos = pos,
+                       .size = size,
+                       .natural = {static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)},
+                       .scale = frame.dp(1.0f),
+                       .fillMode = fillMode,
+                       .rounding = rounding},
+                      color.u32());
 }
 
 void Video::renderControls(const imlui::Frame& frame, float width) {
