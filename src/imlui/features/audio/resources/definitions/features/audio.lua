@@ -1,8 +1,8 @@
 ---@meta imlui_feature_audio
 -- The audio feature's editor definitions (imlui_add_app's FEATURES audio): written next to imlui.lua as
 -- feature_audio.lua by the Lua definitions step when the program links the feature. Shipped with the feature's files
--- as imlui:/definitions/features/audio.lua. The AudioPlayer element's own fields and props are in types.lua, generated
--- from the program's registered types (AudioPlayer among them when the feature is linked).
+-- as imlui:/definitions/features/audio.lua. The AudioPlayer and Microphone elements' own fields and props are in
+-- types.lua, generated from the program's registered types (these among them when the feature is linked).
 
 ---How `playSound` plays a sound.
 ---@class PlaySoundOptions
@@ -80,10 +80,34 @@ audio = {}
 ---@return AudioOutput[]
 function audio.outputs() end
 
+---One of the system's microphones.
+---@class MicrophoneDevice
+---@field id string What `Microphone`'s `device` takes. It stays the same between runs, so an app may keep it.
+---@field name string For the user to read; in a browser `"Microphone 1"` until its user allowed a microphone.
+---@field default boolean Whether it is the system's default one.
+
+---The system's microphones, and whether they are known yet: the first call starts to look for them, without turning one
+---on, and gives an empty list. A binding follows the list; the table stays the same until it changes.
+---
+---Needs `FEATURES audio` (docs/features.md).
+---@return MicrophoneDevice[] microphones
+---@return boolean known
+function microphones() end
+
+---Calls `fn()` once the microphones are known, and whenever one is plugged in or out (`microphones()` then lists them).
+---Scoped like onFrame. Returns a function that removes it.
+---
+---Needs `FEATURES audio` (docs/features.md).
+---@param fn fun()
+---@return fun() stop
+function onMicrophonesChanged(fn) end
+
 ui.playSound = playSound
 ui.preloadSound = preloadSound
 ui.onAudioDevicesChanged = onAudioDevicesChanged
 ui.audio = audio
+ui.microphones = microphones
+ui.onMicrophonesChanged = onMicrophonesChanged
 
 ---@class imlui.native
 ---@field audioLoad fun(bytes: string, name: string, stream: boolean?): integer?, string? A sound from a file's bytes; nil and the message when it isn't one.
@@ -106,3 +130,6 @@ ui.audio = audio
 ---@field audioFollowClock fun() Tests: no output device; the app's clock moves the sounds. A UI test starts so.
 ---@field audioOffline fun(on: boolean) Tests: no output device; audioRenderOffline mixes instead.
 ---@field audioRenderOffline fun(frames: integer): number, number Tests: mixes `frames` frames (48 kHz) offline; the peaks of the left and right channels.
+---@field microphoneDevices fun(): MicrophoneDevice[]? The microphones, nil while they aren't known: starts to look for them.
+---@field microphoneVersion fun(): integer How often the list changed; 0 until it is known.
+---@field microphoneNone fun() Tests: there are no microphones here, so none is turned on. A UI test starts so.

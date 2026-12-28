@@ -619,6 +619,7 @@ int Engine::run() {
         endSetupWork();
         return 1;
     }
+    setScreenshotRun(!m_config.screenshot.empty());
     useBackendParts(m_backend->name); // what the linked features have for this backend (the system's file dialogs)
     {
         // However the loop leaves (an exception too), shutdown() tears down what it set up: the window (and with it the

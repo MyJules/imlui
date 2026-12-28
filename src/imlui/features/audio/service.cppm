@@ -295,14 +295,25 @@ std::optional<ma_device_id> idOf(const State& s, std::uint32_t key) {
 
 std::vector<Output> listOutputs(State& s) {
     if (s.offline || !startAudio(s)) return {};
-    ma_device_info* infos = nullptr;
-    ma_uint32 count = 0;
-    if (ma_context_get_devices(s.context.get(), &infos, &count, nullptr, nullptr) != MA_SUCCESS) return {};
-    std::vector<Output> out;
-    out.reserve(count);
-    for (ma_uint32 i = 0; i < count; ++i)
-        out.push_back(Output{.id = keyOf(s, infos[i].id), .name = infos[i].name, .isDefault = infos[i].isDefault != 0});
-    return out;
+    struct Listing {
+        State& state;
+        std::vector<Output> outputs;
+    } listing{.state = s, .outputs = {}};
+    // Not ma_context_get_devices(): it lists the inputs too, and on Android finds out whether there is one by turning
+    // the microphone on. There the listing ends at its one output, which comes first.
+    const ma_result r = ma_context_enumerate_devices(
+        s.context.get(),
+        [](ma_context* context, ma_device_type type, const ma_device_info* info, void* data) -> ma_bool32 {
+            auto& [state, outputs] = *static_cast<Listing*>(data);
+            if (type != ma_device_type_playback) return MA_TRUE;
+            outputs.push_back(
+                Output{.id = keyOf(state, info->id), .name = info->name, .isDefault = info->isDefault != 0});
+            const bool one = context->backend == ma_backend_aaudio || context->backend == ma_backend_opensl;
+            return one ? MA_FALSE : MA_TRUE;
+        },
+        &listing);
+    if (r != MA_SUCCESS) return {};
+    return std::move(listing.outputs);
 }
 
 void closeDevice(State& s) {

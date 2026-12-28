@@ -39,6 +39,13 @@ void useBackendParts(std::string_view name) {
         if (p.use && p.backend == name) p.use(true);
 }
 
+namespace {
+bool screenshotRun = false;
+} // namespace
+
+void setScreenshotRun(bool on) { screenshotRun = on; }
+bool isScreenshotRun() { return screenshotRun; }
+
 const FeaturePermission* linkedFeaturePermission(std::string_view name) {
     for (const LinkedFeature& f : linkedFeatures())
         for (const FeaturePermission& p : f.permissions)

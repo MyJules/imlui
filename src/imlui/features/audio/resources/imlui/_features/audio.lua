@@ -244,6 +244,68 @@ function ui.onAudioDevicesChanged(fn)
     end
 end
 
+--- dsl.deviceList(name, devices, version) -> list, onChanged: a kind of the system's devices as the DSL gives them, the
+--- microphones here and the cameras in the camera feature's part. `devices` is the native list, nil until it is known,
+--- and the first call starts to look; `version` how often it changed. `name` is the second function's, for messages.
+function dsl.deviceList(name, devices, version)
+    local list, listVersion = nil, -1 -- the list of that version, made once
+    local function all()
+        local now = version()
+        if list == nil or now ~= listVersion then
+            list = devices()
+            listVersion = version()
+        end
+        return list or {}, list ~= nil
+    end
+
+    local callbacks = {} -- records (see newRecord in the elements part)
+    dsl.callbackLists[#dsl.callbackLists + 1] = callbacks
+    local live = {}
+    local toldVersion = nil -- the last version the handlers know; nil: there were none
+    local function onChanged(fn)
+        if type(fn) ~= "function" then error(name .. ": a function expected, got " .. type(fn), 2) end
+        local rec = newRecord(fn)
+        addRecord(callbacks, rec)
+        if toldVersion == nil then toldVersion = version() end
+        all() -- looks for them from now on
+        return function()
+            dropRecord(rec)
+            removeFrom(callbacks, rec)
+        end
+    end
+    -- Each frame: whether they changed.
+    dsl.tickHooks[#dsl.tickHooks + 1] = function()
+        if toldVersion == nil then return end
+        local now = version()
+        if now == toldVersion then return end
+        toldVersion = now
+        local n = liveFns(callbacks, live)
+        local fns = table.move(live, 1, n, 1, {})
+        for i = 1, n do
+            callReporting(fns[i])
+            live[i] = nil
+        end
+    end
+    return all, onChanged
+end
+
+--- microphones(): the system's microphones, `{ id, name, default }` each, and whether they are known yet: the first call
+--- starts to look for them, without turning one on, and gives an empty list. The same table until they change.
+--- onMicrophonesChanged(fn): calls fn() once they are known, and whenever one is plugged in or out. Scoped like onFrame.
+--- Returns a function that removes it.
+ui.microphones, ui.onMicrophonesChanged =
+    dsl.deviceList("onMicrophonesChanged", native.microphoneDevices, native.microphoneVersion)
+
+--- Microphone { "default" }: a microphone that is on, and its level (src/imlui/features/audio/microphone.cppm).
+local microphone = ui.element("Microphone")
+-- What the element writes back when it changes: these until then, so a script reads them at once.
+local microphoneDefaults = { status = "off", currentDevice = "", level = 0 }
+function ui.Microphone(props)
+    if type(props) ~= "table" then props = { props } end
+    for k, v in pairs(microphoneDefaults) do rawset(props, k, v) end
+    return (microphone(props)) -- (not a tail call: a dev build's check of the props looks for the caller's frame)
+end
+
 -- Each frame: the voices that ended (their handles' onEnded), and whether the devices changed.
 dsl.tickHooks[#dsl.tickHooks + 1] = function()
     local ended = native.audioTakeEnded()

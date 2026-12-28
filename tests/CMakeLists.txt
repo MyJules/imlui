@@ -339,7 +339,12 @@ imlui_add_feature_tests(imlui_feature_charts_tests FEATURE charts SKINS material
                         SOURCES features/charts/charts_test.cpp LINKS imlui_test_support)
 imlui_add_feature_tests(imlui_feature_audio_tests FEATURE audio SKINS material fluent
                         SOURCES features/audio/audio_test.cpp features/audio/converter_test.cpp
-                                features/audio/time_stretch_test.cpp LINKS imlui_test_support)
+                                features/audio/time_stretch_test.cpp features/audio/microphone_test.cpp
+                        LINKS imlui_test_support)
+# Made-up microphones, never a real one: the system's come only with a window (imlui.features.audio.backends.gui), and
+# IMLUI_MICROPHONE=none shuts them out there too.
+target_sources(imlui_feature_audio_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
+                                                 FILES features/audio/fake_microphone.cppm)
 # The decoders' test files: a quarter second of a 440 Hz tone in each format, a few KB each.
 target_compile_definitions(imlui_feature_audio_tests PRIVATE
                            IMLUI_AUDIO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/audio/data")
@@ -658,6 +663,23 @@ if(ANDROID) # the phone's, as an app: its _apk
     set_target_properties(imlui_camera_host_app PROPERTIES EXCLUDE_FROM_ALL ON
                           LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/camera_host)
 endif()
+# And its microphones (microphone_host/main.cpp): the one that can turn a real microphone on.
+add_executable(imlui_microphone_host microphone_host/main.cpp)
+target_link_libraries(imlui_microphone_host PRIVATE imlui)
+imlui_set_features(imlui_microphone_host audio)
+imlui_set_skins(imlui_microphone_host material)
+imlui_set_warnings(imlui_microphone_host)
+imlui_set_hardening(imlui_microphone_host)
+imlui_add_resources(imlui_microphone_host microphone_host/resources.lua EMBED ON)
+if(ANDROID)
+    imlui_add_app(imlui_microphone_host_app microphone_host/main.cpp BACKENDS gui SKINS material FEATURES audio
+                  PERMISSIONS microphone PACKAGE org.imlui.microphonehost LABEL "imlui microphone")
+    imlui_set_warnings(imlui_microphone_host_app)
+    imlui_set_hardening(imlui_microphone_host_app)
+    imlui_add_resources(imlui_microphone_host_app microphone_host/resources.lua EMBED ON)
+    set_target_properties(imlui_microphone_host_app PROPERTIES EXCLUDE_FROM_ALL ON
+                          LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/microphone_host)
+endif()
 imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tests
                    imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
@@ -666,6 +688,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
                    imlui_feature_video_tests imlui_feature_camera_tests imlui_camera_host
+                   imlui_microphone_host
                    imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
