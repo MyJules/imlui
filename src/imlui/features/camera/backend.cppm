@@ -1,0 +1,111 @@
+// What the Camera element needs of a system's cameras: a list of them that follows what is plugged in, and pictures
+// from one of them. A Backend is chosen when the app gets its window (backends/gui.cppm), or by a test
+// (imlui.features.camera.cameras, setBackend()).
+//
+// Two ways to write one, by what the system has:
+//  * calls that block (Windows, Linux, the tests' made-up camera): a Driver, which imlui.features.camera.driver_backend
+//    runs on threads of its own;
+//  * callbacks, or a picture that isn't in the app's memory (Android, a browser): a Backend itself. Its Stream is a
+//    FrameStream (imlui.features.camera.frame_stream) where frames come in memory, whose sink takes them on any thread,
+//    or one of its own.
+export module imlui.features.camera.backend;
+
+import std;
+
+import imlui.features.video.picture_draw;
+
+export namespace imlui::camera {
+
+/// Where a camera looks: of a phone, from its screen or its back.
+enum class Facing { Unknown, Front, Back };
+
+/// A size and a rate a camera can give, as it gives them: a phone's are wider than high however it is held.
+struct Format {
+    int width = 0;
+    int height = 0;
+    double frameRate = 0; ///< pictures a second
+
+    bool operator==(const Format&) const = default;
+};
+
+struct Device {
+    std::string id{};   ///< the system's; the same the next time the app runs, as long as the system says so
+    std::string name{}; ///< for the user to read; may be empty (a browser, before it is allowed)
+    Facing facing = Facing::Unknown;
+    std::vector<Format> formats{}; ///< each once, by size, then rate; empty where the system doesn't tell
+
+    bool operator==(const Device&) const = default;
+};
+
+/// What an element asks of a camera. A wish: the camera gives what is nearest (imlui.features.camera.formats).
+struct Wish {
+    int width = 0; ///< 0, as `height`: any
+    int height = 0;
+    double frameRate = 0; ///< 0: any
+
+    bool operator==(const Wish&) const = default;
+};
+
+/// Why a camera gives no pictures.
+enum class Problem {
+    Failed,    ///< none of the others
+    Busy,      ///< another app has it
+    Unplugged, ///< it was there and is gone
+    Denied,    ///< the user or the system's settings don't allow it
+};
+struct Failure {
+    Problem problem = Problem::Failed;
+    std::string message{};
+};
+
+/// A camera that is on, or about to be. Its destructor turns it off, without waiting for that. Main thread.
+class Stream {
+public:
+    enum class Status {
+        Asking,   ///< the system asks the user (a browser does when a camera is opened)
+        Starting, ///< no picture yet
+        Running,
+        Failed, ///< `failure`; it stays so
+    };
+    struct State {
+        Status status = Status::Starting;
+        int width = 0; ///< of its pictures, upright; 0 before the first
+        int height = 0;
+        double frameRate = 0; ///< as the camera says; 0: it doesn't
+        Failure failure{};
+    };
+
+    Stream() = default;
+    virtual ~Stream() = default;
+    Stream(const Stream&) = delete;
+    Stream& operator=(const Stream&) = delete;
+
+    /// A change of it asks for a frame (requestFrame()).
+    [[nodiscard]] virtual State state() const = 0;
+    /// The newest picture, to draw in this frame. Called once in a frame that shows it. `maxTextureSize`: the longest
+    /// side of the renderer's textures, 0: not known.
+    virtual video::MovingPicture present(int maxTextureSize) = 0;
+};
+
+/// A system's cameras. Main thread.
+class Backend {
+public:
+    Backend() = default;
+    virtual ~Backend() = default;
+    Backend(const Backend&) = delete;
+    Backend& operator=(const Backend&) = delete;
+
+    /// Why there never are cameras here; empty: there may be.
+    [[nodiscard]] virtual std::string unsupported() const { return {}; }
+    /// Starts to look for cameras, without turning one on. `found` is called on the main thread with all there are once
+    /// they are known, and again whenever they changed (one plugged in or out, names a browser tells once allowed).
+    /// Called once.
+    virtual void watch(std::function<void(std::vector<Device>)> found) = 0;
+    /// Turns `device` on, without waiting for it.
+    [[nodiscard]] virtual std::unique_ptr<Stream> open(const Device& device, const Wish& wish) = 0;
+    /// The program ends, every Stream is gone: waits a moment for the cameras to be off, and `found` isn't called any
+    /// more.
+    virtual void shutdown() = 0;
+};
+
+} // namespace imlui::camera

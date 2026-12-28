@@ -66,6 +66,9 @@ install(TARGETS imlui_ext_lua imlui_ext_imgui imlui_ext_imgui_sdl SDL3-static SD
         EXPORT imluiTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui
 )
+if(TARGET imlui_ext_sdl_camera) # not on every platform (external/CMakeLists.txt); only the feature's library uses it
+    install(TARGETS imlui_ext_sdl_camera EXPORT imluiTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui)
+endif()
 # GoogleTest, for a skin test program (imlui_add_skin_tests): imlui's own copy, not one the project brought (an
 # INTERFACE target over it, which an install can't carry).
 get_target_property(_imlui_gtest_type imlui_ext_gtest TYPE)

@@ -725,7 +725,11 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     imlui's own decoder of sound; subtitles, whole, cut short anywhere and with 20,000 random changes; pictures taken; the platform's decoder on clips of a few KB, HDR and a cut among them, how they were made in `data/README.md`, skipped where the system
     has no decoder for one, on Linux without FFmpeg ([with one that isn't installed](#building-on-linux)); on Windows
     all of those on the GPU and in software, and `GpuDecoder.*`: the same pictures from both, and the fallback, with devices
-    that aren't there, aren't a GPU or are lost on the way (`gpu_device.cppm`), skipped without a GPU that decodes H.264; where an Android codec's buffer has its picture, on every machine). A feature
+    that aren't there, aren't a GPU or are lost on the way (`gpu_device.cppm`), skipped without a GPU that decodes H.264; where an Android codec's buffer has its picture, on every machine),
+    `imlui_feature_camera_tests` (`tests/features/camera/`: which format a wish takes, each raw layout and Motion JPEG to
+    its colors, SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
+    `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
+    busy, unplugged, stalled, refused, turned; [no real one](#a-real-camera)). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
     skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the
@@ -734,7 +738,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
     `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
     files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker`, `ColorPicker`, `Table`, `TreeNode`, `DockSpace`,
-    `KeyHints` or `Video` type
+    `KeyHints`, `Video` or `Camera` type
     (but `dateLocale()` works), a `Window` with `dock` floating, each known feature's Lua name raising the "isn't
     linked in this program" error at the
     caller's line, naming the feature and the `FEATURES` line to add, and a theme setting `charts.lineWidth` applied
@@ -745,7 +749,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
     `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`,
-    `twemoji`, `textshaping`, `video`; for audio also miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
+    `twemoji`, `textshaping`, `video`, `camera`; for the camera also SDL's camera drivers, for audio miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
     appear in its own test program's map (so the check can't pass by matching nothing). The calendar's namespace is
     the core date model's (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each
     ABI spells them.
@@ -1010,6 +1014,18 @@ adb shell cat /sdcard/Android/data/org.imlui.videotests/files/tests.txt     # "e
 
 A test that reads the log takes it with `imlui.test.log_capture`: on Android it goes to logcat, not to stderr. With
 several devices `adb -s <serial>` picks one.
+
+### A real camera
+
+No test opens one: the camera feature's have made-up cameras, and its part for a window isn't in them. One program,
+built with the tests and run by none, shows the computer's own:
+
+```sh
+build/clang-debug/bin/imlui_camera_host                 # lists the cameras and their formats, none is turned on
+build/clang-debug/bin/imlui_camera_host on 5            # the first one's picture for 5 seconds: its light goes on
+```
+
+`SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
 
 ### Browser tests
 
@@ -1338,7 +1354,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `video.pictures` (the pictures taken that a script holds), `listModel.listeningStates`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `video.pictures` (the pictures taken that a script holds), `camera.inUse` (the cameras elements use) and `camera.threads` (one per camera that is on, or not done yet, and the one that looks for them), `listModel.listeningStates`,
 `saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.propNames`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
 `lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
 store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
@@ -1475,8 +1491,8 @@ clang-debug` for those on a desktop.
 
 The binary-size work ([Architecture](architecture.md#binary-size), [Optional features](features.md)) is kept by a
 check, not by memory: `tests/size/` builds the smallest app (`probe.cpp`, made by `imlui_add_app` with Material and
-its icons) fifteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
-(`imlui_size_<feature>`) and with all thirteen (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
+its icons) sixteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
+(`imlui_size_<feature>`) and with all fourteen (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
 against `tests/size/budget.cmake`: the core's and the full program's bytes, and what each feature adds to the core.
 
 - It fails when one is heavier than its budget by more than the margin: 1% for the core and the full program (at
@@ -1649,6 +1665,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_LUA_DEFS=<dir>` | Write the Lua language-server definitions into `<dir>` and exit instead of running (`EngineConfig::luaDefinitions`, read by `defaultConfig`, like the option `--lua-defs <dir>`, which wins; on Windows read in UTF-16, so any folder name works). See [Editor support](extending.md#editor-support-lua-definitions). |
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
 | `IMLUI_VIDEO_DECODING=software` | Every [`Video`](features.md#video) as if its `decoder` were `"software"`, whatever it says: none is decoded on the GPU (Windows, Linux; on Android as far as Android has a software decoder for it; nothing in a browser). To tell whether a problem is the GPU's. The log says what decodes each one. |
+| `IMLUI_CAMERA=none` | The app finds no cameras ([camera](features.md#camera)): for a run that mustn't turn one on (a screenshot of an app that shows a `Camera`). |
 | `IMLUI_STARTUP_TIMES=1` | Log the [startup timeline](#startup-timeline): each phase from the process's start to the first frame on screen, with its time and the private bytes after it, then the memory before the window opened and 3 s after it did (`imlui.platform.startup`). Any build. |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |

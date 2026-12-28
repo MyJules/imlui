@@ -1,0 +1,263 @@
+// Cameras for the tests, without one: a Driver whose cameras are plugged in and out, are busy, stall and fail as the
+// test says, and give pictures the test can recognize, in the raw layouts webcams have. What runs it is the real
+// thing: imlui.features.camera.driver_backend's threads, the queue, the presenter.
+export module imlui.test.fake_camera;
+
+import std;
+
+import imlui.features.camera.backend;
+import imlui.features.camera.driver_backend;
+import imlui.features.camera.formats;
+import imlui.features.camera.raw_picture;
+import imlui.features.video.frame;
+import imlui.image.encode;
+
+export namespace imlui::test {
+
+/// The left half of each picture and its right half, by how bright they are.
+inline constexpr std::uint8_t leftLuma = 60;
+inline constexpr std::uint8_t rightLuma = 180;
+
+/// One camera, as the test sets it up and sees what became of it.
+struct FakeCamera {
+    camera::Device device{};
+    camera::RawLayout layout = camera::RawLayout::Nv12;
+    video::Rotation rotation = video::Rotation::None;
+    std::optional<camera::Problem> refuses{}; ///< open() fails with it
+    std::optional<camera::Problem> fails{};   ///< the next read() does
+    bool stalls = false;                      ///< read() gives nothing until it is cancelled
+    bool deaf = false;                        ///< and isn't when it is
+    bool flat = false;                        ///< every picture is `leftLuma` all over
+    std::optional<camera::Format> becomes{};  ///< its pictures' size changes to this one
+
+    int opened = 0; ///< times it was turned on
+    int on = 0;     ///< 1 while it is; more would be a mistake
+    int most = 0;   ///< the most `on` was
+    int pictures = 0;
+    camera::Format format{}; ///< the one it was opened with
+    std::thread::id openedOn{};
+    std::thread::id closedOn{};
+};
+
+/// The computer. Everything under the mutex.
+class FakeCameras {
+public:
+    /// Plugs one in.
+    void plug(FakeCamera camera);
+    void unplug(const std::string& id);
+    /// Changes a camera, or reads it.
+    template <class F>
+    auto with(const std::string& id, F&& f) {
+        const std::scoped_lock lock{m_mutex};
+        FakeCamera& camera = m_all.at(id);
+        if constexpr (std::is_void_v<std::invoke_result_t<F, FakeCamera&>>) {
+            f(camera);
+            m_wake.notify_all();
+        } else {
+            return f(camera);
+        }
+    }
+    [[nodiscard]] int on(const std::string& id) {
+        return with(id, [](const FakeCamera& c) { return c.on; });
+    }
+    /// How often it was looked for cameras.
+    [[nodiscard]] int listings();
+    /// From now on: the list isn't ready until it is let go.
+    void holdList(bool hold);
+
+    [[nodiscard]] static std::unique_ptr<camera::Backend> backend(std::shared_ptr<FakeCameras> cameras);
+
+private:
+    friend class FakeDriver;
+    friend class FakeReader;
+
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::map<std::string, FakeCamera> m_all; ///< the unplugged ones too, for what became of them
+    std::vector<std::string> m_plugged;      ///< in the order they were
+    int m_changes = 0;
+    int m_listings = 0;
+    bool m_listHeld = false;
+};
+
+/// A picture of that size in `layout`: rows without padding, or for a JPEG the file.
+[[nodiscard]] std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
+                                                std::uint8_t right);
+
+} // namespace imlui::test
+
+module :private;
+
+namespace imlui::test {
+
+std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
+                                  std::uint8_t right) {
+    using camera::RawLayout;
+    const auto w = static_cast<std::size_t>(width);
+    const auto h = static_cast<std::size_t>(height);
+    const auto luma = [&](std::size_t x) { return x < w / 2 ? left : right; };
+    std::vector<std::uint8_t> out;
+    for (std::size_t y = 0; y < h; ++y) {
+        for (std::size_t x = 0; x < w; ++x) {
+            out.push_back(luma(x));
+            if (layout == RawLayout::Yuy2) out.push_back(128);
+            if (layout == RawLayout::Rgba || layout == RawLayout::MotionJpeg)
+                out.insert(out.end(), {luma(x), luma(x), 0});
+        }
+    }
+    if (layout == RawLayout::MotionJpeg) return encodeJpeg(width, height, out, 100);
+    if (layout == RawLayout::Nv12 || layout == RawLayout::I420 || layout == RawLayout::Yv12)
+        out.resize(out.size() + (w + 1) / 2 * ((h + 1) / 2) * 2, 128); // gray
+    return {std::from_range, std::as_bytes(std::span{out})};
+}
+
+void FakeCameras::plug(FakeCamera camera) {
+    const std::scoped_lock lock{m_mutex};
+    const std::string id = camera.device.id;
+    std::erase(m_plugged, id);
+    m_plugged.push_back(id);
+    m_all.insert_or_assign(id, std::move(camera));
+    ++m_changes;
+    m_wake.notify_all();
+}
+
+void FakeCameras::unplug(const std::string& id) {
+    const std::scoped_lock lock{m_mutex};
+    std::erase(m_plugged, id);
+    ++m_changes;
+    m_wake.notify_all();
+}
+
+int FakeCameras::listings() {
+    const std::scoped_lock lock{m_mutex};
+    return m_listings;
+}
+
+void FakeCameras::holdList(bool hold) {
+    const std::scoped_lock lock{m_mutex};
+    m_listHeld = hold;
+    m_wake.notify_all();
+}
+
+camera::Failure failureOf(camera::Problem problem) {
+    switch (problem) {
+    case camera::Problem::Busy: return {problem, "another app uses the camera"};
+    case camera::Problem::Unplugged: return {problem, "the camera was unplugged"};
+    case camera::Problem::Denied: return {problem, "the system doesn't allow the camera"};
+    case camera::Problem::Failed: break;
+    }
+    return {problem, "the camera failed"};
+}
+
+class FakeReader final : public camera::Reader {
+public:
+    FakeReader(std::shared_ptr<FakeCameras> cameras, std::string id)
+        : m_cameras{std::move(cameras)}, m_id{std::move(id)} {}
+    ~FakeReader() override {
+        const std::scoped_lock lock{m_cameras->m_mutex};
+        FakeCamera& own = m_cameras->m_all.at(m_id);
+        own.closedOn = std::this_thread::get_id();
+        if (m_on) --own.on;
+    }
+
+    std::expected<double, camera::Failure> open(const camera::Wish& wish) override {
+        const std::scoped_lock lock{m_cameras->m_mutex};
+        FakeCamera& own = m_cameras->m_all.at(m_id);
+        own.openedOn = std::this_thread::get_id();
+        ++own.opened;
+        if (own.refuses) return std::unexpected{failureOf(*own.refuses)};
+        const std::optional<std::size_t> chosen = camera::chooseFormat(own.device.formats, wish);
+        if (!chosen) return std::unexpected{failureOf(camera::Problem::Failed)};
+        own.format = own.device.formats[*chosen];
+        own.most = std::max(own.most, ++own.on);
+        m_on = true;
+        return own.format.frameRate;
+    }
+
+    std::expected<void, camera::Failure> read(const std::function<void(const video::Frame&)>& take) override {
+        camera::RawPicture raw{.color = {.matrix = video::ColorMatrix::Bt601, .fullRange = true}};
+        video::Rotation rotation = video::Rotation::None;
+        std::uint8_t right = rightLuma;
+        {
+            std::unique_lock lock{m_cameras->m_mutex};
+            FakeCamera& own = m_cameras->m_all.at(m_id);
+            const auto gone = [&] { return !std::ranges::contains(m_cameras->m_plugged, m_id); };
+            // A picture a millisecond: the tests don't wait for a real camera's rate.
+            (void)m_cameras->m_wake.wait_for(lock, std::chrono::milliseconds{1}, [&] { return m_cancelled; });
+            m_cameras->m_wake.wait(lock, [&] { return (!own.stalls || (m_cancelled && !own.deaf)) || gone(); });
+            if (m_cancelled) return {};
+            if (gone()) return std::unexpected{failureOf(camera::Problem::Unplugged)};
+            if (own.fails) return std::unexpected{failureOf(*own.fails)};
+            const camera::Format shown = own.becomes.value_or(own.format);
+            raw.time = own.pictures++ / 1000.0;
+            raw.width = shown.width;
+            raw.height = shown.height;
+            raw.layout = own.layout;
+            rotation = own.rotation;
+            if (own.flat) right = leftLuma;
+        }
+        const std::vector<std::byte> pixels = fakePixels(raw.layout, raw.width, raw.height, leftLuma, right);
+        raw.bytes = pixels;
+        auto frame = camera::frameOf(raw);
+        if (!frame) return std::unexpected{camera::Failure{.message = frame.error()}};
+        frame->rotation = rotation;
+        take(*frame);
+        return {};
+    }
+
+    void cancel() override {
+        const std::scoped_lock lock{m_cameras->m_mutex};
+        m_cancelled = true;
+        m_cameras->m_wake.notify_all();
+    }
+
+private:
+    std::shared_ptr<FakeCameras> m_cameras;
+    std::string m_id;
+    bool m_cancelled = false; ///< under the cameras' mutex
+    bool m_on = false;
+};
+
+class FakeDriver final : public camera::Driver {
+public:
+    explicit FakeDriver(std::shared_ptr<FakeCameras> cameras) : m_cameras{std::move(cameras)} {}
+
+    std::vector<camera::Device> list() override {
+        std::unique_lock lock{m_cameras->m_mutex};
+        m_cameras->m_wake.wait(lock, [&] { return !m_cameras->m_listHeld || m_stopped; });
+        ++m_cameras->m_listings;
+        m_seen = m_cameras->m_changes;
+        std::vector<camera::Device> devices;
+        for (const std::string& id : m_cameras->m_plugged)
+            devices.push_back(m_cameras->m_all.at(id).device);
+        return devices;
+    }
+    bool waitForChange() override {
+        std::unique_lock lock{m_cameras->m_mutex};
+        m_cameras->m_wake.wait(lock, [&] { return m_stopped || m_cameras->m_changes != m_seen; });
+        return !m_stopped;
+    }
+    void stop() override {
+        const std::scoped_lock lock{m_cameras->m_mutex};
+        m_stopped = true;
+        m_cameras->m_wake.notify_all();
+    }
+    std::unique_ptr<camera::Reader> reader(const std::string& id) override {
+        {
+            const std::scoped_lock lock{m_cameras->m_mutex};
+            if (!std::ranges::contains(m_cameras->m_plugged, id)) return nullptr;
+        }
+        return std::make_unique<FakeReader>(m_cameras, id);
+    }
+
+private:
+    std::shared_ptr<FakeCameras> m_cameras;
+    int m_seen = 0; ///< under the cameras' mutex, as m_stopped
+    bool m_stopped = false;
+};
+
+std::unique_ptr<camera::Backend> FakeCameras::backend(std::shared_ptr<FakeCameras> cameras) {
+    return camera::driverBackend(std::make_shared<FakeDriver>(std::move(cameras)));
+}
+
+} // namespace imlui::test

@@ -677,6 +677,7 @@ using ImGui::IsItemDeactivatedAfterEdit;
 using ImGui::GetItemRectMin;
 using ImGui::GetItemRectMax;
 using ImGui::GetItemRectSize;
+using ImGui::IsRectVisible;
 using ImGui::IsMouseDown;
 using ImGui::IsAnyMouseDown;
 using ImGui::IsMouseClicked;

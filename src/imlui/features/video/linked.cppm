@@ -27,7 +27,7 @@ void mount(Resources& resources);
 /// Video in a program's list of linked features.
 inline constexpr LinkedFeature linkedFeature{
     .name = "video",
-    .permissions = {}, // the camera comes with the Camera element
+    .permissions = {},
     .shutdown = &shutdownHook,
     .packages = &packages,
     .mount = &mount,

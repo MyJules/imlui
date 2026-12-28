@@ -2865,6 +2865,7 @@ every field of a designated initializer):
 | `functions() -> span<const FeatureFunction>` | once per Lua state: each `{name, fn}` (a `lua::CFunction`) becomes `imlui.native.<name>`, wrapped so a C++ exception is a Lua error |
 | `newState()` | when a Lua state starts (a run, a reload): clear what a test injected |
 | `shutdown()` | when the Engine stops |
+| `foreground(there)` | when the app came back to the foreground (`true`) or went to the background |
 | `appIcon(png)` | when the window's icon is known (empty: none) |
 | `permissionBlocked(name) -> bool` | from `permission(name)` on the desktop: the feature knows the OS blocks it |
 | `packages()`, `mount(resources)` | with the library's own files: `imlui::embedded::imlui_feature_<name>::packages()` and `mount(resources)` |

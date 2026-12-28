@@ -170,6 +170,9 @@ struct LinkedFeature {
     /// (`Plot { id = "k_Plot", values = { 3, 1, 4 } },`), for the skin test kit's page of every registered type
     /// (SkinSwitch). Empty for a feature without elements.
     std::string_view sampleElements{};
+    /// The app left the foreground (false) or came back (true), on a phone: the one is the last that runs until the
+    /// other, so what mustn't go on meanwhile (a camera) stops here.
+    void (*foreground)(bool on) = nullptr;
 };
 
 /// The features this program links, in the order its build listed them (a feature after those it depends on). Defined
@@ -227,6 +230,7 @@ void mountLinkedFeatures(Resources& resources);
 /// The hooks, called for every linked feature that has one (LinkedFeature).
 void featuresNewState();
 void featuresShutdown();
+void featuresForeground(bool on);
 void featuresAppIcon(std::span<const std::byte> png);
 [[nodiscard]] bool featuresBlockPermission(std::string_view name);
 

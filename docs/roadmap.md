@@ -82,7 +82,7 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 5 built: two optional features, `video` (a [`Video`](elements.md#video) element that
+Planned (2026-12-24), steps 1 to 5 built and 6 on Windows and Linux: two optional features, `video` (a [`Video`](elements.md#video) element that
 plays files and URLs, on Windows, Linux, Android and the web) and `camera` (a `Camera` element: preview, photos,
 recording), the camera on top of the video feature.
 *Decided*:
@@ -187,8 +187,17 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **A server that doesn't answer in ranges**: a seek is refused and a loop opens the video again; the loop wasn't
      tried with FFmpeg.
    - **GStreamer** as a fallback, if it is asked for.
-6. **`Camera`, preview and devices**: the cameras listed, front and back, resolution and frame rate, the
-   [`camera` permission](lua-api.md#permissions).
+6. **`Camera`, preview and devices**: done on Windows and Linux ([changelog](changelog.md),
+   [Architecture](architecture.md#camera-feature-srcimluifeaturescamera-target-imluifeature_camera)), with SDL's drivers.
+   Tried with made-up cameras, SDL's drivers with a made-up device among them, and with one real USB webcam on Windows
+   (1024 x 768 at 30 a second, an uncompressed format: the colors and the proportions are right, and it goes off at the
+   end). Not tried with a real one: which way it is mirrored, Motion JPEG, a camera another app has, unplugging one,
+   Windows' privacy switch, V4L2 with a device at all. Left (neither Android nor the web has a camera yet):
+   - **Android**: imlui's own code on the NDK's camera, a `Backend` that feeds `FrameStream`s, with each picture's turn
+     (`Frame::rotation`), front and back.
+   - **The web**: `getUserMedia`, a `Stream` of its own whose picture is the browser's; the browser asks for the
+     permission itself (`Asking`), and names the cameras only once it is given.
+   - **Formats that are skipped**: UYVY, YVYU, NV21, and on Windows RGB. A camera with nothing else isn't listed.
 7. **Photos**: a frame saved as JPEG or PNG, turned the right way up on a phone: `Video`'s `capture()` has the
    [`Picture`](elements.md#a-picture-taken) for it.
 8. **Microphone capture** in the audio feature ([below](#smaller-binaries-and-optional-features)), which a recording

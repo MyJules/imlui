@@ -77,6 +77,11 @@ void featuresShutdown() {
         if (f.shutdown) f.shutdown();
 }
 
+void featuresForeground(bool on) {
+    for (const LinkedFeature& f : linkedFeatures())
+        if (f.foreground) f.foreground(on);
+}
+
 void featuresAppIcon(std::span<const std::byte> png) {
     for (const LinkedFeature& f : linkedFeatures())
         if (f.appIcon) f.appIcon(png);
