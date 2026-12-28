@@ -228,43 +228,137 @@ TEST(TerminalMenu, TheArrowKeysGoThroughASplitRowsParts) {
     shownBy(app);
     terminal::play(app, "click:2,0 Down");
     shownBy(app);
-    /// The row of the focus from the menu's top, and whether it is on an arrow part.
+    /// The line of the focus in the menu, and whether it is on an arrow part.
     const auto at = [] {
         const ImGuiContext& g = *ImGui::GetCurrentContext();
         ImRect r = g.NavWindow->NavRectRel[0];
         r.Translate(g.NavWindow->DC.CursorStartPos);
         const ImRect menu = g.NavWindow->Rect();
-        // Material's split row is higher than a terminal's: the order of the tops, not cells.
-        return std::pair{r.GetCenter().y, r.Min.x > menu.GetCenter().x};
+        return std::pair{static_cast<int>(std::floor((r.GetCenter().y - menu.Min.y) / terminal::cellHeight)),
+                         r.Min.x > menu.GetCenter().x};
     };
-    const auto step = [&](std::string_view key, bool down, bool sameRow, bool arrow) {
+    const auto step = [&](std::string_view key, int row, bool arrow) {
         SCOPED_TRACE(key);
-        const float before = at().first;
         terminal::play(app, key);
         shownBy(app);
-        const auto [y, onArrow] = at();
-        EXPECT_EQ(onArrow, arrow);
-        const float moved = down ? y - before : before - y;
-        if (sameRow)
-            EXPECT_LT(std::abs(moved), terminal::cellHeight);
-        else
-            EXPECT_GT(moved, 0.0f);
+        EXPECT_EQ(at(), (std::pair{row, arrow}));
     };
     terminal::play(app, "Home");
-    step("Down", true, false, false); // Recent
-    step("Down", true, true, true);
-    step("Down", true, false, false); // Older
-    step("Right", true, true, true);
-    step("Left", true, true, false);
-    step("Down", true, true, true);
-    step("Down", true, false, false); // Exit
-    step("Up", false, false, true);   // Older
-    step("Up", false, true, false);
-    step("Up", false, false, true); // Recent
+    step("Down", 1, false); // Recent
+    step("Down", 1, true);
+    step("Down", 2, false); // Older
+    step("Right", 2, true);
+    step("Left", 2, false);
+    step("Down", 2, true);
+    step("Down", 3, false); // Exit
+    step("Up", 2, true);    // Older
+    step("Up", 2, false);
+    step("Up", 1, true); // Recent
     ASSERT_EQ(ImGui::GetCurrentContext()->OpenPopupStack.Size, 1);
     terminal::play(app, "Right");
     shownBy(app);
     EXPECT_EQ(ImGui::GetCurrentContext()->OpenPopupStack.Size, 2);
+}
+
+/// The cells of the line `y` from `from` on, `count` of them.
+std::u32string cellsOf(const terminal::App& app, int from, int count, int y) {
+    std::u32string out;
+    for (int x = from; x < from + count; ++x)
+        out += app.grid().at(x, y).ch;
+    return out;
+}
+
+// A split row is one line, its label and arrow in the columns of the other rows', a line before the arrow; with a
+// checkable row in the menu too.
+TEST(TerminalMenu, ASplitRowIsALineLikeTheOthers) {
+    for (const bool checks : {false, true}) {
+        SCOPED_TRACE(checks);
+        terminal::App app = appOf("menu_split_row", std::format(R"(menuBar = MenuBar {{ Menu {{ title = "File",
+            Menu {{ title = "Older", MenuItem {{ "Two" }} }},
+            Menu {{ title = "Recent", split = true, MenuItem {{ "One" }} }},
+            MenuItem {{ "Exit"{} }} }} }})",
+                                                                checks ? ", checked = true" : ""));
+        shownBy(app);
+        terminal::play(app, "click:2,0 move:39,5");
+        const std::string shown = shownBy(app);
+        const ImRect menu = ImGui::GetCurrentContext()->OpenPopupStack[0].Window->Rect();
+        EXPECT_FLOAT_EQ(menu.GetHeight(), 3.0f * terminal::cellHeight);
+        const int left = static_cast<int>(std::lround(menu.Min.x / terminal::cellWidth));
+        const int width = static_cast<int>(std::lround(menu.GetWidth() / terminal::cellWidth));
+        const std::u32string plain = cellsOf(app, left, width, 1), split = cellsOf(app, left, width, 2),
+                             item = cellsOf(app, left, width, 3);
+        const std::size_t label = checks ? 3 : 1;
+        EXPECT_EQ(plain.find(U"Older"), label) << shown;
+        EXPECT_EQ(split.find(U"Recent"), label) << shown;
+        EXPECT_EQ(item.find(U"Exit"), label) << shown;
+        EXPECT_EQ(split.find(U'▸'), static_cast<std::size_t>(width) - 2) << shown;
+        EXPECT_EQ(split.find(U'▸'), plain.find(U'▸')) << shown;
+        EXPECT_EQ(split.find(U'│'), static_cast<std::size_t>(width) - 4) << shown;
+    }
+}
+
+// Each part of a split row has its own highlight and click: the label's runs its action and closes the menu, the
+// arrow's opens the submenu. Disabled, both are dim.
+TEST(TerminalMenu, ASplitRowsPartsAreTheirOwn) {
+    terminal::App app = appOf("menu_split_parts", R"(menuBar = MenuBar { Menu { title = "File", MenuItem { "Open" },
+        Menu { title = "Recent", split = true, onClicked = function() chosen = (chosen or 0) + 1 end,
+            MenuItem { "One" } },
+        Menu { title = "Older", split = true, enabled = false, MenuItem { "Two" } } } })");
+    shownBy(app);
+    terminal::play(app, "click:2,0 move:39,5");
+    shownBy(app);
+    const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+    ASSERT_EQ(popups.Size, 1);
+    const ImRect menu = popups[0].Window->Rect();
+    const int left = static_cast<int>(std::lround(menu.Min.x / terminal::cellWidth));
+    const int end = static_cast<int>(std::lround(menu.Max.x / terminal::cellWidth)); // the arrow part: its last three
+    const Grid& g = app.grid();
+    const terminal::Rgb rest = g.at(left, 2).bg;
+    /// The columns of the row Recent not in the menu's own color, first and count.
+    const auto lit = [&] {
+        int first = -1, count = 0;
+        for (int x = left; x < end; ++x)
+            if (g.at(x, 2).bg != rest) {
+                if (first < 0) first = x;
+                ++count;
+            }
+        return std::pair{first, count};
+    };
+    EXPECT_EQ(lit().second, 0);
+    EXPECT_EQ(g.at(left + 1, 3).fg, g.at(end - 2, 3).fg); // Older, disabled: the label and the arrow alike
+    EXPECT_NE(g.at(left + 1, 3).fg, g.at(left + 1, 2).fg);
+    EXPECT_NE(g.at(end - 2, 3).fg, g.at(end - 2, 2).fg);
+
+    terminal::play(app, std::format("move:{},2", left + 2));
+    shownBy(app);
+    EXPECT_EQ(lit(), (std::pair{left, end - left - 4}));
+    EXPECT_EQ(popups.Size, 1);
+    terminal::play(app, std::format("move:{},2", end - 2));
+    shownBy(app);
+    EXPECT_EQ(lit(), (std::pair{end - 3, 3})); // open, it stays lit
+    EXPECT_EQ(popups.Size, 2);
+    terminal::play(app, "move:39,5 Escape Escape");
+    shownBy(app);
+    ASSERT_EQ(popups.Size, 0);
+    terminal::play(app, "click:2,0 Home Down");
+    shownBy(app);
+    ASSERT_EQ(popups.Size, 1);
+    EXPECT_EQ(lit(), (std::pair{left, end - left - 4}));
+    EXPECT_EQ(g.at(left + 1, 2).bg, accent);
+    terminal::play(app, "Down");
+    shownBy(app);
+    EXPECT_EQ(lit(), (std::pair{end - 3, 3}));
+    EXPECT_EQ(g.at(end - 2, 2).bg, accent);
+
+    EXPECT_NO_THROW(app.run("assert(not chosen)"));
+    terminal::play(app, std::format("click:{},2", end - 2));
+    shownBy(app);
+    EXPECT_EQ(popups.Size, 2);
+    EXPECT_NO_THROW(app.run("assert(not chosen)"));
+    terminal::play(app, std::format("click:{},2", left + 2));
+    shownBy(app);
+    EXPECT_EQ(popups.Size, 0);
+    EXPECT_NO_THROW(app.run("assert(chosen == 1, tostring(chosen))"));
 }
 
 // Next to the menu by default; a theme's submenuGap is in whole columns, less than one none.
@@ -848,10 +942,10 @@ TEST(TerminalDesign, HasSuccessAndWarningInItsPalette) {
         const imlui::Scheme s = imlui::themeFor("terminal", dark).scheme;
         EXPECT_EQ(imlui::toHex(s.success), dark ? "#9ECE6A" : "#33691E");
         EXPECT_EQ(imlui::toHex(s.warning), dark ? "#E0AF68" : "#8A5300");
-        for (const auto& [base, on] : {std::pair{s.success, s.onSuccess}, std::pair{s.warning, s.onWarning},
-                                       std::pair{s.error, s.onError}, std::pair{s.surface, s.success},
-                                       std::pair{s.surface, s.warning}, std::pair{s.successContainer, s.onSuccessContainer},
-                                       std::pair{s.warningContainer, s.onWarningContainer}})
+        for (const auto& [base, on] :
+             {std::pair{s.success, s.onSuccess}, std::pair{s.warning, s.onWarning}, std::pair{s.error, s.onError},
+              std::pair{s.surface, s.success}, std::pair{s.surface, s.warning},
+              std::pair{s.successContainer, s.onSuccessContainer}, std::pair{s.warningContainer, s.onWarningContainer}})
             EXPECT_GE(imlui::contrastRatio(base, on), 4.5f) << imlui::toHex(on) << " on " << imlui::toHex(base);
     }
 }
@@ -868,20 +962,21 @@ TEST(TerminalDesign, ItsHoverAndPressedFillsFollowTheStateLayerOpacities) {
     k = imlui::designTokens(t);
     EXPECT_EQ(k.hoverFill, t.scheme.onSurface.withAlpha(0.2f));
     EXPECT_NEAR(k.pressedFill.a, 0.3f, 1e-5f); // 1.5 x the hover's 51/255
-    EXPECT_FLOAT_EQ(k.controlHeight, 16.0f);  // still in cells
+    EXPECT_FLOAT_EQ(k.controlHeight, 16.0f);   // still in cells
     EXPECT_FLOAT_EQ(k.overlayRadius, 0.0f);
 }
 
 // A snackbar's bar is in its intent's color: error red, success green, warning yellow, info the accent.
 TEST(TerminalSnackbar, TheBarIsTheIntentsColor) {
-    for (const auto& [intent, color] : {std::pair{"success", terminal::Rgb{0x9E, 0xCE, 0x6A}},
-                                        std::pair{"warning", terminal::Rgb{0xE0, 0xAF, 0x68}},
-                                        std::pair{"error", terminal::Rgb{0xF7, 0x76, 0x8E}}, std::pair{"info", accent}}) {
+    for (const auto& [intent, color] :
+         {std::pair{"success", terminal::Rgb{0x9E, 0xCE, 0x6A}}, std::pair{"warning", terminal::Rgb{0xE0, 0xAF, 0x68}},
+          std::pair{"error", terminal::Rgb{0xF7, 0x76, 0x8E}}, std::pair{"info", accent}}) {
         const std::filesystem::path folder =
             std::filesystem::path{testing::TempDir()} / (std::string{"imlui_terminal_snackbar_"} + intent);
         std::filesystem::create_directories(folder);
         std::ofstream{folder / "main.lua"} << std::format(R"(ui.snackbar("Saved", {{ intent = "{}" }})
-            return ApplicationWindow {{ padding = 0, scrollable = false, Text {{ "page" }} }})", intent);
+            return ApplicationWindow {{ padding = 0, scrollable = false, Text {{ "page" }} }})",
+                                                          intent);
         terminal::App app{folder, 40, 6};
         const std::string shown = shownBy(app);
         const terminal::Grid& g = app.grid();

@@ -262,6 +262,9 @@ For work on the backend and its skin. How the parts fit together: [Architecture]
   as any character.
 - A fill covering a cell's center sets its background and erases its character; a translucent one (a scrim) blends
   over the background and the character's color.
+- A [`split`](elements.md#menubar-menu-menuitem) submenu's row is one line like the others, a `│` before its arrow and
+  the arrow where a plain submenu's row has it (` Recent   │ ▸ `). The three columns of the arrow and the rest of the row
+  are highlighted on their own.
 - A scrollbar is ImGui's, one column at the right edge of what scrolls. A Dialog's box keeps its four sides: content
   that scrolls has its scrollbar in the column inside the right border (`Skin::DialogActionsChrome::border`).
 - A [text part](elements.md#rich-text)'s `background` (and inline `code`'s tint) is its characters' cells, no room
