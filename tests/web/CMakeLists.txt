@@ -2,7 +2,8 @@
 # IMLUI_WEB_TESTS=ON (the preset `web-tests`), each driven by a Node.js script that serves its folder and opens it in a
 # headless Chrome through its DevTools protocol (browser.mjs). Skipped where there is no Chrome (the environment variable
 # CHROME names one in another place). What a script tests of an app it does through the app's Lua: imlui_test_run() in
-# lua_runner.cppm. No test here can reach a real camera: browser.mjs has Chrome make one up.
+# lua_runner.cppm. No test here can reach a real camera or microphone: browser.mjs has Chrome
+# make them up.
 find_program(IMLUI_NODE node DOC "Node.js, for the web.* tests")
 mark_as_advanced(IMLUI_NODE)
 if(NOT IMLUI_NODE)
@@ -29,4 +30,9 @@ add_test(NAME web.video
 imlui_add_web_page(camera "Camera test")
 add_test(NAME web.camera
          COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/camera/run.mjs $<TARGET_FILE_DIR:imlui_web_camera_page>)
-set_tests_properties(web.video web.camera PROPERTIES LABELS web TIMEOUT 300 SKIP_RETURN_CODE 77)
+
+# The Microphone element: tests/web/audio/run.mjs, with the microphones Chrome makes up.
+imlui_add_web_page(audio "Microphone test")
+add_test(NAME web.audio
+         COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/audio/run.mjs $<TARGET_FILE_DIR:imlui_web_audio_page>)
+set_tests_properties(web.video web.camera web.audio PROPERTIES LABELS web TIMEOUT 300 SKIP_RETURN_CODE 77)
