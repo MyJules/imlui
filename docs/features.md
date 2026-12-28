@@ -23,6 +23,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
+| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 152 KB over `video` | Windows, Linux | `video` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -59,7 +60,7 @@ picker; Windows' "all of them" is from before.
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
-browser is the player; Linux' decoder is to come.
+browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 152 KB to what `video` does.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
@@ -519,6 +520,30 @@ An app's C++ with frames of its own (a camera's, a decoder's, a stream's) can us
 - a `Picture` made of what is shown, saved as PNG or JPEG, or held for an `Image` and handed to Lua.
 
 `FEATURES video`.
+
+## camera
+
+The [`Camera`](elements.md#camera) element, a camera's live picture, and [`cameras()`](lua-api.md#cameras), the cameras
+there are. It brings `video`, whose way of a picture to the screen it uses, and so `audio`.
+
+```cmake
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMISSIONS camera)
+```
+
+- **Windows and Linux.** On Windows the cameras of Media Foundation (loaded when the app first asks for a camera; Windows
+  N has none until its user installs the Media Feature Pack), on Linux those of V4L2 (`/dev/video*`, which the user must
+  be allowed to open, as a desktop session is). Both through SDL's camera drivers, compiled into this feature alone. On
+  Android and in a browser the app builds and runs, and a `Camera` is an `onError` that says it isn't supported there yet.
+- **Off unless seen**: [when](elements.md#camera) the camera is on. The app's end turns it off too.
+- **Colors** are the camera's own (NV12, I420, YUY2 or Motion JPEG), converted by the video feature, on the GPU
+  where the renderer can. Uncompressed pictures are preferred to JPEGs of the same size and rate. A camera that gives
+  neither of these isn't listed, and the log says so.
+- **In a test there is no camera**: UI tests, headless ones and in `--watch`, see none
+  ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_CAMERA=none` in the environment does the same for an app, for a run that mustn't
+  turn one on.
+- **An app with its own SDL** ([one it added before imlui](getting-started.md)) gets no cameras: the drivers are compiled
+  from imlui's copy of SDL, so a `Camera` there is the `onError` too.
+- **Not there yet:** photos, recordings, zoom, flash and focus ([roadmap](roadmap.md#video-and-camera)).
 
 ## Backends
 

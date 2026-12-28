@@ -16,7 +16,7 @@
       4. asan       configure and build clang-asan [clang-linux-asan, with LeakSanitizer], then its headless tests
                     (ctest --preset clang-asan-headless [clang-linux-asan-headless])
       5. size       configure clang-ship [clang-linux-ship], build the size probes alone (target imlui_size_probes:
-                    the library and thirteen small programs) and check them against the size budget (ctest -L size,
+                    the library and sixteen small programs) and check them against the size budget (ctest -L size,
                     tests/size/: a toolchain without an entry skips the test and prints the entry to add); skipped
                     with -NoSize
       6. release    with -Release only: configure and build clang-release [clang-linux-ship, the Linux Release

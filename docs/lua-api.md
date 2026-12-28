@@ -1201,8 +1201,34 @@ Column {
 }
 ```
 
+A [`Camera`](elements.md#camera) (`FEATURES camera`) asks for `camera` by itself when it is first shown, so an app needs
+`requestPermission("camera")` only to ask again after a refusal.
+
 UI tests set a status with [`native.injectPermission`](#native), and record `openAppSettings()` instead of opening
 the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner does it for every test).
+
+## Cameras
+
+The computer's or phone's cameras, for a choice of one ([`Camera { id }`](elements.md#camera)). Part of the
+[`camera` feature](features.md#camera). Listing them turns none on and needs no permission on a desktop.
+
+| Function | Description |
+|---|---|
+| `cameras() -> list, known` | The cameras, each `{ id, name, facing, formats }`. The first call starts to look for them and returns an empty list and `false`; once they are there, `known` is `true` and a frame is rendered, so a binding that reads it follows, also when one is plugged in or out. The same table until they change. |
+| `onCamerasChanged(fn) -> stop` | Calls `fn()` once the cameras are known and each time they change. It belongs to the [scope](#element-ids) it is set up in, as `onFrame`; `stop()` ends it. |
+
+`id` names a camera for `Camera`'s `device`; it stays the same while the camera is in the same place, across runs too, so
+an app may store it. `facing` is `"front"` (at the user), `"back"` (away) or `"unknown"` (a desktop's webcam). `formats`
+is what it can give, `{ { width, height, frameRate }, ... }`, by size and rate.
+
+```lua
+onCamerasChanged(function()
+    for _, camera in ipairs(cameras()) do
+        local best = camera.formats[#camera.formats]
+        print(camera.name, camera.facing, best and best.width .. " x " .. best.height)
+    end
+end)
+```
 
 ## Optional features
 
@@ -1213,7 +1239,8 @@ Some parts of imlui are **features** that a program links only when its build na
 "markdown"`](elements.md#markdown)), `calendar` ([`DatePicker`](elements.md#datepicker),
 [`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)), `colorpicker`
 ([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`), `docking` (`DockSpace`, and
-`ApplicationWindow { docking = true }`) and `video` ([`Video`](elements.md#video), with `audio`).
+`ApplicationWindow { docking = true }`), `video` ([`Video`](elements.md#video), with `audio`) and `camera`
+([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`).
 
 | Function | Description |
 |---|---|

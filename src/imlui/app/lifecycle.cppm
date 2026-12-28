@@ -24,6 +24,7 @@ import lua.stack_guard;
 import imlui.app.permissions;
 import imlui.diag.cache_registry;
 import imlui.diag.memory_stats;
+import imlui.features.linked;
 import imlui.log;
 import imlui.lua.errors;
 import imlui.platform.window;
@@ -135,6 +136,7 @@ void handleLifecycle(lua::State* state, Lifecycle event) {
     switch (event) {
     case Lifecycle::Background: {
         permissions::setForeground(false); // a permission request now waits for the foreground
+        featuresForeground(false);
         runLifecycleHooks(state, event);
         const std::size_t saved = saveNow();
         log::info("app: background: {} pending save{} flushed", saved, saved == 1 ? "" : "s");
@@ -145,6 +147,7 @@ void handleLifecycle(lua::State* state, Lifecycle event) {
         runLifecycleHooks(state, event);
         // The user may have changed a permission in the settings meanwhile: asked again; a queued request starts.
         permissions::setForeground(true);
+        featuresForeground(true);
         requestFrame();
         break;
     case Lifecycle::LowMemory:

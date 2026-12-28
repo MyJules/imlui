@@ -36,7 +36,7 @@ built-in and your own.
 - [Progress, data and drawing](#progress-data-and-drawing): [ProgressBar](#progressbar),
   [CircularProgress](#circularprogress), [BusyIndicator](#busyindicator), [Plot](#plot), [Table](#table),
   [Canvas](#canvas)
-- [Media](#media): [AudioPlayer](#audioplayer) · [Video](#video)
+- [Media](#media): [AudioPlayer](#audioplayer) · [Video](#video) · [Camera](#camera)
 - [Non-visual](#non-visual): [Timer](#timer), [Shortcut](#shortcut)
 - [At a glance](#at-a-glance): two-way props, signals, non-visual elements
 - [Custom elements](#custom-elements)
@@ -3583,6 +3583,112 @@ Column {
   turned one upright.
 - Turning, stretching and encoding happen on another thread; a 1920 x 1080 picture takes 8 MB of memory while it is kept.
 
+### Camera
+
+A camera's live picture as an element, drawn like a [`Video`](#video)'s. Part of the `camera`
+[feature](features.md#camera), which brings `video` and `audio`: a program has it when its build names `FEATURES
+camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows and Linux**; on Android and in a
+browser, for now, its `status` is `"error"` and `onError` says that the camera isn't supported there yet. Photos and
+recordings are [planned](roadmap.md#video-and-camera).
+
+```lua
+local camera = Camera { "front", width = "fill", height = "fill", fillMode = "crop", rounding = 16 }
+
+local messages = {
+    denied = "The camera isn't allowed",
+    missing = "No camera is connected",
+    busy = "Another app uses the camera",
+}
+
+Column {
+    camera,
+    Text { visible = function() return messages[camera.status] ~= nil end,
+           text = function() return messages[camera.status] or "" end },
+    Button { "Allow it in the settings", visible = function() return camera.status == "denied" end,
+             onClicked = function() openAppSettings("camera") end },
+}
+```
+
+**The camera is on only while it is seen.** A `Camera` that is `active` turns its camera on when it is shown, and off (its
+light too) as soon as it isn't: `visible = false` on it or on what it is in, another page, scrolled out of
+sight, out of the tree, a minimized window, an app in the background, `active = false`. Shown again it turns it on again
+by itself, which takes a camera a second or so. The last picture isn't kept meanwhile. In a terminal the camera
+stays off, and the element is its `alt`.
+
+**The permission is asked for by the element**, when it is first shown: the app declares `camera` in its
+[`PERMISSIONS`](lua-api.md#permissions) and needs no code. While the system's dialog is up `status` is `"asking"`. After
+a refusal it is `"denied"` and the user isn't asked again, until the app sets `active` from `false` to `true` (a "turn the
+camera on" button) or calls `requestPermission("camera")`. An app that wants to explain first starts with `active = false`.
+A permission granted later, in the system's settings too, is followed at once.
+
+**What goes wrong goes away by itself where it can.** `status` says what it is, `onError` is called once as it becomes
+one of the last four:
+
+| `status` | |
+|---|---|
+| `"off"` | Not `active`, or not seen. |
+| `"asking"` | The user is being asked for the permission. |
+| `"starting"` | Turned on, no picture yet; or the cameras are still being looked for. |
+| `"running"` | There is a picture. The screen stays on, as for a `Video` that plays. |
+| `"denied"` | The user or the system's settings don't allow it. |
+| `"missing"` | There is no such camera, or it was unplugged. One that is plugged in is taken at once. |
+| `"busy"` | Another app has it. Tried again every 2 seconds. |
+| `"error"` | Anything else: `onError`'s message. Tried again when the cameras change, when it is shown again, or when a prop that says what to open is set. |
+
+Without a picture the element is an empty box in the scheme's `surfaceContainerHighest`, at its size: put a message
+over it in a `Stack` or below it, from `status`.
+
+**Which camera.** `"default"` is the system's first, `"front"` and `"back"` the first that looks at the user or away from
+them. A desktop's webcam doesn't tell where it looks: both words take the first such one when no camera is known
+to look there, so `Camera { "front" }` is right on a phone and on a PC. For a choice of the user's take the `id`s of
+[`cameras()`](lua-api.md#cameras):
+
+```lua
+ComboBox {
+    options = function()
+        local options = { { "Default", value = "default" } }
+        for _, c in ipairs(cameras()) do options[#options + 1] = { c.name, value = c.id } end
+        return options
+    end,
+    value = function() return camera.device end,
+    onValueChanged = function(_, id) camera.device = id end,
+}
+```
+
+**The size and the rate** are what the camera has: `resolution` and `frameRate` ask for one, the nearest is taken (the size
+first, then the rate), and `videoWidth`, `videoHeight` and `videoFrameRate` say which. By itself (`"auto"`) it is about
+1280 x 720 at 30 a second, smaller where the camera can't give that smoothly. A camera's `formats` in `cameras()` are all it
+has. A change turns the camera off and on again, a second without a picture. In the dark many cameras give fewer
+pictures than they say.
+
+**Several `Camera`s show one camera at once**, the same picture, each with its own size, `fillMode` and `mirrored`. The one
+that has shown it longest decides on `resolution` and `frameRate`.
+
+**Mirrored**, as people know themselves, unless the camera is known to look away from the user. Only what is drawn is
+mirrored.
+
+Its natural size is the picture's pixels as dp, upright; until the first one the `resolution` asked for, or 640 x 480.
+Afterwards it keeps its size, off or on. With only `width` or `height` set the other follows the aspect ratio.
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `device` | string | `"default"` | The positional value: `"default"`, `"front"`, `"back"` or the `id` of one of `cameras()`. |
+| `active` | bool | `true` | Whether it may turn the camera on. |
+| `resolution` | `"auto"` or `{ width, height }` | `"auto"` | The size to ask for, in pixels: `{ width = 1920, height = 1080 }`. |
+| `frameRate` | `"auto"` or number | `"auto"` | The pictures a second to ask for. |
+| `mirrored` | `"auto"` or bool | `"auto"` | Left and right swapped. `"auto"`: unless the camera is known to look away from the user. |
+| `fillMode` | `"fit"`, `"stretch"`, `"crop"`, `"tile"` | `"fit"` | As [`Image`](#image)'s. |
+| `rounding` | number | `0` | The picture's corner radius (dp); not with `"tile"`. |
+| `alt` | string | `""` | What a terminal shows in its place. |
+| `status` | string, read-only | `"off"` | Above. |
+| `currentDevice` | string, read-only | `""` | The `id` of the camera that is on. |
+| `videoWidth`, `videoHeight` | integer, read-only | `0` | The picture's pixels, upright; `0` without one. |
+| `videoFrameRate` | number, read-only | `0` | The pictures a second the camera says it gives; `0` when it doesn't say. |
+
+| Signal | Description |
+|---|---|
+| `onError(self, message)` | `status` became `"denied"`, `"missing"`, `"busy"` or `"error"`. Without a handler an `"error"` is a script error, as the script's or the system's fault; the others, which every app meets, are a line in the log. |
+
 ## Non-visual
 
 `ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer` and `BottomSheet` are
@@ -3785,6 +3891,7 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `Image` | `onStatusChanged(self, status)` |
 | `DockSpace` | `onLayoutChanged(self, layout)` |
 | `AudioPlayer`, `Video` | `onEnded(self)`, `onError(self, message)` |
+| `Camera` | `onError(self, message)` |
 
 ### Non-visual elements
 

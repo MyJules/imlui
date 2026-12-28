@@ -113,6 +113,10 @@ default, for itself alone (the next test starts silent again):
 - `native.audioOffline(false)`: the real device, heard, in real time (wait with `t:waitUntil`). Call it at the top of
   the file or of the test, before the sound starts. A computer without a sound device plays nothing.
 
+**Cameras.** With the [camera feature](features.md#camera) linked, a test never reaches a real one, headless or in
+`--watch`: `cameras()` is empty and a `Camera`'s `status` is `"missing"`. The permission is
+[`native.injectPermission`](lua-api.md#native)'s.
+
 ## Setting it up in an app
 
 Two additions to the app's CMake project, next to the app's own executable, and a three-line `main.cpp`:

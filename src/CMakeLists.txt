@@ -212,6 +212,9 @@ endif()
 # Every add-on folder (above): the icon packs first (imlui/icons/<name>/: imlui_icon_pack(<name>)), then the skins
 # (imlui/skin/<name>/: imlui_skin(<name> ICONS <pack>)), each declared to imlui_set_skins under its folder's name, then
 # the features (imlui/features/<name>/: imlui_feature(<name>)), declared to imlui_set_features.
+# In the order of their names, but for the one that builds on a later one (camera on video).
+list(REMOVE_ITEM imlui_feature_folders ${CMAKE_CURRENT_SOURCE_DIR}/imlui/features/camera)
+list(APPEND imlui_feature_folders ${CMAKE_CURRENT_SOURCE_DIR}/imlui/features/camera)
 foreach(folder IN LISTS imlui_icon_folders imlui_skin_folders imlui_feature_folders)
     add_subdirectory(${folder})
 endforeach()

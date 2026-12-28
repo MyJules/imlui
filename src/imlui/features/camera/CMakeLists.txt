@@ -1,0 +1,19 @@
+# The camera feature, an add-on (cmake/ImluiFeatures.cmake, imlui_feature()): its modules (the Camera element, the list
+# of cameras, what runs a camera that blocks), its files (resources.lua: its Lua part and editor definitions) and
+# linked.cpp, linked by a program that names `camera` in its FEATURES. DEPENDS video: a camera's picture is shown and
+# converted as a video's frames are.
+imlui_feature(camera DEPENDS video
+              DESCRIPTION "the Camera element (a live preview) and the list of cameras (Windows, Linux)"
+              NAMES Camera cameras onCamerasChanged)
+
+# The system's cameras (backends/gui.cppm), only in a program with a window: a terminal shows none, and a test harness
+# has none. SDL's camera drivers, with what they take of SDL (external/CMakeLists.txt, ext::sdl_camera).
+if(TARGET imlui_ext_sdl_camera)
+    set(platform backends/gui/sdl.cpp)
+    set(links ext::sdl_camera)
+else()
+    set(platform backends/gui/other.cpp)
+    set(links "")
+endif()
+imlui_feature_backend(camera gui MODULES backends/gui/platform.cppm LINKS ${links})
+target_sources(imlui_feature_camera_backend_gui PRIVATE ${platform})

@@ -1,0 +1,608 @@
+// Tests for the Camera element (imlui.features.camera.camera) in scripts and for cameras(), with made-up cameras
+// (imlui.test.fake_camera) behind the real threads, queue and presenter: which camera and format it takes, when it is
+// on, the permission, what goes wrong, cameras plugged in and out, how the picture is drawn. No test here can reach a
+// real camera: the platform's isn't linked.
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.app.permissions;
+import imlui.features.camera.backend;
+import imlui.features.camera.cameras;
+import imlui.features.camera.driver_backend;
+import imlui.features.camera.raw_picture;
+import imlui.features.video.awake;
+import imlui.features.video.frame;
+import imlui.lua.errors;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
+import imlui.runtime.permissions;
+import imlui.test.fake_camera;
+import imlui.test.log_capture;
+import imlui.testing.headless_frame;
+import imlui.testing.rasterizer;
+
+using namespace imlui;
+using namespace imlui::camera;
+using imlui::test::FakeCamera;
+using imlui::test::FakeCameras;
+using imlui::test::leftLuma;
+using imlui::test::rightLuma;
+
+namespace {
+
+/// The camera most tests have: 16 x 12 pictures.
+FakeCamera small(std::string id, Facing facing = Facing::Unknown) {
+    return {.device = {.id = std::move(id),
+                       .name = "Fake",
+                       .facing = facing,
+                       .formats = {{.width = 16, .height = 12, .frameRate = 30}}}};
+}
+
+class CameraTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        permissions::reset();
+        allow(permissions::Status::Granted);
+        luaui::clearErrors();
+        setBackend(FakeCameras::backend(fake));
+        run("root = Column {}; seen = {}; told = {}");
+    }
+    void TearDown() override {
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+        luaui::clearErrors();
+        run("root = Column {}; c = nil; collectgarbage(); collectgarbage()");
+        frames(3); // drops what the test still holds
+        setBackend({});
+        EXPECT_EQ(cameraThreads(), 0u);
+        EXPECT_EQ(camerasOn(), 0u);
+        EXPECT_EQ(video::screenHolds(), 0);
+        setForeground(true);
+        permissions::reset();
+        runPosted();
+        clearFrameRequests();
+    }
+    static void allow(permissions::Status status, std::optional<permissions::Status> answer = std::nullopt) {
+        ASSERT_TRUE(permissions::inject("camera", status, answer));
+    }
+    void run(std::string_view code) { ASSERT_EQ(m_h.run(code), "") << code; }
+    bool holds(std::string_view condition) { return m_h.run(std::format("assert({})", condition)).empty(); }
+    void check(std::string_view condition) {
+        EXPECT_EQ(m_h.run(std::format("assert({0}, [[failed: {0}, status ]] .. tostring(c and c.status))", condition)),
+                  "");
+    }
+    /// A frame, and real time for the camera's thread.
+    void frame() {
+        std::this_thread::sleep_for(std::chrono::microseconds{300});
+        runPosted();
+        m_h.renderFrame("root");
+    }
+    void frames(int n) {
+        for (int i = 0; i < n; ++i)
+            frame();
+    }
+    ::testing::AssertionResult until(const std::function<bool()>& condition, std::string_view what, int most = 1000) {
+        for (int i = 0; i < most; ++i) {
+            if (condition()) return ::testing::AssertionSuccess();
+            frame();
+        }
+        run("print('status: ' .. tostring(c and c.status))");
+        return ::testing::AssertionFailure() << "never: " << what;
+    }
+    ::testing::AssertionResult until(std::string_view condition) {
+        return until([&] { return holds(condition); }, condition);
+    }
+    ::testing::AssertionResult untilOff(const std::string& id) {
+        return until([&] { return fake->on(id) == 0; }, id + " off");
+    }
+    /// The red at a place of the root's first element.
+    [[nodiscard]] int red(float x, float y) const {
+        const ImVec2 origin = ImGui::GetStyle().WindowPadding;
+        return shot.rgba[(static_cast<std::size_t>(y + origin.y) * static_cast<std::size_t>(shot.width) +
+                          static_cast<std::size_t>(x + origin.x)) *
+                         4];
+    }
+    /// The picture's two halves are at the left and the right, `swapped` or not.
+    void expectHalves(bool swapped, float width = 160, float height = 120) {
+        frames(2);
+        EXPECT_NEAR(red(width / 4, height / 2), swapped ? rightLuma : leftLuma, 3);
+        EXPECT_NEAR(red(width * 3 / 4, height / 2), swapped ? leftLuma : rightLuma, 3);
+    }
+
+    std::shared_ptr<FakeCameras> fake = std::make_shared<FakeCameras>();
+    imlui::testing::RasterImage shot;
+    imlui::testing::HeadlessFrame m_h{imlui::testing::HeadlessFrame::Options{
+        .width = 400,
+        .height = 300,
+        .builtins = true,
+        .checkProps = true,
+        .textureBackend = true,
+        .keepTextures = true,
+        .afterRender = [this] { shot = imlui::testing::rasterize(*ImGui::GetDrawData(), m_h.textures()); }}};
+};
+
+} // namespace
+
+// ---- the element
+
+TEST_F(CameraTest, ShowsTheCameraAndSaysWhatItGot) {
+    fake->plug(small("a"));
+    run(R"(c = Camera { width = 160, onStatusChanged = function(self, s) told[#told + 1] = s end }
+           root = Column { c })");
+    check("c.status == 'off' and c.currentDevice == ''"); // at once
+    check("c.videoWidth == 0 and c.videoHeight == 0 and c.videoFrameRate == 0");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    check("table.concat(told, ' ') == 'starting running'");
+    check("c.currentDevice == 'a' and c.videoWidth == 16 and c.videoHeight == 12 and c.videoFrameRate == 30");
+    EXPECT_EQ(fake->on("a"), 1);
+    EXPECT_EQ(camerasOn(), 1u);
+    EXPECT_EQ(video::screenHolds(), 1);
+    expectHalves(true); // a camera nothing is known of mirrors
+    const auto pictures = [](const FakeCamera& f) { return f.pictures; };
+    const int before = fake->with("a", pictures);
+    ASSERT_TRUE(until([&] { return fake->with("a", pictures) > before + 5; }, "more pictures")); // it goes on
+}
+
+TEST_F(CameraTest, TurnedOnAndOffOnOneThreadThatIsNotTheMainOne) {
+    fake->plug(small("a"));
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("c.active = false");
+    ASSERT_TRUE(untilOff("a"));
+    fake->with("a", [](const FakeCamera& f) {
+        EXPECT_EQ(f.openedOn, f.closedOn);
+        EXPECT_NE(f.openedOn, std::this_thread::get_id());
+    });
+}
+
+TEST_F(CameraTest, EachLayoutIsDrawnRight) {
+    for (const RawLayout layout :
+         {RawLayout::Nv12, RawLayout::I420, RawLayout::Yv12, RawLayout::Yuy2, RawLayout::Rgba, RawLayout::MotionJpeg}) {
+        SCOPED_TRACE(std::to_underlying(layout));
+        FakeCamera camera = small("a");
+        camera.device.formats = {{.width = 32, .height = 16, .frameRate = 30}};
+        camera.layout = layout;
+        fake->plug(std::move(camera));
+        run("c = Camera { width = 160, mirrored = false }; root = Column { c }");
+        ASSERT_TRUE(until("c.status == 'running'"));
+        expectHalves(false, 160, 80);
+        run("root = Column {}; c = nil; collectgarbage()");
+        ASSERT_TRUE(untilOff("a"));
+    }
+}
+
+TEST_F(CameraTest, MirrorsUnlessTheCameraLooksAway) {
+    fake->plug(small("back", Facing::Back));
+    fake->plug(small("front", Facing::Front));
+    run("c = Camera { 'back', width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'back'"));
+    expectHalves(false);
+    run("c.mirrored = true");
+    expectHalves(true);
+    run("c.mirrored = 'auto'; c.device = 'front'");
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'front'"));
+    expectHalves(true);
+    run("c.mirrored = false");
+    expectHalves(false);
+    EXPECT_TRUE(untilOff("back")); // switched, not both
+}
+
+TEST_F(CameraTest, IsLaidOutAsAVideoIs) {
+    fake->plug(small("a"));
+    // Its own size, before and with a picture; an asked size before it.
+    run(R"(c = Camera { mirrored = false, fillMode = "crop", width = 60, height = 120 }
+           root = Column { c })");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    frames(2);
+    // 16:12 in 60 x 120: covered, 50 of 160 dp on each side cut off.
+    EXPECT_NEAR(red(10, 60), leftLuma, 3);
+    EXPECT_NEAR(red(50, 60), rightLuma, 3);
+    EXPECT_NEAR(red(10, 5), leftLuma, 3);
+    run("c.fillMode = 'fit'");
+    frames(2);
+    EXPECT_NEAR(red(10, 60), leftLuma, 3);
+    EXPECT_EQ(red(10, 5), red(200, 200)); // the window behind it
+    run("c.fillMode = 'stretch'");
+    frames(2);
+    EXPECT_NEAR(red(10, 5), leftLuma, 3);
+}
+
+TEST_F(CameraTest, APictureTurnedByTheCameraIsShownUpright) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.rotation = video::Rotation::Clockwise90;
+    fake->plug(std::move(camera));
+    run("c = Camera { height = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    check("c.videoWidth == 12 and c.videoHeight == 16");
+    frames(2);
+    EXPECT_NEAR(red(60, 30), leftLuma, 3); // the left half is on top now
+    EXPECT_NEAR(red(60, 130), rightLuma, 3);
+}
+
+TEST_F(CameraTest, WithoutAPictureItIsAnEmptyBox) {
+    fake->holdList(true);
+    run("c = Camera { width = 160, resolution = { width = 1600, height = 800 } }; root = Column { c }");
+    frames(3);
+    check("c.status == 'starting'");
+    const int box = red(80, 40);
+    EXPECT_NE(box, red(80, 90)); // half as high as wide, as the resolution asked for
+    fake->holdList(false);
+    ASSERT_TRUE(until("c.status == 'missing'"));
+    frame();
+    EXPECT_EQ(red(80, 40), box);
+}
+
+// ---- which camera, which format
+
+TEST_F(CameraTest, TakesTheFormatAskedFor) {
+    FakeCamera camera = small("a");
+    camera.device.formats = {{16, 12, 30}, {32, 24, 30}, {64, 48, 10}};
+    fake->plug(std::move(camera));
+    const auto format = [&] { return fake->with("a", [](const FakeCamera& f) { return f.format; }); };
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    EXPECT_EQ(format(), (Format{32, 24, 30}));
+    run("c.resolution = { width = 60, height = 50 }");
+    ASSERT_TRUE(until("c.videoWidth == 64"));
+    check("c.videoFrameRate == 10 and c.status == 'running'");
+    // The same format in other words doesn't turn it off and on.
+    const int opened = fake->with("a", [](const FakeCamera& f) { return f.opened; });
+    run("c.resolution = { width = 64, height = 48 }; c.frameRate = 30");
+    frames(10);
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), opened);
+    run("c.resolution = 'auto'; c.frameRate = 'auto'");
+    ASSERT_TRUE(until("c.videoWidth == 32"));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.most; }), 1); // never open twice
+}
+
+TEST_F(CameraTest, WrongValuesAreErrors) {
+    for (const std::string_view props :
+         {"resolution = 'large'", "resolution = 720", "frameRate = 'fast'", "fillMode = 'zoom'"}) {
+        run(std::format("ok = pcall(function() c = Camera {{ {} }}; root = Column {{ c }} end)", props));
+        m_h.renderFrame("root");
+        EXPECT_TRUE(!luaui::errors().empty() || holds("not ok")) << props;
+        luaui::clearErrors();
+        run("root = Column {}");
+    }
+}
+
+TEST_F(CameraTest, FollowsAPictureThatChangesItsSize) {
+    fake->plug(small("a"));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.videoHeight == 12"));
+    fake->with("a", [](FakeCamera& f) { f.becomes = Format{16, 8, 30}; });
+    ASSERT_TRUE(until("c.videoHeight == 8"));
+    expectHalves(true, 160, 80);
+}
+
+TEST_F(CameraTest, SeveralShowOneCameraThatIsOnOnce) {
+    FakeCamera camera = small("a");
+    camera.device.formats = {{16, 12, 30}, {32, 24, 30}};
+    fake->plug(std::move(camera));
+    run(R"(c = Camera { width = 80, mirrored = false, resolution = { width = 16, height = 12 } }
+           d = Camera { "a", width = 80, mirrored = false, resolution = { width = 32, height = 24 } }
+           root = Column { spacing = 0, padding = 0, c, d })");
+    ASSERT_TRUE(until("c.status == 'running' and d.status == 'running'"));
+    frames(2);
+    check("c.videoWidth == 16 and d.videoWidth == 16"); // the first's
+    for (const float y : {30.0f, 90.0f}) {
+        EXPECT_NEAR(red(20, y), leftLuma, 3);
+        EXPECT_NEAR(red(60, y), rightLuma, 3);
+    }
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 1);
+    run("c.active = false"); // the other's wish now
+    ASSERT_TRUE(until("d.videoWidth == 32"));
+    check("c.status == 'off' and d.status == 'running'");
+    run("d.active = false");
+    ASSERT_TRUE(untilOff("a"));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.most; }), 1);
+}
+
+// ---- when it is off
+
+TEST_F(CameraTest, IsOffWheneverItIsNotSeen) {
+    fake->plug(small("a"));
+    run("c = Camera { width = 160 }; box = Column { c }; other = Column {}; root = Column { box }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    const auto offThenOn = [&](std::string_view how, std::string_view back) {
+        SCOPED_TRACE(how);
+        run(how);
+        ASSERT_TRUE(untilOff("a"));
+        frame();
+        check("c.status == 'off' and c.currentDevice == '' and c.videoWidth == 0");
+        EXPECT_EQ(camerasOn(), 0u);
+        EXPECT_EQ(video::screenHolds(), 0);
+        run(back);
+        ASSERT_TRUE(until("c.status == 'running'"));
+    };
+    offThenOn("c.active = false", "c.active = true");
+    offThenOn("c.visible = false", "c.visible = true");
+    offThenOn("box.visible = false", "box.visible = true"); // a hidden page
+    offThenOn("root = other", "root = Column { box }");     // out of the tree
+}
+
+TEST_F(CameraTest, IsOffWhenScrolledAway) {
+    fake->plug(small("a"));
+    run(R"(c = Camera { width = 160 }
+           view = ScrollView { width = 300, height = 200, Column { c, Column { width = 10, height = 2000 } } }
+           root = Column { view })");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("view:scrollTo(nil, 1500)");
+    ASSERT_TRUE(until("c.status == 'off'"));
+    ASSERT_TRUE(untilOff("a"));
+    run("view:scrollTo(nil, 0)");
+    ASSERT_TRUE(until("c.status == 'running'"));
+}
+
+TEST_F(CameraTest, IsOffInTheBackground) {
+    fake->plug(small("a"));
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    setForeground(false); // no frame comes there any more
+    EXPECT_EQ(camerasOn(), 0u);
+    ASSERT_TRUE(untilOff("a"));
+    frame();
+    check("c.status == 'off'");
+    setForeground(true);
+    ASSERT_TRUE(until("c.status == 'running'"));
+}
+
+TEST_F(CameraTest, IsNeverOnInATerminal) {
+    fake->plug(small("a"));
+    m_h.renderer().setCharacters(true);
+    run("c = Camera { alt = 'The camera' }; root = Column { c }");
+    frames(20);
+    check("c.status == 'off'");
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 0);
+    EXPECT_EQ(fake->listings(), 0);
+}
+
+TEST_F(CameraTest, AReloadTurnsItOffAndTheNewScriptOn) {
+    fake->plug(small("a"));
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    ASSERT_EQ(m_h.reload("told = {}; c = Camera {}; root = Column { c }"), "");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.most; }), 1);
+}
+
+// ---- the permission
+
+TEST_F(CameraTest, AsksOnceForThePermission) {
+    fake->plug(small("a"));
+    // A device whose dialog stays up until the test closes it.
+    int dialogs = 0;
+    auto status = permissions::Status::Prompt;
+    permissions::clearInjected();
+    permissions::setBackend(permissions::Backend{.query = [&](std::string_view) { return status; },
+                                                 .request = [&](std::string_view) { return ++dialogs, true; },
+                                                 .openSettings = [](std::optional<std::string_view>) { return false; },
+                                                 .dialogPending = {}});
+    const auto answer = [&](permissions::Status s) {
+        status = s;
+        permissions::dialogClosed();
+    };
+    run(R"(c = Camera { onError = function(self, m) told[#told + 1] = self.status end }
+           c.width = 160; d = Camera { width = 160 }; root = Column { c, d })");
+    ASSERT_TRUE(until("c.status == 'asking' and d.status == 'asking'"));
+    frames(20);
+    EXPECT_EQ(dialogs, 1);
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 0);
+    // Not now: it may be asked again, but not by itself.
+    answer(permissions::Status::Prompt);
+    ASSERT_TRUE(until("c.status == 'denied'"));
+    frames(20);
+    check("#told == 1 and told[1] == 'denied'");
+    EXPECT_EQ(dialogs, 1);
+    // Switched on again: the user wants it.
+    run("c.active = false; d.active = false");
+    frames(3);
+    run("c.active = true");
+    ASSERT_TRUE(until("c.status == 'asking'"));
+    EXPECT_EQ(dialogs, 2);
+    answer(permissions::Status::Prompt);
+    ASSERT_TRUE(until("c.status == 'denied'"));
+    // The app asks.
+    run("requestPermission('camera')");
+    EXPECT_EQ(dialogs, 3);
+    answer(permissions::Status::Granted);
+    ASSERT_TRUE(until("c.status == 'running'"));
+    EXPECT_EQ(dialogs, 3);
+    // Taken away in the settings.
+    status = permissions::Status::Blocked;
+    permissions::invalidate();
+    ASSERT_TRUE(until("c.status == 'denied'"));
+    ASSERT_TRUE(untilOff("a"));
+}
+
+TEST_F(CameraTest, APermissionTheAppDoesNotDeclareIsAnError) {
+    fake->plug(small("a"));
+    permissions::setDeclared(std::vector<std::string>{"microphone"});
+    run("c = Camera { onError = function(self, m) told[#told + 1] = m end }; root = Column { c }");
+    EXPECT_TRUE(until("c.status == 'error'"));
+    check("told[1]:find(\"permission 'camera' isn't declared\", 1, true)");
+    permissions::setDeclared(std::nullopt);
+}
+
+// ---- what goes wrong
+
+TEST_F(CameraTest, ABusyCameraIsTriedAgain) {
+    FakeCamera camera = small("a");
+    camera.refuses = Problem::Busy;
+    fake->plug(std::move(camera));
+    const auto opened = [&] { return fake->with("a", [](const FakeCamera& f) { return f.opened; }); };
+    run("c = Camera { onError = function(self, m) told[#told + 1] = m end }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'busy'"));
+    check("told[1] == 'another app uses the camera' and c.currentDevice == ''");
+    frames(5);
+    EXPECT_EQ(opened(), 1); // not in each frame
+    m_h.advanceTime(3);
+    ASSERT_TRUE(until([&] { return opened() == 2; }, "tried again"));
+    frames(10);
+    check("c.status == 'busy' and #told == 1"); // and told once
+    fake->with("a", [](FakeCamera& f) { f.refuses.reset(); });
+    m_h.advanceTime(3);
+    ASSERT_TRUE(until("c.status == 'running'"));
+}
+
+TEST_F(CameraTest, AnUnpluggedCameraComesBack) {
+    fake->plug(small("a"));
+    run("c = Camera { width = 160, onError = function(self, m) told[#told + 1] = self.status end }; root = Column { c "
+        "}");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    fake->unplug("a");
+    ASSERT_TRUE(until("c.status == 'missing'"));
+    check("#told == 1 and c.currentDevice == '' and c.videoWidth == 0");
+    ASSERT_TRUE(untilOff("a"));
+    frames(5);
+    check("#told == 1");
+    fake->plug(small("a"));
+    ASSERT_TRUE(until("c.status == 'running'")); // at once, without the clock
+}
+
+TEST_F(CameraTest, WithoutOneItWaitsForOne) {
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'missing'"));
+    fake->plug(small("a"));
+    ASSERT_TRUE(until("c.status == 'running'"));
+    // One that comes later doesn't take over, but takes its place.
+    fake->plug(small("b"));
+    ASSERT_TRUE(until("#cameras() == 2"));
+    frames(5);
+    check("c.currentDevice == 'a'");
+    fake->unplug("a");
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'b'"));
+}
+
+TEST_F(CameraTest, AnotherErrorIsAScriptErrorWithoutAHandler) {
+    FakeCamera camera = small("a");
+    fake->plug(std::move(camera));
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    fake->with("a", [](FakeCamera& f) { f.fails = Problem::Failed; });
+    ASSERT_TRUE(until("c.status == 'error'"));
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors().front().find("Camera: the camera failed"), std::string::npos);
+    luaui::clearErrors();
+    m_h.advanceTime(10);
+    frames(5);
+    check("c.status == 'error'"); // for good
+    fake->with("a", [](FakeCamera& f) { f.fails.reset(); });
+    run("c.active = false");
+    frames(2);
+    run("c.active = true");
+    ASSERT_TRUE(until("c.status == 'running'"));
+}
+
+TEST_F(CameraTest, ACameraWithoutPicturesIsAnError) {
+    FakeCamera camera = small("a");
+    camera.stalls = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { onError = function(self, m) told[#told + 1] = m end }; root = Column { c }");
+    ASSERT_TRUE(until([&] { return fake->on("a") == 1; }, "on"));
+    m_h.advanceTime(5);
+    frames(3);
+    check("c.status == 'starting'"); // slow ones take a while
+    m_h.advanceTime(6);
+    ASSERT_TRUE(until("c.status == 'error'"));
+    check("told[1] == 'the camera gives no pictures'");
+    ASSERT_TRUE(untilOff("a"));
+}
+
+TEST_F(CameraTest, ASlowCameraIsNotWaitedForWhenItIsTurnedOff) {
+    FakeCamera camera = small("a");
+    fake->plug(std::move(camera));
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    fake->with("a", [](FakeCamera& f) { f.stalls = f.deaf = true; });
+    frames(5);
+    run("c.active = false");
+    frames(3); // would hang here
+    check("c.status == 'off'");
+    EXPECT_EQ(fake->on("a"), 1); // it still is, in its thread
+    run("c.active = true");
+    frames(10);
+    check("c.status == 'starting'"); // open once: it waits until the one before is done
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 1);
+    fake->with("a", [](FakeCamera& f) { f.stalls = f.deaf = false; });
+    ASSERT_TRUE(until("c.status == 'running'"));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.most; }), 1);
+}
+
+TEST_F(CameraTest, TheProgramEndsWithACameraOn) {
+    fake->plug(small("a"));
+    run("c = Camera { onError = function() end }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    setBackend({}); // as at the program's end
+    EXPECT_EQ(fake->on("a"), 0);
+    EXPECT_EQ(cameraThreads(), 0u);
+}
+
+TEST_F(CameraTest, AndWithOneThatHangs) {
+    FakeCamera camera = small("a");
+    camera.stalls = camera.deaf = true;
+    fake->plug(std::move(camera));
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until([&] { return fake->on("a") == 1; }, "on"));
+    {
+        test::LogCapture log;
+        setBackend({});
+        EXPECT_NE(log.take().find("the camera 'Fake' doesn't end"), std::string::npos);
+    }
+    EXPECT_EQ(cameraThreads(), 0u);
+    fake->with("a", [](FakeCamera& f) { f.stalls = false; }); // its thread ends after all
+    while (fake->on("a") != 0)
+        std::this_thread::yield();
+}
+
+// ---- cameras()
+
+TEST_F(CameraTest, ListsTheCamerasWithoutTurningOneOn) {
+    fake->plug(small("a", Facing::Front));
+    fake->plug(small("b"));
+    fake->holdList(true);
+    run("list, known = cameras()");
+    check("#list == 0 and not known");
+    fake->holdList(false);
+    ASSERT_TRUE(until("select(2, cameras())"));
+    run("list = cameras()");
+    check("#list == 2 and list == cameras()"); // the same table until they change
+    check("list[1].id == 'a' and list[1].name == 'Fake' and list[1].facing == 'front' and list[2].facing == 'unknown'");
+    check("#list[1].formats == 1 and list[1].formats[1].width == 16 and list[1].formats[1].height == 12");
+    check("list[1].formats[1].frameRate == 30");
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 0);
+}
+
+TEST_F(CameraTest, SaysWhenTheyChange) {
+    run("n = 0; stop = onCamerasChanged(function() n = n + 1; count = #cameras() end)");
+    ASSERT_TRUE(until("n == 1")); // they are known
+    check("count == 0");
+    fake->plug(small("a"));
+    ASSERT_TRUE(until("n == 2"));
+    check("count == 1");
+    fake->unplug("a");
+    ASSERT_TRUE(until("n == 3"));
+    check("count == 0");
+    run("stop()");
+    fake->plug(small("a"));
+    ASSERT_TRUE(until("#cameras() == 1"));
+    frames(3);
+    check("n == 3");
+    EXPECT_NE(m_h.run("onCamerasChanged(5)").find("a function expected"), std::string::npos);
+}
+
+TEST_F(CameraTest, ABindingFollowsTheList) {
+    run("t = Text { text = function() n = #cameras(); return tostring(n) end }; root = Column { t }");
+    fake->plug(small("a"));
+    ASSERT_TRUE(until("n == 1"));
+}
+
+TEST_F(CameraTest, WithoutABackendThereAreNone) {
+    setBackend({});
+    run("list, known = cameras(); c = Camera {}; root = Column { c }");
+    check("#list == 0 and known");
+    ASSERT_TRUE(until("c.status == 'missing'"));
+}
+
+TEST_F(CameraTest, IsAFeature) { check("table.concat(features(), ' '):find('camera')"); }

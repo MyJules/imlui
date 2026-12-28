@@ -63,7 +63,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
-                   keyhints twemoji textshaping video)
+                   keyhints twemoji textshaping video camera)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -412,6 +412,16 @@ if(WIN32)
 endif()
 target_compile_definitions(imlui_feature_video_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
+# Camera: a made-up camera (fake_camera.cppm) through the threads, the queue and the presenter to the element; which
+# format is taken; each raw format to a frame. Never a real one: the system's come only with a window
+# (imlui.features.camera.backends.gui), and IMLUI_CAMERA=none shuts them out there too.
+imlui_add_feature_tests(imlui_feature_camera_tests FEATURE camera SKINS material fluent
+                        SOURCES features/camera/camera_test.cpp features/camera/formats_test.cpp
+                                features/camera/raw_picture_test.cpp
+                        LINKS imlui_test_support)
+target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
+                                                  FILES features/camera/fake_camera.cppm
+                                                        features/video/log_capture.cppm)
 if(ANDROID) # its decoder with a URL: a server on the device
     target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES FILES features/video/http_server.cppm)
     # The decoder's as an app, for Java, with which Android reads a URL. Built when asked for (its _apk, _run).
@@ -544,10 +554,13 @@ if(NOT EMSCRIPTEN)
     set(feature_patterns_textshaping "@textshaping@imlui@" "5imlui11textshaping" "imlui::textshaping::" "hb_shape"
                                      "SBAlgorithmCreate")
     set(feature_patterns_video "@video@imlui@" "5imlui5video" "imlui::video::")
+    # SDL's camera drivers too (C names); SDL's own SDL_camera.c is in none.
+    set(feature_patterns_camera "@camera@imlui@" "5imlui6camera" "imlui::camera::" "MEDIAFOUNDATION_bootstrap"
+                                "V4L2_bootstrap" "SDL_CameraInit")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
     foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji
-                    textshaping video)
+                    textshaping video camera)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -611,6 +624,16 @@ endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
+
+# The computer's cameras in a window, by hand (camera_host/main.cpp): in no test, as it is the one program here that can
+# turn a real camera on.
+add_executable(imlui_camera_host camera_host/main.cpp)
+target_link_libraries(imlui_camera_host PRIVATE imlui)
+imlui_set_features(imlui_camera_host camera)
+imlui_set_skins(imlui_camera_host material)
+imlui_set_warnings(imlui_camera_host)
+imlui_set_hardening(imlui_camera_host)
+imlui_add_resources(imlui_camera_host camera_host/resources.lua EMBED ON)
 imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tests
                    imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
@@ -618,7 +641,8 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_markdown_tests imlui_feature_calendar_tests imlui_feature_colorpicker_tests
                    imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
-                   imlui_feature_video_tests imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
+                   imlui_feature_video_tests imlui_feature_camera_tests imlui_camera_host
+                   imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
@@ -825,7 +849,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(imlui_editor_host editor_host/main.cpp)
     target_link_libraries(imlui_editor_host PRIVATE imlui)
     imlui_set_features(imlui_editor_host notifications charts audio filedialogs markdown calendar colorpicker table
-                       docking keyhints twemoji textshaping video)
+                       docking keyhints twemoji textshaping video camera)
     set(editor_skins material fluent)
     if(TARGET imlui_feature_tui)
         imlui_set_backends(imlui_editor_host gui tui)

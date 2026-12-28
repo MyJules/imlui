@@ -299,6 +299,26 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 set_target_properties(imlui_ext_miniaudio PROPERTIES LINKER_LANGUAGE C SYSTEM ON EXPORT_NAME ext_miniaudio)
 add_library(ext::miniaudio ALIAS imlui_ext_miniaudio)
+# ---------------------------------------------------------------- SDL's camera drivers (C)
+# For the camera feature (src/imlui/features/camera), the only target that links it: Media Foundation's driver on
+# Windows, V4L2's on Linux, from the SDL above, which is built without them. They are compiled into one C file,
+# external/imlui_sdl_camera.c, with SDL's own private headers and definitions, so they are of the same SDL. It has
+# what they need of SDL's camera core, by internals to look at again with every new SDL. Android and the web have
+# imlui's own code; elsewhere, without the kernel's V4L2 header, and with an app's own SDL (no sources to compile), there
+# is no such target, and the feature says that there are no cameras.
+if(TARGET SDL3-static AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/usr/include/linux/videodev2.h")))
+    add_library(imlui_ext_sdl_camera STATIC ${CMAKE_CURRENT_SOURCE_DIR}/imlui_sdl_camera.c)
+    target_include_directories(imlui_ext_sdl_camera
+        PRIVATE $<TARGET_PROPERTY:SDL3-static,INCLUDE_DIRECTORIES>
+        INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+    target_compile_definitions(imlui_ext_sdl_camera PRIVATE $<TARGET_PROPERTY:SDL3-static,COMPILE_DEFINITIONS>)
+    target_link_libraries(imlui_ext_sdl_camera PUBLIC ext::sdl3)
+    if(WIN32)
+        target_link_libraries(imlui_ext_sdl_camera PUBLIC mfuuid ole32 cfgmgr32)
+    endif()
+    set_target_properties(imlui_ext_sdl_camera PROPERTIES LINKER_LANGUAGE C SYSTEM ON EXPORT_NAME ext_sdl_camera)
+    add_library(ext::sdl_camera ALIAS imlui_ext_sdl_camera)
+endif()
 # ---------------------------------------------------------------- HarfBuzz 15.2.0 (C++)
 # For the textshaping feature (src/imlui/features/textshaping), the only target that links it: HarfBuzz 15.2.0
 # (external/harfbuzz, the release archive harfbuzz-15.2.0.tar.xz; "Old MIT" license, COPYING; the tables generated from

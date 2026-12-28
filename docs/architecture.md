@@ -2912,8 +2912,8 @@ skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `c
 `audio`, `filedialogs` (the file dialogs and the user's files), `markdown` (a `Text`'s `format = "markdown"`),
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
 `table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks), `keyhints`
-(`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi) and `video`
-(the `Video` element, moving pictures from C++; the first that depends on another, `audio`); the [roadmap](roadmap.md)
+(`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi), `video`
+(the `Video` element, moving pictures from C++; it depends on another, `audio`) and `camera` (the `Camera` element, on `video`); the [roadmap](roadmap.md)
 lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
@@ -2939,7 +2939,7 @@ tests with `APP` follow the app's choice even when the app makes it later.
 **What a feature hooks into.** The core calls a feature only through its `LinkedFeature`: `functions` are added to
 every Lua state's `imlui.native` (`openNative`, each a closure over the feature's and the function's index);
 `newState` runs when `registerNative` starts a state (clearing injected platforms); `shutdown` and `appIcon` from the
-Engine; `permissionBlocked` from `imlui.app.permissions`; `packages` and `mount` with the library's own files (embedded,
+Engine; `foreground` from the app's lifecycle (`featuresForeground`); `permissionBlocked` from `imlui.app.permissions`; `packages` and `mount` with the library's own files (embedded,
 `.pak` or dev folders); `emojiFont`, a font in those files, goes before the system's emoji font (`setEmojiFonts()`, at
 static initialization). Its Lua part, `imlui:/imlui/_features/<name>.lua`, runs after the DSL's parts with `(ui, dsl)`
 (only for a feature with `packages`: `native.features()` also returns which; `markdown` is C++ alone; files without a
@@ -2982,8 +2982,8 @@ it runs again when one changes, and when the program does ([The build checks the
 scripts](features.md#the-build-checks-the-scripts)).
 
 **Permissions.** The core's names are `camera`, `microphone`, `location`, `photos`, `contacts`, `bluetooth` and
-`internet` (`imlui.runtime.permissions`; `microphone` and `camera` stay there until a feature owns them, audio's
-capture for the microphone). A feature adds its own: at run time its `LinkedFeature::permissions` (a
+`internet` (`imlui.runtime.permissions`; `microphone` stays there until audio's capture
+owns it; `camera` stays, as an app may ask for it without the camera feature, for a camera of its own). A feature adds its own: at run time its `LinkedFeature::permissions` (a
 `FeaturePermission`: the Android permissions from an SDK level on, the Windows privacy key and settings page), which
 `isKnown`, `androidMapping`, `windowsConsentStore` and `windowsSettingsUri` consult after the core's; at build time
 `imlui_feature_permission(<feature> <name> MANIFEST <lines>)`, the manifest lines `imlui_add_app`'s `PERMISSIONS`
@@ -3910,7 +3910,7 @@ paragraph's direction (each line finds its own), ImGui's own widgets (`Link`), a
 Not in `imlui_core`: linked only by a program that names `video` in its `FEATURES` ([Optional
 features](#optional-features)), with `audio`, whose mixer a video's sound goes through. The element talks to a
 `Playback`: imlui's `Player` with the platform's decoder, or in a browser the browser's own video. The frame, the conversion, the
-queue, the presenter and the picture taken are what the coming `Camera` shares ([roadmap](roadmap.md#video-and-camera)).
+queue, the presenter, the drawing and the picture taken are what the [`Camera`](#camera-feature-srcimluifeaturescamera-target-imluifeature_camera) shares.
 
 | Module | Purpose |
 |---|---|
@@ -3937,6 +3937,7 @@ queue, the presenter and the picture taken are what the coming `Camera` shares (
 | `imlui.features.video.decode_threads` | The decode threads from their start to their end: `startDecodeThread`, `closeDecodeThread` (never waits), `closingThreadCount`, `shutdownPlayers` (the Engine's end) |
 | `imlui.features.video.player` | `Player`, imlui's own `Playback`: a decode thread, a `FrameQueue`, a `FramePresenter`, a `SoundRing` and a voice; `setPlaying`, `seek`, `setLoop`, `setGain`, `setRate`, `update(now)`, `present()`, `status`, `position`, `takeEnded`. A pause holds its clock at once (`PlaybackClock::hold`), where the ring's runs on to the end of what the device had taken. |
 | `imlui.features.video.video` | The `Video` element: a ticking element as `AudioPlayer` is, that owns a `Playback`, finds what `source` names, draws the picture (turned, rounded, `Image`'s fill modes) or the `poster` (from the app's image cache) and `audio`'s transport |
+| `imlui.features.video.picture_draw` | `MovingPicture` (a presenter's texture or the shader's picture, its turn) and `drawMovingPicture`: it in a rectangle, turned, mirrored, rounded, in `Image`'s fill modes; `Video`'s and `Camera`'s |
 | `imlui.features.video.subtitles` | `Subtitles::parse(bytes)`: the cues (`Cue`: start, end, parts that look the same) of an `.srt` or `.vtt`; `at(seconds)`, `nextChange(seconds)`. Knows no element and no file |
 | `imlui.features.video.subtitle_file` | `readSubtitles(MediaSource)`: a file, a `content://` address or bytes in memory, read and parsed. Any thread |
 | `imlui.features.video.subtitle_view` | `SubtitleView`: the cues of the moment (`follow`), their `text()`, and them drawn over a picture |
@@ -4290,6 +4291,50 @@ threads either). `Player` and what is under it are compiled and not linked: noth
   told; an unknown one gets none, and the browser looks for itself.
 - **Letting go**: the listeners go with an `AbortController`, the frame callback is cancelled, and the element loses its
   source, which frees the decoder and the connection at once.
+
+### Camera feature (`src/imlui/features/camera/`, target `imlui::feature_camera`)
+
+Linked only by a program that names `camera` in its `FEATURES`, with `video` (and so `audio`). The element asks for a
+camera, a service turns it on once for all that want it, a platform's `Backend` runs it, and its frames go the video
+feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or the CPU.
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`; `present(maxTextureSize)` → a `MovingPicture`; its destructor turns the camera off without waiting). `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
+| `imlui.features.camera.formats` | `chooseFormat(formats, wish)`, `chooseDevice(devices, "front")`, `listed(formats)`: sorted, each once |
+| `imlui.features.camera.frame_stream` | `FrameStream`: a `Stream` for frames in memory, and its `FrameSink`, where a thread puts them (`opened`, `frame`, `failed`) |
+| `imlui.features.camera.driver_backend` | `driverBackend(Driver)`: a `Backend` made of a system's calls that block: a `Driver` lists the cameras and waits for a change, a `Reader` opens one and reads it, each on a thread of its own |
+| `imlui.features.camera.raw_picture` | `frameOf(RawPicture)`: a camera's bytes (NV12, I420, YV12, YUY2, RGBA, Motion JPEG) as a `Frame`, or why they are none: every size is checked against the bytes there are |
+| `imlui.features.camera.motion_jpeg` | `decodeMotionJpeg`: a webcam's JPEG, which leaves out its Huffman tables |
+| `imlui.features.camera.cameras` | The service: `setBackend`, `devices()`, `devicesVersion()`, `setForeground`, and `CameraUse`, a hold on a camera, which is on while there is one |
+| `imlui.features.camera.permission` | `access()`: the `camera` permission, asked for once by itself; `askAgain()` |
+| `imlui.features.camera.camera` | The `Camera` element |
+| `imlui.features.camera.lua_functions` | `native.cameraDevices`, `cameraVersion`, and `cameraNone` for the UI tests' watch mode |
+| `imlui.features.camera.linked` | The entry, `imlui::camera::linkedFeature` |
+| `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `other.cpp` ("isn't supported on this platform yet") for the rest |
+
+- **On only while seen.** A `Camera` ticks; one that wasn't rendered on screen for two ticks lets go of its `CameraUse`, and so do one
+  that isn't `active`, a dropped one, and all of them in the background (`LinkedFeature::foreground`). A minimized window has only ticks, for which the
+  element asks until its camera is off. The last use gone, the stream is destroyed.
+- **Turning off never waits.** The stream's queue is closed and its thread told to stop; what it still gives goes nowhere, and a later
+  frame joins it (`camera.threads`). A camera turned on again meanwhile waits, in its own thread, until the one before let go
+  of the device, so a device is open once. `shutdown` (the window's end) waits a second at most and leaves a thread
+  that hangs in the system to the process's end, with a warning.
+- **One picture for all.** Uses of one device share its stream; `CameraUse::present` takes a picture once a frame of
+  ImGui's. The longest use's wish is the format's; another wish that means the same format changes nothing.
+- **What fails.** `Busy` and `Unplugged` are tried again every 2 s, all of them when the list of cameras changes. A camera
+  that gives no picture for 10 s after it was turned on is an error.
+- **Windows and Linux: SDL's drivers without SDL's camera subsystem.** `external/imlui_sdl_camera.c` includes SDL's
+  `SDL_camera_mediafoundation.c` or `SDL_camera_v4l2.c`, unchanged, with a small core of imlui's in place of
+  `SDL_camera.c`: it hands the driver's own picture to the reader's thread, without a copy or a conversion, and tells why
+  something failed. SDL itself is built without cameras, so other programs have nothing of it. It leans on SDL's internals
+  (`SDL_syscamera.h`): *look at that file again with every new SDL*. SDL's drivers don't tell of cameras plugged in here,
+  so `sdl.cpp` listens itself: `CM_Register_Notification` on Windows, inotify on `/dev` on Linux.
+- **For another platform**: a unit next to `sdl.cpp` with `platformBackend()`, chosen in the feature's `CMakeLists.txt`.
+  Where the system's calls block, a `Driver`; where frames come by callbacks, a `Backend` that gives `FrameStream`s and
+  feeds their sinks; where the picture is a texture already (a browser), a `Stream` of its own.
+- **No test reaches a real camera**: the platform's `Backend` comes with a window alone, a UI test in one calls
+  `native.cameraNone()` first, and `IMLUI_CAMERA=none` shuts it out of any program.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 
