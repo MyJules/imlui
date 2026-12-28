@@ -1031,18 +1031,21 @@ build/clang-debug/bin/imlui_camera_host on 5            # the first one's pictur
 
 `tests/web/` has apps built for the web, each driven in a real Chrome by a Node.js script (22 or later, no packages).
 They aren't part of the native presets or of `tools/check.ps1` (a build of the library for the web, minutes long): run
-them after a change to the video feature or its JavaScript.
+them after a change to the video or camera feature or their JavaScript.
 
 ```sh
 cmake --preset web-tests                                          # EMSDK set, as for `web`
-cmake --build build/web-tests --target imlui_web_video_page
+cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page
 ctest --preset web-tests -L web -V
 ```
 
 - **`tests/web/browser.mjs`**: a server for the app's folder (in ranges, with other answers where a test wants them), a
   headless Chrome with a profile of its own, silent (`--mute-audio`), drawing in software unless `--gpu` is given, and
   its DevTools protocol: JavaScript in the page, clicks, screenshots, the colors in them. Chrome is found in its usual
-  places or through the environment variable `CHROME`; without one the test is skipped.
+  places or through the environment variable `CHROME`; without one the test is skipped. Its cameras are always made up
+  (`--use-fake-device-for-media-stream`): *no browser is to be started for a test without that*, or a page allowed the camera
+  turns the computer's on.
+- **`tests/web/lua_runner.cppm`**: how a script has its app run Lua (`page.lua(code)`).
 - **`web.video`** (`tests/web/video/run.mjs`): the [`Video`](elements.md#video) element with the native tests' clips.
   The app hands its Lua to the script (`imlui_test_run`), and the page's pixels show which picture is seen. It covers
   playing, pausing, seeking, the loop, the end, sources (URLs, another site with and without its leave, resources,
@@ -1050,6 +1053,12 @@ ctest --preset web-tests -L web -V
   a browser without `requestVideoFrameCallback`, the rate, the sound tracks (Chrome has them only behind a flag: the page
   has some of the test's), what has loaded, the poster, the subtitles, a picture taken, the volume and the subtitles' button through the transport, the wake lock,
   and full screen, which a headless Chrome refuses: the page has one of the test's that only says so. A file name after the clips' folder saves a screenshot.
+- **`web.camera`** (`tests/web/camera/run.mjs`): the [`Camera`](elements.md#camera) element with Chrome's made-up cameras. The permission
+  is set through the DevTools protocol, as a headless Chrome shows no question; for `"asking"` the page holds its answer
+  back. It covers the list before and after a camera is allowed, a refusal, the permission given and taken back while the
+  app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, the
+  errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
+  file name after the app's folder saves a screenshot.
 
 ### The skin test kit
 

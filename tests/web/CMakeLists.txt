@@ -2,19 +2,31 @@
 # IMLUI_WEB_TESTS=ON (the preset `web-tests`), each driven by a Node.js script that serves its folder and opens it in a
 # headless Chrome through its DevTools protocol (browser.mjs). Skipped where there is no Chrome (the environment variable
 # CHROME names one in another place). What a script tests of an app it does through the app's Lua: imlui_test_run() in
-# main.cpp.
+# lua_runner.cppm. No test here can reach a real camera: browser.mjs has Chrome make one up.
 find_program(IMLUI_NODE node DOC "Node.js, for the web.* tests")
 mark_as_advanced(IMLUI_NODE)
 if(NOT IMLUI_NODE)
     message(FATAL_ERROR "imlui: IMLUI_WEB_TESTS needs Node.js 22 or later (node on PATH, or IMLUI_NODE)")
 endif()
 
+# One test's app: <name>/main.cpp with the feature of that name, its Lua in <name>/resources.
+function(imlui_add_web_page name label)
+    set(target imlui_web_${name}_page)
+    imlui_add_app(${target} ${name}/main.cpp BACKENDS gui SKINS material FEATURES ${name} LABEL "${label}")
+    target_sources(${target} PRIVATE FILE_SET CXX_MODULES FILES lua_runner.cppm)
+    imlui_add_resources(${target} ${name}/resources/resources.lua NAME ${target})
+    imlui_set_warnings(${target})
+    imlui_set_hardening(${target})
+endfunction()
+
 # The Video element: tests/web/video/run.mjs, with the clips of the native tests.
-imlui_add_app(imlui_web_video_page video/main.cpp BACKENDS gui SKINS material FEATURES video LABEL "Video test")
-imlui_add_resources(imlui_web_video_page video/resources/resources.lua NAME imlui_web_video_page)
-imlui_set_warnings(imlui_web_video_page)
-imlui_set_hardening(imlui_web_video_page)
+imlui_add_web_page(video "Video test")
 add_test(NAME web.video
          COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/video/run.mjs $<TARGET_FILE_DIR:imlui_web_video_page>
                  ${PROJECT_SOURCE_DIR}/tests/features/video/data)
-set_tests_properties(web.video PROPERTIES LABELS web TIMEOUT 180 SKIP_RETURN_CODE 77)
+
+# The Camera element: tests/web/camera/run.mjs, with the camera Chrome makes up.
+imlui_add_web_page(camera "Camera test")
+add_test(NAME web.camera
+         COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/camera/run.mjs $<TARGET_FILE_DIR:imlui_web_camera_page>)
+set_tests_properties(web.video web.camera PROPERTIES LABELS web TIMEOUT 300 SKIP_RETURN_CODE 77)
