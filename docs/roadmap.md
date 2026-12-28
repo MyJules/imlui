@@ -189,9 +189,10 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **GStreamer** as a fallback, if it is asked for.
 6. **`Camera`, preview and devices**: done on Windows and Linux ([changelog](changelog.md),
    [Architecture](architecture.md#camera-feature-srcimluifeaturescamera-target-imluifeature_camera)), with SDL's drivers.
-   Tried with made-up cameras, SDL's drivers with a made-up device among them, and the list of cameras with one webcam
-   on Windows. Not tried: a picture of any real camera, V4L2 with a device at all, a camera another app has,
-   unplugging one, Windows' privacy switch. Left:
+   Tried with made-up cameras, SDL's drivers with a made-up device among them, and with one real USB webcam on Windows
+   (1024 x 768 at 30 a second, an uncompressed format: the colors and the proportions are right, and it goes off at the
+   end). Not tried with a real one: which way it is mirrored, Motion JPEG, a camera another app has, unplugging one,
+   Windows' privacy switch, V4L2 with a device at all. Left (neither Android nor the web has a camera yet):
    - **Android**: imlui's own code on the NDK's camera, a `Backend` that feeds `FrameStream`s, with each picture's turn
      (`Frame::rotation`), front and back.
    - **The web**: `getUserMedia`, a `Stream` of its own whose picture is the browser's; the browser asks for the

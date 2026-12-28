@@ -263,9 +263,30 @@ TEST_F(CameraTest, TakesTheFormatAskedFor) {
     EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.most; }), 1); // never open twice
 }
 
+TEST_F(CameraTest, AWrongMirroredIsNamedAndNotTrue) {
+    fake->plug(small("back", Facing::Back)); // not mirrored by itself
+    run("c = Camera { 'back', width = 160, mirrored = 'atuo' }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    ASSERT_FALSE(luaui::errors().empty());
+    EXPECT_NE(luaui::errors().front().find(R"(Camera.mirrored: "auto", true or false expected, got string "atuo")"),
+              std::string::npos)
+        << luaui::errors().front();
+    expectHalves(false);
+    luaui::clearErrors();
+    run("c.mirrored = 1");
+    m_h.renderFrame("root");
+    ASSERT_FALSE(luaui::errors().empty());
+    EXPECT_NE(luaui::errors().front().find(R"("auto", true or false expected, got number)"), std::string::npos)
+        << luaui::errors().front();
+    expectHalves(false);
+    run("c.mirrored = true");
+    luaui::clearErrors();
+    expectHalves(true);
+}
+
 TEST_F(CameraTest, WrongValuesAreErrors) {
-    for (const std::string_view props :
-         {"resolution = 'large'", "resolution = 720", "frameRate = 'fast'", "fillMode = 'zoom'"}) {
+    for (const std::string_view props : {"resolution = 'large'", "resolution = 'atuo'", "resolution = 720",
+                                         "frameRate = 'fast'", "frameRate = 'atuo'", "fillMode = 'zoom'"}) {
         run(std::format("ok = pcall(function() c = Camera {{ {} }}; root = Column {{ c }} end)", props));
         m_h.renderFrame("root");
         EXPECT_TRUE(!luaui::errors().empty() || holds("not ok")) << props;

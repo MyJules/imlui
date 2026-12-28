@@ -3676,7 +3676,7 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `active` | bool | `true` | Whether it may turn the camera on. |
 | `resolution` | `"auto"` or `{ width, height }` | `"auto"` | The size to ask for, in pixels: `{ width = 1920, height = 1080 }`. |
 | `frameRate` | `"auto"` or number | `"auto"` | The pictures a second to ask for. |
-| `mirrored` | `"auto"` or bool | `"auto"` | Left and right swapped. `"auto"`: unless the camera is known to look away from the user. |
+| `mirrored` | `"auto"` or bool | `"auto"` | Left and right swapped. `"auto"`: unless the camera is known to look away from the user. Anything else is reported, as a wrong name is. |
 | `fillMode` | `"fit"`, `"stretch"`, `"crop"`, `"tile"` | `"fit"` | As [`Image`](#image)'s. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not with `"tile"`. |
 | `alt` | string | `""` | What a terminal shows in its place. |

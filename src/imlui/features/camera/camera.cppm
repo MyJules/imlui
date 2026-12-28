@@ -11,6 +11,7 @@ export module imlui.features.camera.camera;
 import std;
 
 import imgui;
+import lua;
 import imlui.color;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
@@ -34,7 +35,7 @@ import imlui.ui.enum_names;
 
 export namespace imlui::camera {
 
-/// `resolution`, `frameRate`, `mirrored`: imlui chooses.
+/// `resolution`, `frameRate`: imlui chooses.
 enum class Automatic { Auto };
 struct Resolution {
     int width = 0;
@@ -43,7 +44,8 @@ struct Resolution {
 };
 using ResolutionChoice = std::variant<Automatic, Resolution>;
 using FrameRateChoice = std::variant<Automatic, double>;
-using MirrorChoice = std::variant<Automatic, bool>;
+/// `mirrored`: Lua's `"auto"`, `true` or `false`.
+enum class Mirroring { Auto, On, Off };
 
 /// A camera's live picture as an element.
 ///
@@ -85,8 +87,8 @@ public:
     void setResolution(ResolutionChoice resolution);
     [[nodiscard]] FrameRateChoice frameRate() const { return m_frameRate; }
     void setFrameRate(FrameRateChoice rate);
-    [[nodiscard]] MirrorChoice mirrored() const { return m_mirrored; }
-    void setMirrored(MirrorChoice mirrored) { m_mirrored = mirrored; }
+    [[nodiscard]] Mirroring mirrored() const { return m_mirrored; }
+    void setMirrored(Mirroring mirrored) { m_mirrored = mirrored; }
     [[nodiscard]] FillMode fillMode() const { return m_fillMode; }
     void setFillMode(FillMode fillMode) { m_fillMode = fillMode; }
     [[nodiscard]] float rounding() const { return m_rounding; }
@@ -122,7 +124,7 @@ private:
     bool m_active = true;
     ResolutionChoice m_resolution = Automatic::Auto;
     FrameRateChoice m_frameRate = Automatic::Auto;
-    MirrorChoice m_mirrored = Automatic::Auto;
+    Mirroring m_mirrored = Mirroring::Auto;
     FillMode m_fillMode = FillMode::Fit;
     float m_rounding = 0.0f;
     std::string m_alt;
@@ -156,6 +158,18 @@ struct imlui::EnumNames<imlui::camera::Automatic> {
     };
 };
 
+/// Nothing but those three: a bool alone takes any value by its truthiness, so a misspelt `"auto"` would be `true`.
+template <>
+struct imlui::LuaConvert<imlui::camera::Mirroring> {
+    using T = imlui::camera::Mirroring;
+    static constexpr std::string_view name = "'auto'|boolean";
+    static std::string luaType() { return "'auto'|boolean"; }
+    static void push(lua::State* s, T v);
+    static bool check(lua::State* s, int idx);
+    static T get(lua::State* s, int idx);
+    static std::string mismatch(lua::State* s, int idx);
+};
+
 template <>
 struct imlui::EnumNames<imlui::camera::Camera::Status> {
     using Status = imlui::camera::Camera::Status;
@@ -179,6 +193,27 @@ struct imlui::LuaFields<imlui::camera::Resolution> {
 };
 
 module :private;
+
+void imlui::LuaConvert<imlui::camera::Mirroring>::push(lua::State* s, T v) {
+    if (v == T::Auto)
+        lua::pushstring(s, "auto");
+    else
+        lua::pushboolean(s, v == T::On);
+}
+bool imlui::LuaConvert<imlui::camera::Mirroring>::check(lua::State* s, int idx) {
+    const lua::Type type = lua::type(s, idx);
+    return type == lua::Type::Boolean || (type == lua::Type::String && lua::tostring(s, idx) == "auto");
+}
+imlui::camera::Mirroring imlui::LuaConvert<imlui::camera::Mirroring>::get(lua::State* s, int idx) {
+    if (lua::type(s, idx) == lua::Type::String) return T::Auto; // check() let only "auto" through
+    return lua::toboolean(s, idx) ? T::On : T::Off;
+}
+std::string imlui::LuaConvert<imlui::camera::Mirroring>::mismatch(lua::State* s, int idx) {
+    std::string out{"\"auto\", true or false expected, got "};
+    out += lua::typeName(s, idx);
+    if (lua::type(s, idx) == lua::Type::String) out += std::format(" \"{}\"", lua::tostring(s, idx));
+    return out;
+}
 
 namespace imlui::camera {
 
@@ -432,8 +467,8 @@ void Camera::setFrameRate(FrameRateChoice rate) {
 // ---- drawing
 
 bool Camera::mirrors() const {
-    if (const bool* const chosen = std::get_if<bool>(&m_mirrored)) return *chosen;
-    return m_facing != Facing::Back;
+    if (m_mirrored == Mirroring::Auto) return m_facing != Facing::Back;
+    return m_mirrored == Mirroring::On;
 }
 
 ImVec2 Camera::pictureSize(const imlui::Frame& frame, float width, float height) const {
