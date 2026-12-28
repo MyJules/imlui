@@ -26,10 +26,12 @@
 //
 // No Java of imlui's. The system reads URLs through its own, so a thread that opens, reads or closes one is attached to
 // the Java VM (SDL does that, and detaches it at the thread's end). The system tries an address that doesn't answer
-// for half a minute and then doesn't say why, so it is asked for once before, with Java's HttpURLConnection. All that
-// may stall: an open runs on a thread of its own, which cancel() leaves to itself, and a stalled read ends when its
-// source is closed. A content:// URI (what the system's file picker and the gallery give) is opened there too, by the
-// app's ContentResolver: the provider behind it may have to download the file first.
+// for half a minute and then doesn't say why, so it is asked for once before, with Java's HttpURLConnection. That also
+// tells whether the server gives parts of the file, without which the source can't seek: the extractor finds it out by
+// a seek that fails, and has lost its place then. All that may stall: an open runs on a thread of its own, which
+// cancel() leaves to itself, and a stalled read ends when its source is closed. A content:// URI (what the system's
+// file picker and the gallery give) is opened there too, by the app's ContentResolver: the provider behind it may have
+// to download the file first.
 //
 // A codec that is made, started or flushed can't be cut short, nor can a file's read: cancel() is looked for before
 // each such step (goesOn()), and only the one under way is waited for. A wait for a codec's next item is a short one,
@@ -293,9 +295,15 @@ Decoding decodingOf(const std::string& codec) {
 /// How long a server may take to answer, milliseconds.
 constexpr jint answerTimeout = 15'000;
 
-/// Why `url` can't be had, empty when it can: what the server answers, or Java's words (no such host, no internet
-/// permission, http that the app's manifest doesn't allow). On a thread attached to Java.
-std::string whyNoAnswer(JNIEnv* env, const std::string& url) {
+struct Answer {
+    /// Why the URL can't be had, empty when it can: what the server answers, or Java's words (no such host, no internet
+    /// permission, http that the app's manifest doesn't allow).
+    std::string why{};
+    bool parts = false; ///< the server gives a part of the file when asked for one
+};
+
+/// Asks for `url` from its second byte on, as the system does after a seek. On a thread attached to Java.
+Answer askFor(JNIEnv* env, const std::string& url) {
     if (env->PushLocalFrame(16) != 0) {
         env->ExceptionClear();
         return {};
@@ -317,14 +325,24 @@ std::string whyNoAnswer(JNIEnv* env, const std::string& url) {
         if (failed()) return;
         env->CallVoidMethod(connection, env->GetMethodID(type, "setConnectTimeout", "(I)V"), answerTimeout);
         env->CallVoidMethod(connection, env->GetMethodID(type, "setReadTimeout", "(I)V"), answerTimeout);
+        jstring range = env->NewStringUTF("Range");
+        jstring rest = env->NewStringUTF("bytes=1-");
+        if (failed()) return;
+        env->CallVoidMethod(connection,
+                            env->GetMethodID(type, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V"),
+                            range, rest);
+        if (failed()) return;
         code = env->CallIntMethod(connection, env->GetMethodID(type, "getResponseCode", "()I"));
         if (failed()) return;
         env->CallVoidMethod(connection, env->GetMethodID(type, "disconnect", "()V"));
     }();
-    std::string why = takeException(env, "no connection");
-    if (why.empty() && code >= 400) why = std::format("the server answers {}", code);
+    constexpr jint partial = 206;
+    constexpr jint noSuchPart = 416; // it may have the whole
+    Answer answer{.why = takeException(env, "no connection"), .parts = code == partial};
+    if (answer.why.empty() && code >= 400 && code != noSuchPart)
+        answer.why = std::format("the server answers {}", code);
     env->PopLocalFrame(nullptr);
-    return why;
+    return answer;
 }
 
 /// A file being read, closed at the end.
@@ -392,7 +410,8 @@ struct Reading {
     MediaExtractor extractor{}; ///< goes before its source
     std::span<const std::byte> bytes{};
     std::shared_ptr<const void> keepAlive{};
-    Mp4Starts mp4{}; ///< for the default sound
+    Mp4Starts mp4{};     ///< for the default sound
+    bool onlyOn = false; ///< it can't seek: a server that gives no parts of the file
 };
 
 /// Has the extractor read `file`, of which it keeps its own number. The message when it can't.
@@ -453,7 +472,9 @@ std::string openReading(Opening& opening, Reading& reading) {
         reading.extractor.reset(AMediaExtractor_new());
         return reading.extractor ? readFile(reading, open) : "there is no media extractor";
     }
-    if (std::string why = whyNoAnswer(env, opening.url); !why.empty()) return why;
+    Answer answer = askFor(env, opening.url);
+    if (!answer.why.empty()) return std::move(answer.why);
+    reading.onlyOn = !answer.parts;
     if (abandoned()) return "cancelled";
     // It may connect in here already.
     reading.source = std::shared_ptr<AMediaDataSource>{AMediaDataSource_newUri(opening.url.c_str(), 0, nullptr),
@@ -501,8 +522,8 @@ public:
 
     std::expected<MediaInfo, std::string> open(const MediaSource& source) override;
     std::expected<MediaItem, std::string> next() override;
-    bool seek(double seconds) override;
-    bool seekable() const override { return !m_refuses; }
+    bool seek(double seconds) override { return seekable() && goTo(seconds); }
+    bool seekable() const override { return !m_reading || !m_reading->onlyOn; }
     void setPace(Pace* pace) override { m_pace = pace; }
     bool chooseSound(std::size_t track) override;
     double loadedUntil() override;
@@ -588,6 +609,8 @@ private:
     /// background when another needs them. The pictures' that gave nothing yet, or fails a second time, makes way for
     /// the next. False when nothing is left to try.
     [[nodiscard]] bool restart(const std::string& why);
+    /// seek(), tried also where the source can't: its start can be had again, and a place the system still has.
+    [[nodiscard]] bool goTo(double seconds);
     [[nodiscard]] std::expected<void, std::string> picture(const MediaFormat& format, double time,
                                                            std::span<const std::uint8_t> data);
     [[nodiscard]] std::expected<void, std::string> sound(const MediaFormat& format, double time,
@@ -615,8 +638,7 @@ private:
     double m_length = 0;
     bool m_isUrl = false;
     bool m_allRead = false;
-    bool m_refuses = false; ///< a seek said that it can't
-    int m_restarts = 0;     ///< since the last item of the stream that failed
+    int m_restarts = 0; ///< since the last item of the stream that failed
     const Stream* m_failed = nullptr;
     Rotation m_rotation = Rotation::None;
     Decoding m_decoding = Decoding::Unknown; ///< the last picture's
@@ -1202,10 +1224,10 @@ bool AndroidDecoder::restart(const std::string& why) {
     for (Stream* stream : {&m_video, &m_audio}) {
         if (!stream->format) continue;
         place = std::min(place, std::max(stream->given, m_place));
-        stream->codec.reset(); // seek() makes another
+        stream->codec.reset(); // goTo() makes another
     }
     const double asked = m_place;
-    if (!seek(place)) return false;
+    if (!goTo(place)) return false;
     m_place = asked;
     m_video.given = m_video.skipTo = given[0];
     m_audio.given = given[1];
@@ -1220,14 +1242,16 @@ void AndroidDecoder::dropPictures() {
     m_decoding = Decoding::Unknown;
 }
 
-bool AndroidDecoder::seek(double seconds) {
+bool AndroidDecoder::goTo(double seconds) {
     if (!goesOn()) return false;
     if (!m_video.format && !m_audio.format) return true; // a silent video whose pictures aren't wanted
     AMediaExtractor* const extractor = m_reading->extractor.get();
+    const auto seekTo = [&](double to) {
+        return AMediaExtractor_seekTo(extractor, std::llround(to * microseconds), AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC) ==
+               AMEDIA_OK;
+    };
     const auto go = [&](double to) {
-        if (to > 0)
-            return AMediaExtractor_seekTo(extractor, std::llround(to * microseconds),
-                                          AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC) == AMEDIA_OK;
+        if (to > 0) return seekTo(to);
         // The start is before 0, where an encoder's sound begins (a seek to 0 leaves out the packet that primes the
         // codec, and a loop would have a gap): the streams' first packets come when they are chosen again.
         bool chosen = true;
@@ -1235,12 +1259,12 @@ bool AndroidDecoder::seek(double seconds) {
             if (stream->format) AMediaExtractor_unselectTrack(extractor, stream->track);
         for (const Stream* stream : {&m_video, &m_audio})
             if (stream->format) chosen = chosen && AMediaExtractor_selectTrack(extractor, stream->track) == AMEDIA_OK;
-        return chosen;
+        // Those of an MPEG-TS or an Ogg go on where they were.
+        const bool atStart =
+            AMediaExtractor_getSampleTrackIndex(extractor) >= 0 && AMediaExtractor_getSampleTime(extractor) <= 0;
+        return chosen && (atStart || seekTo(0));
     };
-    if (!go(seconds)) {
-        m_refuses = seconds > 0 && !m_cancelled; // nothing else tells that a source can't
-        return false;
-    }
+    if (!go(seconds)) return false;
     // The sound's lead, unless it would take the pictures to the key frame before the one they are at.
     const double at = static_cast<double>(AMediaExtractor_getSampleTime(extractor)) / microseconds;
     const double lead = std::max(0.0, seconds - soundLead);

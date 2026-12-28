@@ -27,6 +27,10 @@ import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
+#if defined(__ANDROID__)
+import imlui.test.http_server;
+import imlui.test.log_capture;
+#endif
 import imlui.testing.headless_frame;
 import imlui.testing.rasterizer;
 
@@ -730,6 +734,134 @@ TEST_P(DecoderTest, CancelledItTakesNoOtherStep) {
                           return h.ended;
                       }),
               6);
+}
+
+// The extractor's own way to the start leaves an Ogg where it was: a loop over one ended at once.
+TEST_P(DecoderTest, GoesBackToTheStartOfAnOgg) {
+    for (const char* const name : {"tone.ogg", "tone.opus"}) {
+        SCOPED_TRACE(name);
+        decoder = another();
+        ASSERT_TRUE(open(fileSource(name))) << why;
+        const Heard first = readAll(*decoder);
+        ASSERT_TRUE(first.ended) << first.error;
+        ASSERT_TRUE(decoder->seek(0));
+        const Heard again = readAll(*decoder);
+        EXPECT_NEAR(again.soundFrom, first.soundFrom, 1e-3) << again.error;
+        EXPECT_NEAR(static_cast<double>(again.soundFrames), static_cast<double>(first.soundFrames),
+                    audio::mixRate * 0.02);
+    }
+}
+
+MediaSource urlSource(const test::HttpServer& server, std::string_view file, test::HttpServer::Answers answers) {
+    return {.kind = MediaSource::Kind::Url, .name = server.url(file, answers)};
+}
+
+/// Android reads a URL with Java, which an app has and a program run in a shell doesn't.
+bool readsUrls(const test::HttpServer& server) {
+    const auto opened =
+        platformDecoder().value()->open(urlSource(server, "plain.mp4", test::HttpServer::Answers::Whole));
+    if (!opened) std::println("{}", opened.error());
+    return opened || !opened.error().contains("there is no Java VM");
+}
+
+using Answers = test::HttpServer::Answers;
+
+// A server that gives no parts of a file: known from the start, and what is refused changes nothing.
+TEST_P(DecoderTest, AServerWithoutRangesCantBeSought) {
+    const test::HttpServer server{videoData};
+    if (!readsUrls(server)) GTEST_SKIP() << "no app";
+    for (const Answers answers : {Answers::Whole, Answers::Endless}) {
+        SCOPED_TRACE(static_cast<int>(answers));
+        decoder = another();
+        ASSERT_TRUE(open(urlSource(server, "plain.mp4", answers))) << why;
+        EXPECT_FALSE(decoder->seekable());
+        EXPECT_NEAR(info.duration, 1, 0.05);
+        const Heard before = readAll(*decoder, 8);
+        const int requests = server.requests();
+        EXPECT_FALSE(decoder->seek(0.7));
+        EXPECT_FALSE(decoder->seek(0));
+        EXPECT_FALSE(decoder->seekable());
+        EXPECT_EQ(server.requests(), requests);
+        const Heard after = readAll(*decoder);
+        EXPECT_TRUE(after.ended) << after.error;
+        EXPECT_EQ(before.pictures.size() + after.pictures.size(), 10U);
+        EXPECT_FALSE(decoder->seek(0)) << "for a loop";
+    }
+    decoder = another();
+    ASSERT_TRUE(open(urlSource(server, "plain.mp4", Answers::Parts))) << why;
+    EXPECT_TRUE(decoder->seekable());
+    ASSERT_TRUE(decoder->seek(0.7));
+    const Heard later = readAll(*decoder);
+    ASSERT_FALSE(later.pictures.empty()) << later.error;
+    EXPECT_NEAR(later.pictures.front().time, 0.5, 1e-3) << "the key frame before";
+    ASSERT_TRUE(decoder->seek(0));
+    EXPECT_EQ(readAll(*decoder).pictures.size(), 10U);
+}
+
+// Another way to the pictures begins at the start again, which such a server gives: as with a file.
+TEST_P(DecoderTest, AServerWithoutRangesLeavesTheOtherDecoders) {
+    const test::HttpServer server{videoData};
+    if (!readsUrls(server)) GTEST_SKIP() << "no app";
+    for (const char* const name : {"plain.mp4", "deep.mp4", "hdr10.mp4", "no-pictures-long.mp4"}) {
+        SCOPED_TRACE(name);
+        std::array<Heard, 2> heard;
+        for (std::size_t i = 0; i < heard.size(); ++i) {
+            decoder = another();
+            if (open(i == 0 ? fileSource(name) : urlSource(server, name, Answers::Whole)))
+                heard[i] = readAll(*decoder);
+            else
+                heard[i].error = "not opened";
+        }
+        EXPECT_EQ(heard[0].pictures.size(), heard[1].pictures.size());
+        EXPECT_EQ(heard[0].error, heard[1].error);
+    }
+}
+
+// A loop over it: opened again for each round when its length is known, else it ends and the log says why.
+TEST_P(DecoderTest, LoopsOverAServerWithoutRanges) {
+    const test::HttpServer server{videoData};
+    if (!readsUrls(server)) GTEST_SKIP() << "no app";
+    setDecoderFactory([](bool) { return another(); });
+    audio::newState();
+    audio::setOffline(true);
+    const auto until = [](Player& player, const std::function<bool()>& done) {
+        for (int i = 0; i < 10000 && player.error().empty(); ++i) {
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            (void)audio::renderOffline(800);
+            runPosted();
+            player.update(i / 60.0);
+        }
+        return false;
+    };
+    {
+        Player player{urlSource(server, "plain.mp4", Answers::Whole), Player::Options{.loop = true}};
+        ASSERT_TRUE(until(player, [&] { return player.status() == Player::Status::Ready; })) << player.error();
+        EXPECT_FALSE(player.seekable()) << "before anything asked for a place";
+        const int requests = server.requests();
+        player.setPlaying(true);
+        for (int round = 1; round <= 2; ++round) {
+            EXPECT_TRUE(until(player, [&] { return player.position() > 0.6; })) << round << player.error();
+            EXPECT_TRUE(until(player, [&] { return player.position() < 0.4; })) << round << player.error();
+        }
+        EXPECT_GE(server.requests(), requests + 2);
+        EXPECT_FALSE(player.takeEnded());
+        EXPECT_EQ(player.error(), "");
+    }
+    {
+        test::LogCapture capture;
+        Player player{urlSource(server, "live.mp4", Answers::Endless), Player::Options{.loop = true}};
+        player.setPlaying(true);
+        EXPECT_TRUE(until(player, [&] { return player.takeEnded(); })) << player.error();
+        EXPECT_FALSE(player.playing());
+        const std::string log = capture.take();
+        EXPECT_TRUE(log.contains("doesn't loop: it can't go back to its start, and its length isn't known")) << log;
+    }
+    shutdownPlayers();
+    audio::setOffline(false);
+    setDecoderFactory({});
+    runPosted();
+    clearFrameRequests();
 }
 
 // What Android's own decoder doesn't do, or breaks off at, and the device's does, plays when software was asked for.

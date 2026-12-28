@@ -3404,9 +3404,9 @@ another way (the system's keys, a browser's Escape, `window.fullscreen = false`)
 more (its page was left); one video at a time has it. The app's own keys are out of reach meanwhile, as under a dialog. A
 browser lets a page go full screen only on its user's click or key, so there set it from one.
 
-**A source that can't seek** (a live stream, on Linux and in a browser also a file on a server that doesn't answer in
-ranges) plays on when `position` is set: `position` goes back to where the video is, and the log says so, once. The
-slider of its `controls` is disabled as soon as that is known, on Android with the first try. The same
+**A source that can't seek** (a live stream, on Linux, on Android and in a browser also a file on a server that doesn't
+answer in ranges) plays on when `position` is set: `position` goes back to where the video is, and the log says so, once. The
+slider of its `controls` is disabled as soon as that is known. The same
 holds for `audioTrack` (not in a browser, which needs no seek for it). For a `loop` the source is opened again at each
 end, which a slow server may make noticeable (`"buffering"`); when that fails it is an `onError`. One whose length isn't
 known, a live stream, ends as if `loop` weren't set, with `onEnded` and a line in the log. At its end `play()` opens the

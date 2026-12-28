@@ -181,6 +181,9 @@ The steps, each landing alone with tests that need no hardware (a generated clip
      it): until then an app refuses that version.
    - **Looking up a server's name** can't be cancelled: closing such a video doesn't wait, its thread ends when the
      system gives up.
+   - **A long video from a server without ranges on Android**: the system may ask for a part of it on its own when it
+     reads faster than the file comes (seen once on the emulator, reading 40 MB at ten times the speed), and the video
+     ends as "the connection was lost" then. Not tried at the speed it plays at.
    - **A server that doesn't answer in ranges**: a seek is refused and a loop opens the video again; the loop wasn't
      tried with FFmpeg.
    - **GStreamer** as a fallback, if it is asked for.

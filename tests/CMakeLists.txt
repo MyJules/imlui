@@ -402,7 +402,8 @@ imlui_add_feature_tests(imlui_feature_video_tests FEATURE video SKINS material f
                                 features/video/decoder_test.cpp features/video/sound_decoder_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
-                                                 FILES features/video/fake_video.cppm features/video/fake_shader.cppm)
+                                                 FILES features/video/fake_video.cppm features/video/fake_shader.cppm
+                                                       features/video/log_capture.cppm)
 # What is Windows' own: its decoder on the GPU, and devices for it that fail.
 if(WIN32)
     target_sources(imlui_feature_video_tests PRIVATE features/video/gpu_decoder_test.cpp
@@ -411,6 +412,24 @@ if(WIN32)
 endif()
 target_compile_definitions(imlui_feature_video_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
+if(ANDROID) # its decoder with a URL: a server on the device
+    target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES FILES features/video/http_server.cppm)
+    # The decoder's as an app, for Java, with which Android reads a URL. Built when asked for (its _apk, _run).
+    file(READ ${PROJECT_SOURCE_DIR}/android/AndroidManifest.xml.in manifest)
+    string(REPLACE "<application" "<application android:usesCleartextTraffic=\"true\"" manifest "${manifest}")
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/video_tests_manifest.xml.in "${manifest}")
+    imlui_add_app(imlui_video_tests_app features/video/android_app.cpp features/video/decoder_test.cpp
+                  BACKENDS gui SKINS material FEATURES video PERMISSIONS internet PACKAGE org.imlui.videotests
+                  MANIFEST ${CMAKE_CURRENT_BINARY_DIR}/video_tests_manifest.xml.in)
+    target_sources(imlui_video_tests_app PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video
+                                                 FILES features/video/http_server.cppm features/video/log_capture.cppm)
+    target_link_libraries(imlui_video_tests_app PRIVATE imlui_test_support imlui_testing ext::sdl3 ext::gtest)
+    target_compile_definitions(imlui_video_tests_app PRIVATE
+                               IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
+    imlui_set_warnings(imlui_video_tests_app)
+    imlui_set_hardening(imlui_video_tests_app)
+    set_target_properties(imlui_video_tests_app PROPERTIES EXCLUDE_FROM_ALL ON)
+endif()
 if(LINUX) # its decoder on the GPU, a made-up one and this machine's
     target_sources(imlui_feature_video_tests PRIVATE features/video/linux_gpu_test.cpp
                    PRIVATE FILE_SET CXX_MODULES FILES features/video/linux_ffmpeg.cppm)

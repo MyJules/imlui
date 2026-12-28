@@ -27,6 +27,7 @@ import imlui.test.fake_shader;
 import imlui.test.fake_video;
 import imlui.testing.headless_frame;
 import imlui.test.last_item_probe;
+import imlui.test.log_capture;
 import imlui.test.scoped_env;
 import imlui.test.temp_dir;
 import imlui.testing.rasterizer;
@@ -215,7 +216,7 @@ TEST_F(LuaVideoTest, ASourceThatCantSeekPlaysOn) {
     for (const auto seeking : {FakeVideo::Seeks::Refused, FakeVideo::Seeks::RefusedLate}) {
         SCOPED_TRACE(static_cast<int>(seeking));
         video->seeking = seeking;
-        ::testing::internal::CaptureStderr();
+        test::LogCapture capture;
         run(R"(ended = 0
                v = Video { "clip.mp4", playing = true, onEnded = function() ended = ended + 1 end }
                root = Column { v })");
@@ -234,7 +235,7 @@ TEST_F(LuaVideoTest, ASourceThatCantSeekPlaysOn) {
         run("v:play()");
         ASSERT_TRUE(until("v.position > 0.2 and v.position < 1"));
         check("v.playing and ended == 1");
-        const std::string log = ::testing::internal::GetCapturedStderr();
+        const std::string log = capture.take();
         const std::string_view line = "can't go to another place";
         const std::size_t first = log.find(line);
         ASSERT_NE(first, std::string::npos) << log;
