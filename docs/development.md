@@ -1012,6 +1012,15 @@ adb shell am start -S -n org.imlui.videotests/org.imlui.ImluiActivity
 adb shell cat /sdcard/Android/data/org.imlui.videotests/files/tests.txt     # "exit 0" is its last line
 ```
 
+The tests that run Lua read the library's own files from the source tree as well: the audio feature's tests need
+`src/`'s next to theirs, or their Lua tests end in `module 'imlui' not found`:
+
+```sh
+git ls-files src | grep -vE '\.(cppm?|h|java|js)$' | tar cf lua.tar -T -
+adb push lua.tar /data/local/tmp/imlui/
+adb shell "cd /data/local/tmp/imlui/E:/imlui && tar xf ../../lua.tar"
+```
+
 A test that reads the log takes it with `imlui.test.log_capture`: on Android it goes to logcat, not to stderr. With
 several devices `adb -s <serial>` picks one.
 
