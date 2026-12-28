@@ -420,8 +420,21 @@ imlui_add_feature_tests(imlui_feature_camera_tests FEATURE camera SKINS material
                                 features/camera/raw_picture_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
-                                                  FILES features/camera/fake_camera.cppm
+                                                  FILES features/camera/camera_pictures.cppm
+                                                        features/camera/fake_camera.cppm
                                                         features/video/log_capture.cppm)
+if(TARGET ext::sdl_camera)
+    # SDL's driver and what imlui has around it, on a made-up device: made_up_device.c includes imlui_sdl_camera.c, so
+    # it is compiled as ext::sdl_camera is, in its place.
+    add_library(imlui_test_camera_device STATIC features/camera/made_up_device.c)
+    target_include_directories(imlui_test_camera_device
+        PUBLIC features/camera ${PROJECT_SOURCE_DIR}/external
+        PRIVATE $<TARGET_PROPERTY:SDL3-static,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(imlui_test_camera_device PRIVATE $<TARGET_PROPERTY:SDL3-static,COMPILE_DEFINITIONS>)
+    target_link_libraries(imlui_test_camera_device PUBLIC $<TARGET_PROPERTY:ext::sdl_camera,INTERFACE_LINK_LIBRARIES>)
+    target_sources(imlui_feature_camera_tests PRIVATE features/camera/sdl_camera_test.cpp)
+    target_link_libraries(imlui_feature_camera_tests PRIVATE imlui_test_camera_device)
+endif()
 if(ANDROID) # its decoder with a URL: a server on the device
     target_sources(imlui_feature_video_tests PRIVATE FILE_SET CXX_MODULES FILES features/video/http_server.cppm)
     # The decoder's as an app, for Java, with which Android reads a URL. Built when asked for (its _apk, _run).

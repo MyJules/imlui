@@ -11,83 +11,20 @@ import imlui.features.video.convert;
 import imlui.features.video.frame;
 import imlui.image.decode;
 import imlui.image.encode;
+import imlui.test.camera_pictures;
 
 using namespace imlui;
 using namespace imlui::camera;
 
 namespace {
 
-struct Yuv {
-    std::uint8_t y, u, v;
-};
-/// Orange and blue in BT.601, full range: Y = 0.299 R + 0.587 G + 0.114 B, U and V around 128.
-constexpr Yuv orange{.y = 158, .u = 39, .v = 197};
-constexpr Yuv blue{.y = 50, .u = 233, .v = 107};
-constexpr std::array<int, 3> orangeRgb{255, 139, 0};
-constexpr std::array<int, 3> blueRgb{21, 29, 236};
-
-/// A picture whose left half is orange and whose right half is blue; each row has `padding` bytes of another color
-/// more.
-struct Picture {
-    std::vector<std::uint8_t> bytes;
-    int stride = 0;
-};
-Picture twoColors(RawLayout layout, int width, int height, int padding) {
-    Picture p;
-    const auto at = [&](int x) { return x < width / 2 ? orange : blue; };
-    const auto pad = [&](int count) { p.bytes.insert(p.bytes.end(), static_cast<std::size_t>(count), 255); };
-    if (layout == RawLayout::Yuy2) {
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                p.bytes.push_back(at(x).y);
-                p.bytes.push_back(x % 2 == 0 ? at(x).u : at(x).v);
-            }
-            pad(padding);
-        }
-        p.stride = width * 2 + padding;
-        return p;
-    }
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x)
-            p.bytes.push_back(at(x).y);
-        pad(padding);
-    }
-    p.stride = width + padding;
-    if (layout == RawLayout::Nv12) {
-        for (int y = 0; y < height; y += 2) {
-            for (int x = 0; x < width; x += 2)
-                p.bytes.insert(p.bytes.end(), {at(x).u, at(x).v});
-            pad(p.stride - (width + 1) / 2 * 2);
-        }
-        return p;
-    }
-    const bool vFirst = layout == RawLayout::Yv12;
-    for (const bool v : {vFirst, !vFirst}) {
-        for (int y = 0; y < height; y += 2) {
-            for (int x = 0; x < width; x += 2)
-                p.bytes.push_back(v ? at(x).v : at(x).u);
-            pad((p.stride + 1) / 2 - (width + 1) / 2);
-        }
-    }
-    return p;
-}
-
 void expectTwoColors(const video::Frame& frame, int width, int height) {
     ASSERT_EQ(frame.width, width);
     ASSERT_EQ(frame.height, height);
-    std::vector<std::uint8_t> rgba(video::rgbaBytes(width, height));
-    ASSERT_TRUE(video::convertToRgba(frame, rgba));
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            const std::array<int, 3>& color = x < width / 2 ? orangeRgb : blueRgb;
-            for (std::size_t c = 0; c < 3; ++c)
-                ASSERT_NEAR(rgba[static_cast<std::size_t>(y * width + x) * 4 + c], color[c], 2)
-                    << x << "," << y << " channel " << c;
-        }
-    }
+    EXPECT_EQ(test::unlikeTwoColors(frame, 2), "");
 }
 
-RawPicture rawOf(RawLayout layout, int width, int height, const Picture& p) {
+RawPicture rawOf(RawLayout layout, int width, int height, const test::Picture& p) {
     return {.width = width,
             .height = height,
             .layout = layout,
@@ -130,7 +67,7 @@ TEST(CameraRawPicture, EachLayoutHasTheSameColors) {
             for (const auto& [width, height] : {std::pair{8, 6}, std::pair{12, 5}}) {
                 SCOPED_TRACE(
                     std::format("layout {} padding {} {}x{}", std::to_underlying(layout), padding, width, height));
-                const Picture p = twoColors(layout, width, height, padding);
+                const test::Picture p = test::twoColors(layout, width, height, padding);
                 RawPicture raw = rawOf(layout, width, height, p);
                 if (padding == 0) raw.stride = 0; // not said
                 const auto frame = frameOf(raw);

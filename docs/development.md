@@ -727,7 +727,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     all of those on the GPU and in software, and `GpuDecoder.*`: the same pictures from both, and the fallback, with devices
     that aren't there, aren't a GPU or are lost on the way (`gpu_device.cppm`), skipped without a GPU that decodes H.264; where an Android codec's buffer has its picture, on every machine),
     `imlui_feature_camera_tests` (`tests/features/camera/`: which format a wish takes, each raw layout and Motion JPEG to
-    its colors, and the `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
+    its colors, SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
+    `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
     busy, unplugged, stalled, refused, turned; [no real one](#a-real-camera)). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a

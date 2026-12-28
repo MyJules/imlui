@@ -4327,14 +4327,18 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 - **Windows and Linux: SDL's drivers without SDL's camera subsystem.** `external/imlui_sdl_camera.c` includes SDL's
   `SDL_camera_mediafoundation.c` or `SDL_camera_v4l2.c`, unchanged, with a small core of imlui's in place of
   `SDL_camera.c`: it hands the driver's own picture to the reader's thread, without a copy or a conversion, and tells why
-  something failed. SDL itself is built without cameras, so other programs have nothing of it. It leans on SDL's internals
-  (`SDL_syscamera.h`): *look at that file again with every new SDL*. SDL's drivers don't tell of cameras plugged in here,
-  so `sdl.cpp` listens itself: `CM_Register_Notification` on Windows, inotify on `/dev` on Linux.
+  something failed. SDL itself is built without cameras, so other programs have nothing of it, and without YUV: of what
+  the drivers call, nothing may make, measure or convert a YUV surface (`frame_for`, `enough_room`); Motion JPEG and the
+  colors are imlui's too. It leans on SDL's internals (`SDL_syscamera.h`): *look at that file again with every new SDL*.
+  SDL's drivers don't tell of cameras plugged in here, so `sdl.cpp` listens itself: `CM_Register_Notification` on
+  Windows, inotify on `/dev` on Linux.
 - **For another platform**: a unit next to `sdl.cpp` with `platformBackend()`, chosen in the feature's `CMakeLists.txt`.
   Where the system's calls block, a `Driver`; where frames come by callbacks, a `Backend` that gives `FrameStream`s and
   feeds their sinks; where the picture is a texture already (a browser), a `Stream` of its own.
-- **No test reaches a real camera**: the platform's `Backend` comes with a window alone, a UI test in one calls
-  `native.cameraNone()` first, and `IMLUI_CAMERA=none` shuts it out of any program.
+- **No test reaches a real camera**: `SdlCamera.*` runs the glue and SDL's own driver, from the list to the frame, on a
+  made-up device (`tests/features/camera/made_up_device.c`, in place of the calls that make one); the
+  platform's `Backend` comes with a window alone, a UI test in one calls `native.cameraNone()` first, and
+  `IMLUI_CAMERA=none` shuts it out of any program.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

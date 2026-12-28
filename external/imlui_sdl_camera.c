@@ -352,6 +352,14 @@ void imlui_cameras_forget(void) {
     }
 }
 
+/* Where the driver says where its picture is: it reads the format and the size, and sets the pixels and the pitch. SDL
+   without YUV makes no surface of a YUV format or of MJPG, so it is made as another, and named after. */
+static SDL_Surface* frame_for(const SDL_CameraSpec* spec) {
+    SDL_Surface* frame = SDL_CreateSurfaceFrom(spec->width, spec->height, SDL_PIXELFORMAT_RGBX32, NULL, 0);
+    if (frame) frame->format = spec->format;
+    return frame;
+}
+
 imlui_camera* imlui_camera_open(const char* id, const imlui_camera_format* format, imlui_camera_problem* problem) {
     prepare_thread();
     imlui_camera* camera = (imlui_camera*)SDL_calloc(1, sizeof(*camera));
@@ -374,8 +382,8 @@ imlui_camera* imlui_camera_open(const char* id, const imlui_camera_format* forma
                                  .framerate_numerator = format->rate_numerator,
                                  .framerate_denominator = format->rate_denominator};
     camera->device.spec = camera->device.actual_spec = spec;
-    camera->frame = SDL_CreateSurfaceFrom(spec.width, spec.height, spec.format, NULL, 0);
     last_code = -1;
+    camera->frame = frame_for(&spec);
     if (!camera->frame || !driver.OpenDevice(&camera->device, &spec)) {
         *problem = problem_of(last_code);
         imlui_camera_close(camera);
