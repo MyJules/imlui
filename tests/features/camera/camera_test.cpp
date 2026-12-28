@@ -348,6 +348,41 @@ TEST_F(CameraTest, IsOffInTheBackground) {
     ASSERT_TRUE(until("c.status == 'running'"));
 }
 
+TEST_F(CameraTest, IsOffInAMinimizedWindow) {
+    // As the Engine does there: no frame is rendered, and a tick runs when something asked for one.
+    const auto minimized = [&] {
+        for (int i = 0; i < 200 && secondsUntilFrame() < 1; ++i) {
+            m_h.advanceTime(std::max(secondsUntilFrame(), 0.0));
+            beginFrameRequests();
+            run("ui.__tick()");
+            std::this_thread::sleep_for(std::chrono::microseconds{300});
+            runPosted();
+        }
+    };
+    fake->plug(small("a"));
+    run("c = Camera {}; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    fake->with("a", [](FakeCamera& f) { f.stalls = true; }); // not even a new picture wakes the app
+    frames(2);
+    minimized();
+    check("c.status == 'off'");
+    EXPECT_EQ(camerasOn(), 0u);
+    fake->with("a", [](FakeCamera& f) { f.stalls = false; });
+    ASSERT_TRUE(untilOff("a"));
+    ASSERT_TRUE(until("c.status == 'running'")); // restored
+    // One that is plugged in meanwhile isn't turned on.
+    fake->unplug("a");
+    ASSERT_TRUE(until("c.status == 'missing'"));
+    fake->plug(small("b"));
+    while (devices()->empty()) {
+        std::this_thread::yield();
+        runPosted();
+    }
+    minimized();
+    EXPECT_EQ(fake->with("b", [](const FakeCamera& f) { return f.opened; }), 0);
+    ASSERT_TRUE(until("c.status == 'running'"));
+}
+
 TEST_F(CameraTest, IsNeverOnInATerminal) {
     fake->plug(small("a"));
     m_h.renderer().setCharacters(true);

@@ -4315,7 +4315,7 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 
 - **On only while seen.** A `Camera` ticks; one that wasn't rendered on screen for two ticks lets go of its `CameraUse`, and so do one
   that isn't `active`, a dropped one, and all of them in the background (`LinkedFeature::foreground`). A minimized window has only ticks, for which the
-  element asks until its camera is off. The last use gone, the stream is destroyed.
+  element asks until its camera is off; a camera is taken only after a frame showed the element. The last use gone, the stream is destroyed.
 - **Turning off never waits.** The stream's queue is closed and its thread told to stop; what it still gives goes nowhere, and a later
   frame joins it (`camera.threads`). A camera turned on again meanwhile waits, in its own thread, until the one before let go
   of the device, so a device is open once. `shutdown` (the window's end) waits a second at most and leaves a thread

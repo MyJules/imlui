@@ -138,6 +138,8 @@ private:
     int m_ticksUnseen = 0;             ///< since the last render
     bool m_seen = false;               ///< it was rendered at all
     bool m_terminal = false;           ///< as the last render says
+    bool m_takeAsked = false;          ///< a camera was found to take: once the element is rendered again
+    bool m_takeShown = false;          ///< and it was
     // After a camera failed, until it runs again.
     bool m_failed = false;
     double m_retryAt = 0;           ///< app clock; infinite: once the list changes
@@ -187,6 +189,9 @@ constexpr TextStyle cameraAltStyle = TextStyle::BodyMedium;
 constexpr ImVec2 usualSize{640.0f, 480.0f};
 /// How long until a camera that another app has, or that went, is tried again (seconds).
 constexpr double tryAgainAfter = 2.0;
+/// How long a camera that is on may go without a tick (seconds), so that one in a window minimized meanwhile is
+/// noticed.
+constexpr double lookAgainAfter = 0.25;
 /// Ticks without a render() before it counts as unseen: a tick comes before its frame's rendering.
 constexpr int unseenTicks = 2;
 
@@ -268,11 +273,13 @@ void Camera::tick(double now) {
     m_awake.hold(m_status == Status::Running);
     // In a minimized window only the ticks go on, and only those asked for: until it is off.
     if (m_status != Status::Off && m_ticksUnseen > 1) requestFrame();
+    if (m_use) requestFrameAfter(lookAgainAfter);
 }
 
 void Camera::turnOff() {
     m_use.reset();
     m_failed = false;
+    m_takeAsked = m_takeShown = false;
     m_awake.hold(false); // here, as a dropped element's tick may be the last
     clearPicture();
     set(&Camera::m_status, Status::Off, "status");
@@ -339,6 +346,12 @@ void Camera::follow(double now) {
     const Device* const device = wantedDevice();
     if (!device) return;
     if (!m_use || m_use->id() != device->id) {
+        // Only once a frame showed the element after it was found: a tick alone comes in a minimized window too.
+        if (!std::exchange(m_takeShown, false)) {
+            m_takeAsked = true;
+            requestFrame();
+            return;
+        }
         m_facing = device->facing;
         m_use = std::make_unique<CameraUse>(*device, wish());
         set(&Camera::m_currentDevice, device->id, "currentDevice");
@@ -450,6 +463,7 @@ void Camera::render(imlui::Frame& frame) {
         return; // scrolled away
     m_seen = true;
     m_ticksUnseen = 0;
+    if (std::exchange(m_takeAsked, false)) m_takeShown = true;
     if (m_active && m_status == Status::Off) requestFrame(); // the next tick turns it on
     video::MovingPicture picture;
     if (m_use) picture = m_use->present(frame.images() ? frame.images()->maxTextureSize() : 0);
