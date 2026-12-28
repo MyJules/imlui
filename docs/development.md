@@ -1090,7 +1090,7 @@ ctest --preset web-tests -L web -V
   errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
   file name after the app's folder saves a screenshot.
 - **`web.audio`** (`tests/web/audio/run.mjs`): the [`Microphone`](elements.md#microphone) element with Chrome's made-up
-  microphones, which beep twice a second: the list, the permission and the question as the camera's, the first click,
+  microphones, which beep twice a second: the list, the permission and the question as the camera's,
   the level, a recorder in C++ that gets every sample in time, the page and the element hidden, the errors, an insecure
   page, an app that quits, and that the page plays nothing but silence.
 

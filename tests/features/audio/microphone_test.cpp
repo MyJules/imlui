@@ -37,7 +37,7 @@ protected:
     void SetUp() override {
         permissions::reset();
         luaui::clearErrors();
-        setMicrophoneBackend(FakeMicrophones::backend(fake));
+        setMicrophoneBackend(FakeMicrophones::backend(m_fake));
         run("root = Column {}; told = {}; words = {}");
         allow(permissions::Status::Granted); // a new Lua state, as the first run() makes, forgets it
     }
@@ -91,13 +91,13 @@ protected:
         return until([&] { return holds(condition); }, condition);
     }
     ::testing::AssertionResult untilOff(const std::string& id) {
-        return until([&] { return fake->on(id) == 0; }, id + " off");
+        return until([&] { return m_fake->on(id) == 0; }, id + " off");
     }
     int opened(const std::string& id) {
-        return fake->with(id, [](const FakeMicrophone& m) { return m.opened; });
+        return m_fake->with(id, [](const FakeMicrophone& m) { return m.opened; });
     }
 
-    std::shared_ptr<FakeMicrophones> fake = std::make_shared<FakeMicrophones>();
+    std::shared_ptr<FakeMicrophones> m_fake = std::make_shared<FakeMicrophones>();
     imlui::testing::HeadlessFrame m_h{
         imlui::testing::HeadlessFrame::Options{.width = 400, .height = 300, .builtins = true, .checkProps = true}};
 };
@@ -107,7 +107,7 @@ protected:
 // ---- the element
 
 TEST_F(MicrophoneTest, IsOnAndSaysHowLoudItIs) {
-    fake->plug(plain("a", true));
+    m_fake->plug(plain("a", true));
     show();
     check("m.status == 'off' and m.currentDevice == '' and m.level == 0"); // at once
     ASSERT_TRUE(until("m.status == 'running' and m.level > 0"));
@@ -115,9 +115,9 @@ TEST_F(MicrophoneTest, IsOnAndSaysHowLoudItIs) {
     EXPECT_EQ(microphonesOn(), 1u);
     ASSERT_TRUE(until("math.abs(m.level - 0.9) < 0.01")); // half as loud as can be: 6 dB of 60 under the top
     // It rises at once, and falls slowly.
-    fake->with("a", [](FakeMicrophone& f) { f.loudness = 1; });
+    m_fake->with("a", [](FakeMicrophone& f) { f.loudness = 1; });
     ASSERT_TRUE(until("m.level > 0.99"));
-    fake->with("a", [](FakeMicrophone& f) { f.loudness = 0; });
+    m_fake->with("a", [](FakeMicrophone& f) { f.loudness = 0; });
     std::this_thread::sleep_for(std::chrono::milliseconds{30});
     frames(1); // takes the last of it
     m_h.advanceTime(0.5);
@@ -129,7 +129,7 @@ TEST_F(MicrophoneTest, IsOnAndSaysHowLoudItIs) {
 }
 
 TEST_F(MicrophoneTest, WhileItIsOnTheMeterHasItsFrames) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     show();
     ASSERT_TRUE(until("m.status == 'running'"));
     frames(1);
@@ -140,8 +140,8 @@ TEST_F(MicrophoneTest, WhileItIsOnTheMeterHasItsFrames) {
 }
 
 TEST_F(MicrophoneTest, TakesTheDefaultOneOrTheOneNamed) {
-    fake->plug(plain("a"));
-    fake->plug(plain("b", true));
+    m_fake->plug(plain("a"));
+    m_fake->plug(plain("b", true));
     show();
     ASSERT_TRUE(until("m.status == 'running'"));
     check("m.currentDevice == 'b'");
@@ -158,7 +158,7 @@ TEST_F(MicrophoneTest, TakesTheDefaultOneOrTheOneNamed) {
 }
 
 TEST_F(MicrophoneTest, SeveralShareOneThatIsOnOnce) {
-    fake->plug(plain("a", true));
+    m_fake->plug(plain("a", true));
     run("m = Microphone {}; n = Microphone { 'a' }; root = Column { m, n }");
     ASSERT_TRUE(until("m.level > 0 and n.level > 0"));
     check("m.level == n.level");
@@ -166,7 +166,7 @@ TEST_F(MicrophoneTest, SeveralShareOneThatIsOnOnce) {
     run("m.active = false");
     frames(5);
     check("m.status == 'off' and n.status == 'running'");
-    EXPECT_EQ(fake->on("a"), 1);
+    EXPECT_EQ(m_fake->on("a"), 1);
     run("n.active = false");
     ASSERT_TRUE(untilOff("a"));
     run("n = nil");
@@ -175,7 +175,7 @@ TEST_F(MicrophoneTest, SeveralShareOneThatIsOnOnce) {
 // ---- when it is off
 
 TEST_F(MicrophoneTest, IsOffWheneverItIsNotRendered) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     run("m = Microphone {}; box = Column { m }; other = Column {}; root = Column { box }");
     ASSERT_TRUE(until("m.status == 'running'"));
     const auto offThenOn = [&](std::string_view how, std::string_view back) {
@@ -194,7 +194,7 @@ TEST_F(MicrophoneTest, IsOffWheneverItIsNotRendered) {
 }
 
 TEST_F(MicrophoneTest, IsOffInTheBackground) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     show();
     ASSERT_TRUE(until("m.status == 'running'"));
     MicrophoneUse recorder{"a"}; // whoever has it
@@ -208,12 +208,12 @@ TEST_F(MicrophoneTest, IsOffInTheBackground) {
               "the microphone is off while the app is in the background");
     setMicrophonesForeground(true);
     ASSERT_TRUE(until("m.status == 'running'"));
-    EXPECT_EQ(fake->with("a", [](const FakeMicrophone& f) { return f.most; }), 1);
+    EXPECT_EQ(m_fake->with("a", [](const FakeMicrophone& f) { return f.most; }), 1);
 }
 
 TEST_F(MicrophoneTest, IsOffInAMinimizedWindow) {
     // As the Engine does there: no frame is rendered, and a tick runs when something asked for one.
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     show();
     ASSERT_TRUE(until("m.status == 'running'"));
     for (int i = 0; i < 200 && secondsUntilFrame() < 1; ++i) {
@@ -228,7 +228,7 @@ TEST_F(MicrophoneTest, IsOffInAMinimizedWindow) {
 }
 
 TEST_F(MicrophoneTest, AReloadTurnsItOffAndTheNewScriptOn) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     show();
     ASSERT_TRUE(until("m.status == 'running'"));
     ASSERT_EQ(m_h.reload("told = {}; words = {}; m = Microphone {}; root = Column { m }"), "");
@@ -240,7 +240,7 @@ TEST_F(MicrophoneTest, AReloadTurnsItOffAndTheNewScriptOn) {
 // ---- the permission
 
 TEST_F(MicrophoneTest, AsksOnceForThePermission) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     // A device whose dialog stays up until the test closes it.
     int dialogs = 0;
     auto status = permissions::Status::Prompt;
@@ -285,7 +285,7 @@ TEST_F(MicrophoneTest, AsksOnceForThePermission) {
 }
 
 TEST_F(MicrophoneTest, APermissionTheAppDoesNotDeclareIsAnError) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     permissions::setDeclared(std::vector<std::string>{"camera"});
     show();
     EXPECT_TRUE(until("m.status == 'error'"));
@@ -298,17 +298,17 @@ TEST_F(MicrophoneTest, ASystemThatAsksItselfIsWaitedForAndMayNameAnother) {
     FakeMicrophone unnamed = plain("default", true);
     unnamed.asks = true;
     unnamed.becomes = "real";
-    fake->plug(std::move(unnamed));
+    m_fake->plug(std::move(unnamed));
     show();
     ASSERT_TRUE(until("m.status == 'asking'"));
     m_h.advanceTime(60);
     frames(3);
     check("m.status == 'asking' and m.currentDevice == 'default'");
-    fake->with("default", [](FakeMicrophone& f) { f.asks = false; });
+    m_fake->with("default", [](FakeMicrophone& f) { f.asks = false; });
     // The two come together there: no frame in between.
     std::this_thread::sleep_for(std::chrono::milliseconds{30});
-    fake->plug(plain("other"));
-    fake->plug(plain("real", true));
+    m_fake->plug(plain("other"));
+    m_fake->plug(plain("real", true));
     ASSERT_TRUE(until("m.status == 'running' and m.currentDevice == 'real'"));
     frames(5);
     EXPECT_EQ(opened("default"), 1);
@@ -320,7 +320,7 @@ TEST_F(MicrophoneTest, ASystemThatAsksItselfIsWaitedForAndMayNameAnother) {
 TEST_F(MicrophoneTest, ABusyOneIsTriedAgain) {
     FakeMicrophone busy = plain("a");
     busy.refuses = MicrophoneProblem::Busy;
-    fake->plug(std::move(busy));
+    m_fake->plug(std::move(busy));
     show();
     ASSERT_TRUE(until("m.status == 'busy'"));
     check("told[1] == 'busy: another app has the microphone for itself' and m.currentDevice == ''");
@@ -330,20 +330,20 @@ TEST_F(MicrophoneTest, ABusyOneIsTriedAgain) {
     ASSERT_TRUE(until([&] { return opened("a") == 2; }, "tried again"));
     frames(10);
     check("m.status == 'busy' and #told == 1"); // and told once
-    fake->with("a", [](FakeMicrophone& f) { f.refuses.reset(); });
+    m_fake->with("a", [](FakeMicrophone& f) { f.refuses.reset(); });
     m_h.advanceTime(3);
     ASSERT_TRUE(until("m.status == 'running'"));
 }
 
 TEST_F(MicrophoneTest, AnUnpluggedOneComesBack) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     show();
     ASSERT_TRUE(until("m.status == 'running'"));
-    fake->unplug("a");
+    m_fake->unplug("a");
     ASSERT_TRUE(until("m.status == 'missing'"));
     check("#told == 1 and m.currentDevice == '' and m.level == 0");
     ASSERT_TRUE(untilOff("a"));
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     ASSERT_TRUE(until("m.status == 'running'")); // at once, without the clock
 }
 
@@ -351,21 +351,21 @@ TEST_F(MicrophoneTest, TheDefaultOneIsKeptUntilItIsUnplugged) {
     show();
     ASSERT_TRUE(until("m.status == 'missing'"));
     check("told[1] == 'missing: there is no microphone'");
-    fake->plug(plain("a", true));
+    m_fake->plug(plain("a", true));
     ASSERT_TRUE(until("m.status == 'running'"));
-    fake->plug(plain("a"));
-    fake->plug(plain("b", true)); // the system's default is another now
+    m_fake->plug(plain("a"));
+    m_fake->plug(plain("b", true)); // the system's default is another now
     ASSERT_TRUE(until("#microphones() == 2"));
     frames(5);
     check("m.currentDevice == 'a'");
-    fake->unplug("a");
+    m_fake->unplug("a");
     ASSERT_TRUE(until("m.status == 'running' and m.currentDevice == 'b'"));
 }
 
 TEST_F(MicrophoneTest, WhatTheSystemDeniesIsNotTriedAgainByItself) {
     FakeMicrophone denied = plain("a");
     denied.refuses = MicrophoneProblem::Denied;
-    fake->plug(std::move(denied));
+    m_fake->plug(std::move(denied));
     show();
     ASSERT_TRUE(until("m.status == 'denied'"));
     check("told[1] == \"denied: the system doesn't allow the microphone\"");
@@ -375,10 +375,10 @@ TEST_F(MicrophoneTest, WhatTheSystemDeniesIsNotTriedAgainByItself) {
 }
 
 TEST_F(MicrophoneTest, AnotherErrorIsAScriptErrorWithoutAHandler) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     run("m = Microphone {}; root = Column { m }");
     ASSERT_TRUE(until("m.status == 'running'"));
-    fake->with("a", [](FakeMicrophone& f) { f.fails = MicrophoneProblem::Failed; });
+    m_fake->with("a", [](FakeMicrophone& f) { f.fails = MicrophoneProblem::Failed; });
     ASSERT_TRUE(until("m.status == 'error'"));
     ASSERT_EQ(luaui::errors().size(), 1u);
     EXPECT_NE(luaui::errors().front().find("Microphone: the microphone failed"), std::string::npos);
@@ -386,7 +386,7 @@ TEST_F(MicrophoneTest, AnotherErrorIsAScriptErrorWithoutAHandler) {
     m_h.advanceTime(10);
     frames(5);
     check("m.status == 'error'"); // for good
-    fake->with("a", [](FakeMicrophone& f) { f.fails.reset(); });
+    m_fake->with("a", [](FakeMicrophone& f) { f.fails.reset(); });
     run("m.active = false");
     frames(2);
     run("m.active = true");
@@ -394,7 +394,7 @@ TEST_F(MicrophoneTest, AnotherErrorIsAScriptErrorWithoutAHandler) {
 }
 
 TEST_F(MicrophoneTest, WithoutABackendThereIsNone) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     setMicrophoneBackend({}); // a terminal, a screenshot, IMLUI_MICROPHONE=none
     show();
     ASSERT_TRUE(until("m.status == 'missing'"));
@@ -403,32 +403,32 @@ TEST_F(MicrophoneTest, WithoutABackendThereIsNone) {
 }
 
 TEST_F(MicrophoneTest, TheProgramEndsWithOneOn) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     show();
     ASSERT_TRUE(until("m.status == 'running'"));
     setMicrophoneBackend({});
-    EXPECT_EQ(fake->on("a"), 0);
+    EXPECT_EQ(m_fake->on("a"), 0);
 }
 
 // ---- the list
 
 TEST_F(MicrophoneTest, ListsThemWithoutTurningOneOn) {
-    fake->holdList(true);
-    fake->plug(plain("a", true));
+    m_fake->holdList(true);
+    m_fake->plug(plain("a", true));
     run("list, known = microphones()");
     check("#list == 0 and not known");
     run("changes = 0; stop = onMicrophonesChanged(function() changes = changes + 1 end)");
     frames(3);
     check("changes == 0");
-    fake->holdList(false);
+    m_fake->holdList(false);
     ASSERT_TRUE(until("changes == 1"));
     check("select(2, microphones()) and #microphones() == 1 and microphones() == microphones()");
     check("microphones()[1].id == 'a' and microphones()[1].name == 'Fake a' and microphones()[1].default == true");
-    fake->plug(plain("b"));
+    m_fake->plug(plain("b"));
     ASSERT_TRUE(until("changes == 2"));
     check("#microphones() == 2 and microphones()[2].default == false");
     run("stop()");
-    fake->unplug("a");
+    m_fake->unplug("a");
     ASSERT_TRUE(until("#microphones() == 1"));
     frames(3);
     check("changes == 2");
@@ -442,7 +442,7 @@ TEST_F(MicrophoneTest, ListsThemWithoutTurningOneOn) {
 TEST_F(MicrophoneTest, ARecorderGetsAllOfItInOrderOnAThreadOfItsOwn) {
     FakeMicrophone counting = plain("a");
     counting.counts = true;
-    fake->plug(std::move(counting));
+    m_fake->plug(std::move(counting));
     const double before = captureNow();
     MicrophoneUse use{"a"};
     const auto reader = use.listen({.format = SampleFormat::S16, .channels = 1});
@@ -460,7 +460,7 @@ TEST_F(MicrophoneTest, ARecorderGetsAllOfItInOrderOnAThreadOfItsOwn) {
         }
     }};
     std::this_thread::sleep_for(std::chrono::milliseconds{700});
-    fake->unplug("a");
+    m_fake->unplug("a");
     recorder.join();
     const double after = captureNow();
     ASSERT_TRUE(ended);
@@ -485,7 +485,7 @@ TEST_F(MicrophoneTest, ARecorderGetsAllOfItInOrderOnAThreadOfItsOwn) {
 }
 
 TEST_F(MicrophoneTest, ARecorderIsToldWhenItIsTurnedOff) {
-    fake->plug(plain("a"));
+    m_fake->plug(plain("a"));
     auto use = std::make_unique<MicrophoneUse>("a");
     const auto reader = use->listen({});
     EXPECT_TRUE(reader->read(std::chrono::seconds{5})->has_value());

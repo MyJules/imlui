@@ -106,15 +106,8 @@ const checks = {
         console.log(`        ${named.replaceAll('\n', ', ')}`);
     },
 
-    async 'its sound waits for the page\'s first click, as all sound does'() {
-        await microphone();
-        await untilLive(1);
-        await until('m.status == "starting"');
-        await wait(500);
-        const state = await page.run('contexts.at(-1).state');
-        console.log(`        without a click its AudioContext is ${state}`);
-        await page.click(400, 500);
-        await until('m.status == "running"');
+    async 'the default one is on, without a click in the page'() { // Chrome waits for one only to play
+        await running();
         assert.equal(await lua('for _, d in ipairs(microphones()) do ' +
                                'if d.id == m.currentDevice then return d.default end end'), 'true');
         assert.deepEqual(await page.run('asked'),
@@ -145,9 +138,12 @@ const checks = {
         assert.ok(two.behind >= -0.001 && two.behind < 0.2, two.text);
         assert.ok(Math.abs(two.time - one.time - one.frames / 48000) < 0.02, `${one.text} / ${two.text}`);
         await lua('recorder:stop()');
-        while ((await take()).frames > 0);
+        await wait(200);
+        assert.equal(await lua('return m.status'), 'running'); // it is still on for the element
+        await lua('m.active = false');
+        await until('m.status == "off"');
+        await take(); // what was left
         assert.equal((await take()).text, 'the microphone was turned off');
-        assert.equal(await lua('return m.status'), 'running');
     },
 
     async 'nothing of it is played'() {
@@ -155,6 +151,7 @@ const checks = {
     },
 
     async 'hidden it is off, and on again'() {
+        await running();
         await lua('setVisible(false)');
         await until('m.status == "off"');
         assert.equal(await live(), 0);

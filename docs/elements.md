@@ -3757,8 +3757,8 @@ app that wants to explain first starts with `active = false`.
 
 **In a browser** the browser asks, and that is `"asking"` too; `permission("microphone")` says nothing of it there
 (always `"granted"`). Only a page from `https` or `localhost` has a microphone, any other gets an `"error"`. Before one is
-allowed there is one "Microphone 1" with the id `"default"`. As with all sound of a page it may take the user's first
-click or key until something is heard: `"starting"` till then.
+allowed there is one "Microphone 1" with the id `"default"`. A browser may wait with the sound for the user's first
+click or key in the page: `"starting"` till then (Chrome doesn't).
 
 **Which microphone.** `"default"` is the system's default one at the moment it is turned on, and that one is kept until
 it is unplugged, also when the user makes another the default. For a choice of the user's take the `id`s of
