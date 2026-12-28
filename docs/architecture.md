@@ -4300,7 +4300,7 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 
 | Module | Purpose |
 |---|---|
-| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`, and which `device` it turned out to be; `present(maxTextureSize)` → a `MovingPicture`; its destructor turns the camera off without waiting). `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
+| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`, and which `device` it turned out to be; `present(maxTextureSize)` → a `MovingPicture`; `capture()` → a copy of the picture shown as a `ShownPicture`, or why there is none; its destructor turns the camera off without waiting). `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
 | `imlui.features.camera.formats` | `chooseFormat(formats, wish)`, `chooseDevice(devices, "front")`, `keepDevice` (the same while one is on), `listed(formats)`: sorted, each once |
 | `imlui.features.camera.frame_stream` | `FrameStream`: a `Stream` for frames in memory, and its `FrameSink`, where a thread puts them (`opened`, `frame`, `failed`) |
 | `imlui.features.camera.driver_backend` | `driverBackend(Driver)`: a `Backend` made of a system's calls that block: a `Driver` lists the cameras and waits for a change, a `Reader` opens one and reads it, each on a thread of its own |
@@ -4323,6 +4323,11 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   that hangs in the system to the process's end, with a warning.
 - **One picture for all.** Uses of one device share its stream; `CameraUse::present` takes a picture once a frame of
   ImGui's. The longest use's wish is the format's; another wish that means the same format changes nothing.
+- **A photo** is the video feature's [picture taken](#video-feature-srcimluifeaturesvideo-target-imluifeature_video): `Camera::capture`
+  copies the stored picture at once on the main thread (`FrameStream` from its presenter, with the frame's own turn; a browser's
+  `Stream` from its texture, as `Video` there), so `fillMode` has no part in it. `makePicture` converts, turns and then
+  mirrors it on the pool. A camera that is `Running` may not have been drawn yet (`onStatusChanged` comes before the frame's
+  rendering): the photo then is of the newest frame in the queue (`FrameQueue::newest`), or in a browser of the texture made for it.
 - **What fails.** `Busy` and `Unplugged` are tried again every 2 s, all of them when the list of cameras changes. A camera
   that gives no picture for 10 s after it was turned on is an error.
 - **Windows and Linux: SDL's drivers without SDL's camera subsystem.** `external/imlui_sdl_camera.c` includes SDL's

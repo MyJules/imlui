@@ -4,7 +4,7 @@
 -- imlui:/definitions/features/video.lua. The Video element, its constructor and its props are in types.lua, generated
 -- from the program's registered types (Video among them when the feature is linked).
 
----A still picture taken from a video (`Video`'s `capture()`), upright and at the size it is shown at.
+---A still picture taken from a video or a camera (the `capture()` of `Video` and `Camera`), upright and at its full size.
 ---@class Picture
 ---@field source string Its name for an `Image`'s `source`, good while this value is kept.
 ---@field width integer Pixels.

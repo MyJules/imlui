@@ -1,5 +1,5 @@
 // A picture taken (imlui.features.video.picture) as a Lua value, `Picture`: what a method that takes one gives
-// (`Video`'s capture()). Its fields: `source`, a name for an `Image` that is good while the value lives, `width`,
+// (`Video`'s and `Camera`'s capture()). Its fields: `source`, a name for an `Image` that is good while the value lives, `width`,
 // `height`; its methods: `save(path)` and `encode(format)`, which give a future.
 export module imlui.features.video.picture_object;
 

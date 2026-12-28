@@ -70,6 +70,8 @@ public:
     [[nodiscard]] std::optional<QueuedFrame> take(double now);
     /// The first frame that waits, whatever its time.
     [[nodiscard]] std::optional<QueuedFrame> takeNext();
+    /// A copy of the newest frame that waits, which goes on waiting; nullopt without one with pixels of its own.
+    [[nodiscard]] std::optional<StoredFrame> newest() const;
     /// Seconds from `now` until the next frame's time: 0 when it has come, infinite without a frame.
     [[nodiscard]] double secondsUntilNext(double now) const;
     /// A seek: drops the frames that wait and starts a new generation, which it returns.
@@ -253,6 +255,12 @@ std::optional<QueuedFrame> FrameQueue::takeNext() {
     }
     m_room.notify_all();
     return next;
+}
+
+std::optional<StoredFrame> FrameQueue::newest() const {
+    const std::scoped_lock lock{m_mutex};
+    const auto* const stored = m_frames.empty() ? nullptr : std::get_if<StoredFrame>(&m_frames.back());
+    return stored ? std::optional{*stored} : std::nullopt;
 }
 
 double FrameQueue::secondsUntilNext(double now) const {

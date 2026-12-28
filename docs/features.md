@@ -552,7 +552,9 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   turn one on.
 - **An app with its own SDL** ([one it added before imlui](getting-started.md)) gets no cameras: the drivers are compiled
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
-- **Not there yet:** photos, recordings, zoom, flash and focus ([roadmap](roadmap.md#video-and-camera)).
+- **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
+  save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
+- **Not there yet:** photos larger than the stream, recordings, zoom, flash and focus ([roadmap](roadmap.md#video-and-camera)).
 
 ## Backends
 

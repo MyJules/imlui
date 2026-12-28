@@ -14,6 +14,7 @@ import imgui;
 import imlui.diag.cache_registry;
 import imlui.features.camera.backend;
 import imlui.features.camera.formats;
+import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
@@ -50,6 +51,8 @@ public:
     [[nodiscard]] Stream::State state() const;
     /// The picture to draw in this frame, the same for all that use the camera.
     [[nodiscard]] video::MovingPicture present(int maxTextureSize);
+    /// Stream::capture().
+    [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const;
     /// The camera's id: another one than it was taken with, once that is known (Stream::State::device).
     [[nodiscard]] const std::string& id() const;
 
@@ -209,6 +212,11 @@ video::MovingPicture CameraUse::present(int maxTextureSize) {
         camera.picture = camera.stream->present(maxTextureSize);
     }
     return camera.picture;
+}
+
+std::expected<video::ShownPicture, std::string> CameraUse::capture() const {
+    if (!m_camera->stream) return std::unexpected{std::string{video::noPictureYet}};
+    return m_camera->stream->capture();
 }
 
 const std::string& CameraUse::id() const {

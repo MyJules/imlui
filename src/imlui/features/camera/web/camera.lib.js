@@ -79,9 +79,10 @@ addToLibrary({
                 frameRate: 0,
                 problem: 0,     // Problem's, and why: `error`
                 error: '',
-                fresh: false,   // for imluiVideo.picture(), as the next two
+                fresh: false,   // for imluiVideo.picture(), as the next three
                 shown: -1,
                 texture: 0,
+                size: [0, 0],
             };
             const number = ++imluiCamera.count;
             imluiCamera.all[number] = camera;
@@ -231,4 +232,13 @@ addToLibrary({
 
     imlui_web_camera_picture__deps: ['$imluiCamera'],
     imlui_web_camera_picture: (number, maxSize) => imluiVideo.picture(imluiCamera.all[number], maxSize),
+
+    imlui_web_camera_picture_size__deps: ['$imluiCamera'],
+    imlui_web_camera_picture_size: (number, size) => {
+        const camera = imluiCamera.all[number];
+        HEAP32.set(camera.texture ? camera.size : [0, 0], size / 4);
+    },
+
+    imlui_web_camera_picture_read__deps: ['$imluiCamera'],
+    imlui_web_camera_picture_read: (number, pixels) => imluiVideo.read(imluiCamera.all[number], pixels),
 });

@@ -18,7 +18,10 @@ import imlui.features.camera.cameras;
 import imlui.features.camera.formats;
 import imlui.features.camera.permission;
 import imlui.features.video.awake;
+import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
+import imlui.features.video.picture_object;
+import imlui.features.video.picture_store;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.log;
@@ -29,6 +32,7 @@ import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.future;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
@@ -46,6 +50,14 @@ using ResolutionChoice = std::variant<Automatic, Resolution>;
 using FrameRateChoice = std::variant<Automatic, double>;
 /// `mirrored`: Lua's `"auto"`, `true` or `false`.
 enum class Mirroring { Auto, On, Off };
+/// Lua's `true` or `false`, and nothing else (a bool alone takes any value by its truthiness).
+struct TrueOrFalse {
+    bool value = false;
+};
+/// What capture() takes.
+struct CaptureOptions {
+    std::optional<TrueOrFalse> mirrored{}; ///< none: as the picture is shown
+};
 
 /// A camera's live picture as an element.
 ///
@@ -55,6 +67,7 @@ enum class Mirroring { Auto, On, Off };
 /// Read-only: status ("off", "asking", "denied", "missing", "starting", "running", "busy", "error"), currentDevice (an
 ///          id), videoWidth, videoHeight, videoFrameRate
 /// Raw:     width, height (dp), __terminal
+/// Methods: capture({ mirrored }) -> a future of a Picture
 /// Signals: onError(self, message)
 class Camera final : public Element {
 public:
@@ -102,6 +115,9 @@ public:
     [[nodiscard]] int videoHeight() const { return m_videoHeight; }
     [[nodiscard]] double videoFrameRate() const { return m_videoFrameRate; }
 
+    /// The camera's picture of this moment, whole and upright, to keep.
+    [[nodiscard]] Future<std::shared_ptr<const video::Picture>> capture(std::optional<CaptureOptions> options);
+
 private:
     [[nodiscard]] Wish wish() const;
     /// Turned off, and nothing remembered of why it wasn't on.
@@ -114,6 +130,7 @@ private:
     /// Without a camera for now: `status`, and the message told once.
     void stand(Status status, const std::string& message);
     void clearPicture();
+    [[nodiscard]] std::expected<video::ShownPicture, std::string> shownPicture() const;
     template <class T>
     void set(T Camera::* member, const T& value, std::string_view property);
     [[nodiscard]] bool mirrors() const;
@@ -129,6 +146,7 @@ private:
     float m_rounding = 0.0f;
     std::string m_alt;
     Status m_status = Status::Off;
+    std::string m_problem; ///< what onError was told of the status, where it is one of its
     std::string m_currentDevice;
     int m_videoWidth = 0;
     int m_videoHeight = 0;
@@ -171,6 +189,27 @@ struct imlui::LuaConvert<imlui::camera::Mirroring> {
 };
 
 template <>
+struct imlui::LuaConvert<imlui::camera::TrueOrFalse> {
+    using T = imlui::camera::TrueOrFalse;
+    static constexpr std::string_view name = "boolean";
+    static std::string luaType() { return "boolean"; }
+    static void push(lua::State* s, T v) { lua::pushboolean(s, v.value); }
+    static bool check(lua::State* s, int idx) { return lua::type(s, idx) == lua::Type::Boolean; }
+    static T get(lua::State* s, int idx) { return {.value = lua::toboolean(s, idx)}; }
+    static std::string mismatch(lua::State* s, int idx);
+};
+
+template <>
+struct imlui::LuaFields<imlui::camera::CaptureOptions> {
+    using T = imlui::camera::CaptureOptions;
+    static constexpr std::string_view name = "CameraCaptureOptions";
+    static constexpr std::string_view doc = "What `Camera`'s `capture()` takes.";
+    static constexpr std::tuple fields{field("mirrored", &T::mirrored)
+                                           .doc("`false`: as the camera saw it, so that text in it reads right; `true`: "
+                                                "left and right swapped. Left out: as the picture is shown.")};
+};
+
+template <>
 struct imlui::EnumNames<imlui::camera::Camera::Status> {
     using Status = imlui::camera::Camera::Status;
     static constexpr std::string_view name = "CameraStatus";
@@ -208,11 +247,18 @@ imlui::camera::Mirroring imlui::LuaConvert<imlui::camera::Mirroring>::get(lua::S
     if (lua::type(s, idx) == lua::Type::String) return T::Auto; // check() let only "auto" through
     return lua::toboolean(s, idx) ? T::On : T::Off;
 }
-std::string imlui::LuaConvert<imlui::camera::Mirroring>::mismatch(lua::State* s, int idx) {
-    std::string out{"\"auto\", true or false expected, got "};
-    out += lua::typeName(s, idx);
+namespace {
+std::string expectedGot(std::string_view expected, lua::State* s, int idx) {
+    std::string out = std::format("{} expected, got {}", expected, lua::typeName(s, idx));
     if (lua::type(s, idx) == lua::Type::String) out += std::format(" \"{}\"", lua::tostring(s, idx));
     return out;
+}
+} // namespace
+std::string imlui::LuaConvert<imlui::camera::Mirroring>::mismatch(lua::State* s, int idx) {
+    return expectedGot("\"auto\", true or false", s, idx);
+}
+std::string imlui::LuaConvert<imlui::camera::TrueOrFalse>::mismatch(lua::State* s, int idx) {
+    return expectedGot("true or false", s, idx);
 }
 
 namespace imlui::camera {
@@ -256,8 +302,8 @@ void Camera::declare(TypeBuilder<Camera>& type) {
              "dark. `\"auto\"` (default): about 30.")
         .property("mirrored", &Camera::mirrored, &Camera::setMirrored)
         .doc("Left and right swapped, as people know themselves. `\"auto\"` (default): unless the camera is known to "
-             "look away from the user (`\"back\"`), so a desktop's webcam is mirrored. The picture alone: the camera's "
-             "stays as it is.")
+             "look away from the user (`\"back\"`), so a desktop's webcam is mirrored. A photo is as it is "
+             "shown, unless `capture()` is told otherwise.")
         .property("fillMode", &Camera::fillMode, &Camera::setFillMode)
         .doc("How the picture fills its size when the aspect ratios differ, as `Image`'s: `\"fit\"` (default: inside, "
              "centered), `\"stretch\"`, `\"crop\"` (covers it, centered and cut off) or `\"tile\"`.")
@@ -281,6 +327,13 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .property("videoFrameRate", &Camera::videoFrameRate)
         .doc("Read-only: the pictures a second the camera says it gives; `0` without one, and when it doesn't say.")
         .defaultProperty("device")
+        .method("capture", &Camera::capture, {"options"})
+        .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts off, "
+             "as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is mirrored if the "
+             "picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The future's value is a "
+             "`Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, `save(path)`, "
+             "`encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is off while the "
+             "element isn't seen.")
         .signal<std::string>("onError", {"message"})
         .doc("Called when `status` becomes `\"denied\"`, `\"missing\"`, `\"busy\"` or `\"error\"`, with what is wrong. "
              "Without a handler an `\"error\"` is reported as a script error, and the others are written to the log.");
@@ -330,6 +383,7 @@ void Camera::clearPicture() {
 void Camera::stand(Status status, const std::string& message) {
     m_use.reset();
     clearPicture();
+    m_problem = message;
     if (m_status == status) return;
     set(&Camera::m_status, status, "status");
     if (emit("onError", message)) return;
@@ -462,6 +516,40 @@ void Camera::setResolution(ResolutionChoice resolution) {
 void Camera::setFrameRate(FrameRateChoice rate) {
     m_frameRate = rate;
     m_failed = false;
+}
+
+// ---- a photo
+
+std::expected<video::ShownPicture, std::string> Camera::shownPicture() const {
+    const auto none = [](std::string_view why) { return std::unexpected{std::string{why}}; };
+    if (m_terminal) return none("a terminal shows no camera");
+    if (!m_active) return none("the camera is off (active = false)");
+    if (!foreground()) return none("the camera is off while the app is in the background");
+    switch (m_status) {
+    case Status::Off: return none("the camera is off, as it is only on while the element is seen");
+    case Status::Asking: return none("the user is still being asked for the camera");
+    case Status::Denied:
+    case Status::Missing:
+    case Status::Busy:
+    case Status::Error: return none(m_problem);
+    case Status::Starting: break;
+    case Status::Running:
+        if (m_use) return m_use->capture();
+        break; // another device was set
+    }
+    return none(video::noPictureYet);
+}
+
+Future<std::shared_ptr<const video::Picture>> Camera::capture(std::optional<CaptureOptions> options) {
+    std::expected<video::ShownPicture, std::string> shown = shownPicture();
+    if (!shown) {
+        auto [promise, future] = makePromise<std::shared_ptr<const video::Picture>>();
+        promise.reject("Camera:capture: " + shown.error());
+        return future;
+    }
+    shown->mirrored = options && options->mirrored ? options->mirrored->value : mirrors();
+    return runAsync(
+        [shown = std::move(*shown)] mutable { return video::holdPicture(video::makePicture(std::move(shown))); });
 }
 
 // ---- drawing

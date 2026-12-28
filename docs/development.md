@@ -729,7 +729,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     `imlui_feature_camera_tests` (`tests/features/camera/`: which format a wish takes, each raw layout and Motion JPEG to
     its colors, what a phone says of its cameras and how its planes lie (on every machine), SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
     `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
-    busy, unplugged, stalled, refused, turned; [no real one](#a-real-camera)). A feature
+    busy, unplugged, stalled, refused, turned, their photos; [no real one](#a-real-camera)). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
     skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the
@@ -1023,11 +1023,14 @@ built with the tests and run by none, shows the computer's own:
 ```sh
 build/clang-debug/bin/imlui_camera_host                 # lists the cameras and their formats, none is turned on
 build/clang-debug/bin/imlui_camera_host on 5            # the first one's picture for 5 seconds: its light goes on
+build/clang-debug/bin/imlui_camera_host on 5 default photo C:/shots/me.jpg    # and a photo of it, after a second and a half
 ```
 
 `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
+The photo is two files, a PNG or JPEG by the name's end: `me.jpg` as shown (a webcam's is mirrored) and `me-unmirrored.jpg`.
 
-For Android it is an app, with a button for each camera. An emulator's own cameras are named when it starts, so that it
+For Android it is an app, with a button for each camera and one that takes
+a photo, saved in the same two ways in the app's storage folder (the log says where). An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
 
@@ -1038,6 +1041,7 @@ adb install -r build/android-x86_64/bin/imlui_camera_host_app-x86_64.apk
 adb shell am start -S -n org.imlui.camerahost/org.imlui.ImluiActivity
 adb exec-out screencap -p > screen.png
 adb emu rotate                                                              # the phone is turned by 90 degrees
+adb logcat -d | grep camera_host:                                           # what the camera does, where a photo went
 ```
 
 ### Browser tests
@@ -1069,7 +1073,7 @@ ctest --preset web-tests -L web -V
 - **`web.camera`** (`tests/web/camera/run.mjs`): the [`Camera`](elements.md#camera) element with Chrome's made-up cameras. The permission
   is set through the DevTools protocol, as a headless Chrome shows no question; for `"asking"` the page holds its answer
   back. It covers the list before and after a camera is allowed, a refusal, the permission given and taken back while the
-  app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, the
+  app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the
   errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
   file name after the app's folder saves a screenshot.
 

@@ -12,6 +12,7 @@ export module imlui.features.camera.backend;
 
 import std;
 
+import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
 
 export namespace imlui::camera {
@@ -88,6 +89,9 @@ public:
     /// The newest picture, to draw in this frame. Called once in a frame that shows it. `maxTextureSize`: the longest
     /// side of the renderer's textures, 0: not known.
     virtual video::MovingPicture present(int maxTextureSize) = 0;
+    /// A copy of the picture shown, whole and as the camera saw it (not mirrored); once Running there is one, though
+    /// none was shown yet. Else why there is none.
+    [[nodiscard]] virtual std::expected<video::ShownPicture, std::string> capture() const = 0;
 };
 
 /// A system's cameras. Main thread.

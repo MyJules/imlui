@@ -3556,7 +3556,8 @@ local film = Video { "film.mp4", subtitles = function() return "film." .. settin
 
 #### A picture taken
 
-What `Video`'s `capture()` gives: a `Picture`, which stays as it is while the video goes on.
+What the `capture()` of a [`Video`](#video) and of a [`Camera`](#camera) gives: a `Picture`, which stays as it is while
+the video goes on or the camera goes off.
 
 ```lua
 local still = state { picture = nil }
@@ -3577,10 +3578,11 @@ Column {
 | `save(path) -> future` | Writes a PNG or a JPEG, by the name's end (`.png`, `.jpg`, `.jpeg`), to a full path, in place of what was there. The value is the path. In a browser it is a download under the path's last part. |
 | `encode(format) -> future` | The bytes of a `"png"` or `"jpeg"` file, as a string: for a server, a database, or `writeFile` with a path of Android's `pickSaveFile` (a `content://` address, which `save` doesn't take). |
 
-- `capture()` fails while there is no picture (still loading, sound alone, after an error before the first one, in a
-  terminal), `save` when the file can't be written. The message says which.
-- It is as the video is shown: an HDR one in the screen's range, one whose pixels aren't square as wide as it should be, a
-  turned one upright.
+- A `Video`'s `capture()` fails while there is no picture (still loading, sound alone, after an error before the first
+  one, in a terminal), a `Camera`'s unless it is `"running"`, `save` when the file can't be written. The message says which.
+- It is as it is shown: an HDR video in the screen's range, one whose pixels aren't square as wide as it should be, a
+  turned one upright, a mirrored camera mirrored. The pixels themselves are turned, so a file needs no note of it (EXIF)
+  and has none, nor when and where it was taken.
 - Turning, stretching and encoding happen on another thread; a 1920 x 1080 picture takes 8 MB of memory while it is kept.
 
 ### Camera
@@ -3588,8 +3590,7 @@ Column {
 A camera's live picture as an element, drawn like a [`Video`](#video)'s. Part of the `camera`
 [feature](features.md#camera), which brings `video` and `audio`: a program has it when its build names `FEATURES
 camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows, Linux, Android and in a
-browser**. Photos and
-recordings are [planned](roadmap.md#video-and-camera).
+browser**. Recordings are [planned](roadmap.md#video-and-camera).
 
 ```lua
 local camera = Camera { "front", width = "fill", height = "fill", fillMode = "crop", rounding = 16 }
@@ -3672,8 +3673,36 @@ pictures than they say.
 **Several `Camera`s show one camera at once**, the same picture, each with its own size, `fillMode` and `mirrored`. The one
 that has shown it longest decides on `resolution` and `frameRate`.
 
-**Mirrored**, as people know themselves, unless the camera is known to look away from the user. Only what is drawn is
-mirrored.
+**Mirrored**, as people know themselves, unless the camera is known to look away from the user.
+
+**`capture()` takes a photo**: a future of a [`Picture`](#a-picture-taken), to save, to encode or to show in an `Image`.
+
+```lua
+local last = state { photo = nil }
+Column {
+    camera,
+    Button { "Take a photo", enabled = function() return camera.status == "running" end, onClicked = async(function()
+        -- As the camera saw it: mirrored, as the user sees themselves, a text in the photo would read backwards.
+        last.photo = await(camera:capture { mirrored = false })
+        await(last.photo:save(folder .. "/photo.jpg"))
+    end) },
+    Image { source = function() return last.photo and last.photo.source or "" end, height = 120 },
+}
+```
+
+- **It is as shown**, so mirrored if the preview is, at that moment, by `mirrored = "auto"` too. `capture { mirrored =
+  false }` gives what the camera saw, in which text reads right, and `{ mirrored = true }` always the mirrored one.
+- **It is the whole picture**, upright however a phone is held (a phone held upright gives a portrait photo), whatever
+  `fillMode`, `rounding` and the element's size leave of it on screen.
+- **It is as large as the stream**, `videoWidth` x `videoHeight`: about 1280 x 720 by itself, however many
+  megapixels the camera has for its own app. An app that wants large photos sets `resolution` high, `{ width = 1920, height =
+  1080 }` or the last of the camera's `formats`. That is the preview's too, which then takes more memory and
+  power, and may come at fewer pictures a second.
+- **It fails unless `status` is `"running"`**, with a message that says why: the camera is off, the user is being asked,
+  there is none, another app has it, no picture has come yet. As the camera is on only while the element is seen, an app that
+  wants a photo shows a `Camera`, as small as it likes, and takes the photo once it runs:
+  `onStatusChanged = function(self, status) if status == "running" then ... end end`. The first pictures of many
+  webcams are dark, so waiting a second longer is worth it. The `Picture` stays when the camera goes off.
 
 Its natural size is the picture's pixels as dp, upright; until the first one the `resolution` asked for, or 640 x 480.
 Afterwards it keeps its size, off or on. With only `width` or `height` set the other follows the aspect ratio.
@@ -3692,6 +3721,8 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `currentDevice` | string, read-only | `""` | The `id` of the camera that is on. |
 | `videoWidth`, `videoHeight` | integer, read-only | `0` | The picture's pixels, upright; `0` without one. |
 | `videoFrameRate` | number, read-only | `0` | The pictures a second the camera says it gives; `0` when it doesn't say. |
+
+**Methods:** `capture(options?)` (above): `mirrored`, `true` or `false`; left out, as the picture is shown.
 
 | Signal | Description |
 |---|---|
