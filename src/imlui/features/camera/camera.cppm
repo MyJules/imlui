@@ -12,6 +12,7 @@ import std;
 
 import imgui;
 import lua;
+import imlui.app.permission_question;
 import imlui.color;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
@@ -398,16 +399,16 @@ const Device* Camera::wantedDevice() {
         stand(Status::Error, why);
         return nullptr;
     }
-    const auto allowed = access();
+    const auto allowed = permission().access();
     if (!allowed) {
         stand(Status::Error, allowed.error());
         return nullptr;
     }
-    if (*allowed == Access::Denied) {
+    if (*allowed == permissions::Access::Denied) {
         stand(Status::Denied, "the camera isn't allowed");
         return nullptr;
     }
-    if (*allowed == Access::Asking) {
+    if (*allowed == permissions::Access::Asking) {
         m_use.reset();
         clearPicture();
         set(&Camera::m_status, Status::Asking, "status");
@@ -506,7 +507,7 @@ void Camera::setDevice(std::string device) {
     m_failed = false;
 }
 void Camera::setActive(bool active) {
-    if (active && !m_active) askAgain();
+    if (active && !m_active) permission().askAgain();
     m_active = active;
 }
 void Camera::setResolution(ResolutionChoice resolution) {
