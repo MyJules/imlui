@@ -211,16 +211,21 @@ std::vector<Way> encodingWays(bool gpu, std::string& problem) {
     return ways;
 }
 
-struct WriterDeleter {
+struct FFmpegDeleter {
+    void operator()(CodecContext* codec) const { av.freeCodec(&codec); }
+    void operator()(AvPacket* packet) const { av.freePacket(&packet); }
+    void operator()(AvFrame* frame) const { av.freeFrame(&frame); }
     void operator()(CodecParameters* parameters) const { writer().freeParameters(&parameters); }
     void operator()(Buffer* buffer) const { writer().letGoOf(&buffer); }
 };
+template <class T>
+using Owned = std::unique_ptr<T, FFmpegDeleter>;
 
 /// A context for `encoder`, of this kind, with what FFmpeg has no options for; nullptr: no memory. `side` is of
 /// pictures.
 Owned<CodecContext> makeContext(const char* encoder, int kind, int codec, int format, std::pair<int, int> side = {}) {
     // Through the parameters, whose fields move less than the context's.
-    const std::unique_ptr<CodecParameters, WriterDeleter> parameters{writer().allocParameters()};
+    const Owned<CodecParameters> parameters{writer().allocParameters()};
     Owned<CodecContext> context{av.allocCodec(writer().findEncoder(encoder))};
     if (!parameters || !context) return nullptr;
     setField(parameters.get(), codec_parameters::kind, kind);
@@ -256,7 +261,7 @@ private:
     [[nodiscard]] int makeGpuFrames();
     void copy(const video::Frame& picture);
 
-    std::unique_ptr<Buffer, WriterDeleter> m_device; ///< none: in software
+    Owned<Buffer> m_device; ///< none: in software
     Owned<CodecContext> m_context;
     Owned<AvFrame> m_frame; ///< used again where the encoder is done with it
     int m_width = 0;
@@ -291,7 +296,7 @@ std::expected<void, std::string> PictureEncoder::startProven(const Way& way, con
 }
 
 int PictureEncoder::makeGpuFrames() {
-    std::unique_ptr<Buffer, WriterDeleter> frames{writer().allocGpuFrames(m_device.get())};
+    Owned<Buffer> frames{writer().allocGpuFrames(m_device.get())};
     if (!frames) return -ENOMEM;
     void* const about = field<void*>(frames.get(), bufferData);
     const std::size_t from = writer().at->gpuFormat;

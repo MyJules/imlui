@@ -112,13 +112,19 @@ constexpr int httpTag = 0xF8;
 constexpr int invalidData = tagged('I', 'N', 'D', 'A');
 constexpr int noProtocol = tagged(httpTag, 'P', 'R', 'O');
 
-struct InputDeleter {
+/// Of this unit alone, not shared with the encoder's: what the compiler makes of a type of its own takes less code.
+struct FFmpegDeleter {
     void operator()(FormatContext* format) const { av.closeInput(&format); }
     void operator()(IoContext* io) const {
         av.freePointer(reinterpret_cast<std::byte*>(io) + io_context::buffer);
         av.freeIo(&io);
     }
+    void operator()(CodecContext* codec) const { av.freeCodec(&codec); }
+    void operator()(AvPacket* packet) const { av.freePacket(&packet); }
+    void operator()(AvFrame* frame) const { av.freeFrame(&frame); }
 };
+template <class T>
+using Owned = std::unique_ptr<T, FFmpegDeleter>;
 
 std::string describe(int error, bool url) {
     if (error == -ENOENT || error == -ENOTDIR) return "no such file";
@@ -354,8 +360,8 @@ private:
     std::atomic<bool> m_cancelled = false;
     // In this order: the file is closed before what it reads from goes.
     std::unique_ptr<Bytes> m_bytes;
-    std::unique_ptr<IoContext, InputDeleter> m_io;
-    std::unique_ptr<FormatContext, InputDeleter> m_format;
+    Owned<IoContext> m_io;
+    Owned<FormatContext> m_format;
     Stream m_video;
     Stream m_audio;
     std::vector<int> m_sounds;  ///< the file's numbers of MediaInfo::soundTracks

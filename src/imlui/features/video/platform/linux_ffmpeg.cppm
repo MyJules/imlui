@@ -209,14 +209,6 @@ bool findFunction(void* library, const char* name, Fn*& fn);
 /// FFmpeg's words for an error.
 [[nodiscard]] std::string errorText(int error);
 
-struct FFmpegDeleter {
-    void operator()(CodecContext* codec) const { av.freeCodec(&codec); }
-    void operator()(AvPacket* packet) const { av.freePacket(&packet); }
-    void operator()(AvFrame* frame) const { av.freeFrame(&frame); }
-};
-template <class T>
-using Owned = std::unique_ptr<T, FFmpegDeleter>;
-
 /// A GPU's codecs as FFmpeg reaches them.
 struct GpuWay {
     const char* type;   ///< of FFmpeg's device
