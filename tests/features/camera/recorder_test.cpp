@@ -73,6 +73,7 @@ protected:
     }
     /// A gray picture of the camera at `time`, which arrives at once.
     bool picture(double time, int gray = 100, int width = 32, int height = 16) {
+        if (rightGray) return halves(time, gray, *rightGray);
         std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 3 / 2), 128);
         std::ranges::fill(std::span{pixels}.first(static_cast<std::size_t>(width * height)),
                           static_cast<std::uint8_t>(gray));
@@ -82,6 +83,19 @@ protected:
             .height = height,
             .planes = {{{pixels.data(), width}, {pixels.data() + static_cast<std::ptrdiff_t>(width) * height, width}}},
             .color = {.matrix = video::ColorMatrix::Bt601}};
+        return tap->frame(frame, clock + time);
+    }
+    /// One whose right half is another gray, turned as `rotation` says.
+    bool halves(double time, int left, int right) {
+        std::vector<std::uint8_t> pixels(32 * 24, 128);
+        for (std::size_t i = 0; i < 32 * 16; ++i)
+            pixels[i] = static_cast<std::uint8_t>(i % 32 < 16 ? left : right);
+        const video::Frame frame{.time = time,
+                                 .width = 32,
+                                 .height = 16,
+                                 .planes = {{{pixels.data(), 32}, {pixels.data() + 512, 32}}},
+                                 .color = {.matrix = video::ColorMatrix::Bt601},
+                                 .rotation = rotation};
         return tap->frame(frame, clock + time);
     }
     [[nodiscard]] std::size_t pictures() const { return encoders->last().times.size(); }
@@ -123,6 +137,8 @@ protected:
     std::shared_ptr<FakeEncoders> encoders = std::make_shared<FakeEncoders>();
     std::shared_ptr<FakeSound> sound = std::make_shared<FakeSound>();
     std::stop_source cancel;
+    std::optional<int> rightGray;
+    video::Rotation rotation = video::Rotation::None;
     std::shared_ptr<Recording> recording;
     std::shared_ptr<FrameTap> tap;
     std::mutex mutex;
@@ -270,6 +286,23 @@ TEST_F(RecorderTest, ACameraOfAnotherSizeEndsIt) {
     EXPECT_EQ(made->ended, EndedBy::Changed);
     EXPECT_EQ(made->message, "the camera's pictures have another size now");
     EXPECT_EQ(made->width, 32);
+}
+
+TEST_F(RecorderTest, APhoneTurnedMeanwhileKeepsTheTurnAndTheMirroringOfTheStart) {
+    rightGray = 200;
+    ASSERT_TRUE(start(false, {.mirrored = true}));
+    const double first = begin();
+    rotation = video::Rotation::Clockwise90;
+    next(first + 1);
+    EXPECT_TRUE(recording->going());
+    recording->end(EndedBy::Stopped, {});
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->width, 32);
+    const FakeEncoders::Got got = encoders->last();
+    EXPECT_EQ(got.plan.rotation, video::Rotation::None);
+    EXPECT_EQ(got.grays, (std::vector{200, 200})); // left and right swapped in both
+    EXPECT_EQ(got.graysRight, (std::vector{100, 100}));
 }
 
 TEST_F(RecorderTest, AMicrophoneThatGoesEndsItWithTheFile) {

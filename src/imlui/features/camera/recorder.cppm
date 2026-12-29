@@ -225,7 +225,10 @@ bool RecorderState::frame(const video::Frame& frame, double now) {
         end(EndedBy::Changed, "the camera's pictures have another size now");
         return false;
     }
-    std::optional<video::StoredFrame> picture = video::toNv12(frame, m_plan.mirrored, std::move(pixels));
+    // The file has one turn, the first picture's: a phone turned since is seen turned, and mirrored the same way.
+    video::Frame asFirst = frame;
+    asFirst.rotation = m_kind->rotation;
+    std::optional<video::StoredFrame> picture = video::toNv12(asFirst, m_plan.mirrored, std::move(pixels));
     if (!picture) return true; // a damaged one
     picture->time = time;
     {
