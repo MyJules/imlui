@@ -9,7 +9,8 @@ export module imlui.features.microphone.sound_sink;
 
 import std;
 
-import imlui.features.microphone.capture_clock;
+import imlui.features.audio.capture;
+import imlui.features.audio.capture_clock;
 import imlui.features.audio.converter;
 import imlui.features.audio.mix_format;
 import imlui.runtime.frame_request;
@@ -18,6 +19,7 @@ import imlui.runtime.main_thread;
 export namespace imlui::microphone {
 
 using audio::SampleFormat;
+using audio::SoundBlock;
 
 /// Why a microphone gives no sound.
 enum class MicrophoneProblem {
@@ -35,19 +37,6 @@ struct MicrophoneFailure {
 struct SoundWish {
     SampleFormat format = SampleFormat::F32; ///< F32 or S16
     int channels = audio::mixChannels;       ///< 1 or 2
-};
-
-/// A piece of sound, of a length the device chose (about 10 ms).
-struct SoundBlock {
-    /// When its first frame was heard: seconds on captureNow()'s clock. As near as the system lets it be known: later
-    /// by what the device itself takes to hand sound over.
-    double time = 0;
-    /// The number of its first frame, 0 for the first one the reader got. It goes on where the block before ended, or
-    /// further: then as much is missing, left out by a reader that was too slow, or by the device (which is noticed up
-    /// to a second after it).
-    std::uint64_t frame = 0;
-    std::size_t frames = 0;
-    std::vector<std::byte> samples{};
 };
 
 /// A microphone's sound from the moment it was asked for, to be taken on any one thread. What isn't taken waits, up to
@@ -109,7 +98,7 @@ public:
     void starting();
     /// It is on, and what samples() brings is in this format.
     void opened(SampleFormat format, int channels, int rate, std::string device = {});
-    /// Whole frames, the last of them heard at `now` (captureNow()) or a little before. Copied before this returns.
+    /// Whole frames, the last of them heard at `now` (audio::captureNow()) or a little before. Copied before this returns.
     void samples(std::span<const std::byte> samples, double now);
     /// There won't be any more.
     void failed(MicrophoneFailure why);
@@ -137,7 +126,7 @@ private:
     std::atomic<float> m_peak = 0.0F;
     // The device's end alone.
     std::unique_ptr<audio::StreamConverter> m_converter;
-    CaptureClock m_clock;
+    audio::CaptureClock m_clock;
     std::uint64_t m_frames = 0; ///< that came, with those that are missing
 };
 

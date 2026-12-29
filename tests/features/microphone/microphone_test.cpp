@@ -9,7 +9,7 @@ import std;
 
 import imlui.app.permissions;
 import imlui.features.microphone.backends.gui.platform;
-import imlui.features.microphone.capture_clock;
+import imlui.features.audio.capture_clock;
 import imlui.features.audio.converter;
 import imlui.features.microphone.backend;
 import imlui.features.microphone.microphones;
@@ -23,6 +23,8 @@ import imlui.testing.headless_frame;
 
 using namespace imlui;
 using namespace imlui::microphone;
+using imlui::audio::CaptureClock;
+using imlui::audio::captureNow;
 using imlui::test::FakeMicrophone;
 using imlui::test::FakeMicrophones;
 

@@ -5,7 +5,7 @@ export module imlui.test.fake_microphone;
 
 import std;
 
-import imlui.features.microphone.capture_clock;
+import imlui.features.audio.capture_clock;
 import imlui.features.audio.converter;
 import imlui.features.microphone.backend;
 import imlui.features.microphone.sound_sink;
@@ -182,7 +182,7 @@ void FakeMicrophones::run(const std::stop_token& stop, const std::string& id, mi
                            now.counts            ? countedSample(frame)
                            : frame / 50 % 2 == 0 ? now.loudness
                                                  : -now.loudness);
-        sink.samples(encoded(own.format, samples), microphone::captureNow());
+        sink.samples(encoded(own.format, samples), audio::captureNow());
     }
     look([](FakeMicrophone& m) { --m.on; });
 }
