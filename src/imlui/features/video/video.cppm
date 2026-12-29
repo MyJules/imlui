@@ -13,7 +13,6 @@ import std;
 import imgui;
 import lua;
 import imlui.color;
-import imlui.features.audio.files;
 import imlui.features.audio.time_stretch;
 import imlui.features.audio.transport;
 import imlui.features.video.awake;
@@ -33,6 +32,7 @@ import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.lua.errors;
 import imlui.lua.resources;
+import imlui.platform.file_address;
 import imlui.resources;
 import imlui.resources.name;
 import imlui.runtime.clock;
@@ -66,7 +66,7 @@ using AudioTrackChoice = std::variant<DefaultTrack, int>;
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the creating script's folder, a
 ///          full path of a file, or an http(s) URL), fillMode = "fit" ("stretch", "crop", "tile"), rounding = 0 (dp),
-///          poster = "" (an image resource, until it first plays), subtitles = "" (an .srt or .vtt file),
+///          poster = "" (an image, as Image's source, until it first plays), subtitles = "" (an .srt or .vtt file),
 ///          playbackRate = 1 (0.25 to 4), decoder = "auto" ("software"), loop = false,
 ///          autoplay = false, controls = false, alt = "" (a terminal's text)
 /// Two-way: playing, position (seconds; a write seeks), volume = 1, muted = false (the transport's), showSubtitles =
@@ -175,7 +175,7 @@ private:
     };
     [[nodiscard]] Layout layout(const imlui::Frame& frame, float width, float height);
     /// The poster while it is in the picture's place (or would be, with one); null when there is none to draw.
-    [[nodiscard]] const ImageCache::Image* posterImage(const imlui::Frame& frame);
+    [[nodiscard]] const ImageCache::Image* posterImage(const imlui::Frame& frame, ShownSize shown);
     [[nodiscard]] bool posterShows() const {
         return !m_poster.empty() && !(m_posterName && m_posterName->empty()) && !(m_started && m_pictureShown);
     }
@@ -323,15 +323,15 @@ bool isUrl(std::string_view source) {
                std::ranges::equal(source.substr(0, scheme.size()), scheme, {},
                                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
     };
-    return starts("http://") || starts("https://") || starts("content://");
+    return starts("http://") || starts("https://") || platform::isContentAddress(source);
 }
 
 /// What `source` names, seen from the script `base`. The message when nothing.
 std::expected<MediaSource, std::string> findMedia(const Resources* resources, std::string_view base,
                                                   const std::string& source) {
     if (isUrl(source)) return MediaSource{.kind = MediaSource::Kind::Url, .name = source};
-    if (audio::isFullPath(source)) {
-        auto path = audio::filePath(source);
+    if (platform::isFullPath(source)) {
+        auto path = platform::filePath(source);
         if (!path) return std::unexpected{std::string{"a source that isn't valid UTF-8"}};
         return MediaSource{.kind = MediaSource::Kind::File, .name = source, .path = std::move(*path)};
     }
@@ -388,8 +388,8 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("source", &Video::source, &Video::setSource)
         .doc(
             "The positional value: a resource name (`\"app:/intro.mp4\"`, or relative to the folder of the script that "
-            "created the `Video`), the full path of a file (`\"C:/clips/a.mp4\"`) or an `http(s)://` URL. A change "
-            "stops the old video; `\"\"`: none.")
+            "created the `Video`), the full path of a file (`\"C:/clips/a.mp4\"`), on Android a `content://` address, or "
+            "an `http(s)://` URL. A change stops the old video; `\"\"`: none.")
         .property("fillMode", &Video::fillMode, &Video::setFillMode)
         .doc("How the picture fills its size when the aspect ratios differ, as `Image`'s: `\"fit\"` (default: inside, "
              "centered), `\"stretch\"`, `\"crop\"` (covers it, centered and cut off) or `\"tile\"`.")
@@ -397,7 +397,7 @@ void Video::declare(TypeBuilder<Video>& type) {
         .doc("The picture's corner radius (dp); not applied to `\"tile\"`.")
         .property("poster", &Video::poster, &Video::setPoster)
         .doc("An image shown in the picture's place until the video first plays (or is sought) and has a picture, also "
-             "while it loads, and again after `stop()`: a resource, as `Image`'s `source`. It is filled and rounded as "
+             "while it loads, and again after `stop()`: a resource or a user's file, as `Image`'s `source`. It is filled and rounded as "
              "the picture, and gives the size until the video's is known. A file of sound alone keeps it. `\"\"`: the "
              "video's first picture.")
         .property("fullscreen", &Video::fullscreen, &Video::setFullscreen)
@@ -827,15 +827,16 @@ void Video::setPosition(double seconds) {
 
 // ---- drawing
 
-const ImageCache::Image* Video::posterImage(const imlui::Frame& frame) {
+const ImageCache::Image* Video::posterImage(const imlui::Frame& frame, ShownSize shown) {
     if (!posterShows() || frame.characters() || !frame.images()) return nullptr;
-    if (!m_posterName) {
-        const auto name = resolveName(rawString("__base", videoDefaultBase), m_poster);
+    const bool newPoster = !m_posterName;
+    if (newPoster) {
+        const auto name = platform::isFileAddress(m_poster) ? m_poster : resolveName(rawString("__base", videoDefaultBase), m_poster);
         if (!name) luaui::reportError("Video: invalid poster '" + m_poster + "'");
         m_posterName = name.value_or("");
     }
     if (m_posterName->empty()) return nullptr;
-    const ImageCache::Image& image = frame.images()->get(*m_posterName);
+    const ImageCache::Image& image = frame.images()->get(*m_posterName, shown, newPoster);
     if (image.ready()) return &image;
     if (!image.loading()) { // told once: the picture alone from now on
         luaui::reportError("Video: poster: " + image.error());
@@ -849,10 +850,11 @@ Video::Layout Video::layout(const imlui::Frame& frame, float width, float height
     if (m_controls) l.bar = audio::transportSize(width > 0.0f ? width : audio::transportNaturalWidth()).y;
     if (!frame.characters()) {
         ImVec2 natural{static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)};
+        const float pictureHeight = height > 0.0f ? std::max(height - l.bar, 1.0f) : 0.0f;
         if (m_videoWidth == 0)
-            if (const ImageCache::Image* poster = posterImage(frame))
+            if (const ImageCache::Image* poster = posterImage(frame, shownSize({width, pictureHeight}, m_fillMode)))
                 natural = {static_cast<float>(poster->width()), static_cast<float>(poster->height())};
-        l.picture = imageSize(natural, frame.dp(1.0f), width, height > 0.0f ? std::max(height - l.bar, 1.0f) : 0.0f);
+        l.picture = imageSize(natural, frame.dp(1.0f), width, pictureHeight);
     }
     l.width = l.picture.x;
     if (m_controls && l.width <= 0.0f) l.width = width > 0.0f ? width : audio::transportNaturalWidth();
@@ -976,7 +978,7 @@ void Video::drawPicture(const imlui::Frame& frame, ImVec2 pos, ImVec2 size, Fill
     const Color color{1.0f, 1.0f, 1.0f, ImGui::GetStyle().Alpha}; // as Image's
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (posterShows()) {
-        const ImageCache::Image* image = posterImage(frame);
+        const ImageCache::Image* image = posterImage(frame, shownSize(size, fillMode));
         if (!image) return; // it loads: nothing, rather than the video's picture for a moment
         placeImage(pos, size, {static_cast<float>(image->width()), static_cast<float>(image->height())}, frame.dp(1.0f),
                    fillMode, videoQuads);
