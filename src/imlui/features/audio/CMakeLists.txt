@@ -11,3 +11,9 @@ imlui_feature(audio CONTROLS
 # keeps only their decoders.
 imlui_feature_option(audio formats TYPE FormatDecoder
                      CHOICES "wav=wavDecoder()" "ogg=vorbisDecoder()" "mp3=mp3Decoder()" "flac=flacDecoder()")
+# The way from a captured sound to its recorder in a browser.
+if(EMSCRIPTEN)
+    set(library ${CMAKE_CURRENT_SOURCE_DIR}/web/streams.lib.js)
+    target_link_options(imlui_feature_audio_core INTERFACE "SHELL:--js-library \"${library}\"")
+    set_property(TARGET imlui_feature_audio_core APPEND PROPERTY INTERFACE_LINK_DEPENDS ${library})
+endif()

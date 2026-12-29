@@ -80,7 +80,7 @@ audio::SoundCapture::State RecordedMicrophone::state() {
     switch (now.status) {
     case SoundSink::Status::Asking: return {.status = Status::Asking};
     case SoundSink::Status::Starting: return {};
-    case SoundSink::Status::Running: return {.status = Status::Running, .channels = now.channels};
+    case SoundSink::Status::Running: return {.status = Status::Running, .channels = now.channels, .stream = now.stream};
     case SoundSink::Status::Failed: break;
     }
     return failed(std::move(now.failure.message));

@@ -15,3 +15,11 @@ if(WIN32)
 else()
     target_sources(imlui_feature_recording PRIVATE platform/other_encoder.cpp)
 endif()
+
+# In a browser no encoder: its MediaRecorder writes the camera's own stream (backends/gui.cppm, web/recording.lib.js).
+if(EMSCRIPTEN)
+    imlui_feature_backend(recording gui)
+    set(library ${CMAKE_CURRENT_SOURCE_DIR}/web/recording.lib.js)
+    target_link_options(imlui_feature_recording_backend_gui INTERFACE "SHELL:--js-library \"${library}\"")
+    set_property(TARGET imlui_feature_recording_backend_gui APPEND PROPERTY INTERFACE_LINK_DEPENDS ${library})
+endif()

@@ -98,7 +98,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_opened(int microphone,
     const auto sink = backends::gui::sinkOf(microphone);
     if (!sink) return;
     sink->starting();
-    sink->opened(SampleFormat::F32, channels, rate, std::move(id));
+    sink->opened(SampleFormat::F32, channels, rate, std::move(id), microphone);
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_samples(int microphone, const float* samples, int count) {

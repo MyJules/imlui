@@ -136,6 +136,7 @@ addToLibrary({
         async connect(microphone) {
             const { number, stream, gone: { signal } } = microphone;
             const [track] = stream.getAudioTracks();
+            imluiSoundStreams[number] = stream; // for who records it
             const settings = track.getSettings();
             const channels = Math.min(settings.channelCount || 1, 2);
             microphone.device = settings.deviceId ?? '';
@@ -173,7 +174,8 @@ addToLibrary({
         },
 
         // Its light goes off.
-        stop({ stream, context, node }) {
+        stop({ number, stream, context, node }) {
+            delete imluiSoundStreams[number];
             stream?.getTracks().forEach((track) => track.stop());
             node?.port.postMessage('off');
             context?.close();
@@ -207,8 +209,8 @@ addToLibrary({
                 stringToNewUTF8(why + (message ? ` (${message})` : '')));
         },
     },
-    $imluiMicrophone__deps: ['$stringToNewUTF8', 'malloc', 'free', 'imlui_web_microphone_opened',
-        'imlui_web_microphone_samples', 'imlui_web_microphone_failed', 'imlui_web_microphone_listed',
+    $imluiMicrophone__deps: ['$imluiSoundStreams', '$stringToNewUTF8', 'malloc', 'free',
+        'imlui_web_microphone_opened', 'imlui_web_microphone_samples', 'imlui_web_microphone_failed', 'imlui_web_microphone_listed',
         'imlui_web_microphone_seen'],
 
     imlui_web_microphone_unsupported__deps: ['$stringToNewUTF8'],
