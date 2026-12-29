@@ -658,7 +658,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   5.1 with the headers of NVIDIA's SDK 11). The log names the encoder that was taken. In WSL2 NVIDIA's works as it is, and VA-API
   with the environment above, `CUDA_VISIBLE_DEVICES=` keeping NVIDIA's out; `LIBVA_DRIVER_NAME=none
   CUDA_VISIBLE_DEVICES=` leaves software. WSL's Direct3D crashes a thread that used VA-API and ends after the driver was
-  unloaded, as a recording's does: with `IMLUI_TEST_GPU_NODE` the test program holds the device open.
+  unloaded, as a recording's does: with `IMLUI_TEST_GPU_NODE` the test program holds the device open. Run so on
+  December 29, 2026, with FFmpeg 4.4, 5.1, 6.1, 7.1 and 9.0 and Ubuntu's 8.0, OpenH264 with 4.4 to 9.0.
 - **Package tests** (not in the check): `package.install`, `package.licenses`,
   `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
   linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh
