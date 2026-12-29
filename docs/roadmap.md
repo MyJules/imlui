@@ -453,6 +453,14 @@ Left, in order:
 
 Follow-ups not scheduled yet:
 
+- **Shaders of an app's own** (asked for 2026-12-29, for a camera's effects first; proposed, the design is not
+  reviewed): the app writes a `.slang` file, its CMake compiles it as imlui's own are compiled
+  ([development.md](development.md)), and Lua names it on an element with its parameters as props. It opens what is
+  internal today: the shader build step and the renderers' hook that draws a rectangle with a shader. First step: an
+  effect on what is shown (`Camera`, `Image`, `Video`). Larger, later: the same effect in a photo and a recording,
+  which are made from the camera's frames and not from the screen. Not in a terminal, and nothing is compiled while the
+  app runs.
+
 - **Emoji, left after [color emoji on Windows](theming.md#fonts):** joined sequences (families and other zero width
   joiner sequences, flags, skin tones, keycaps) are one glyph, and a variation selector chooses between a character's
   text and emoji look, only with the [`textshaping` feature](#text-shaping) (in rich text and the editors too). COLR

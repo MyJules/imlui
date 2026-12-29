@@ -3155,7 +3155,9 @@ as a place in the picture as it is shown.
 a pixel the same way, empty without `color`; `time`, when it came, by `std::chrono::steady_clock`. The picture is upright
 however the phone is held, and **as the camera saw it, never mirrored**, so text in it reads right. `shownMirrored` says that
 the `Camera` shows it mirrored: what was found at `x` is then at `width - x` on the screen. **The memory is good during the
-call alone**: copy what is to stay.
+call alone**: copy what is to stay. **It is the camera's whole picture**: where `zoom` is the camera's own (Android, a
+browser that lets a page do it) the picture is zoomed as the camera gives it, and where imlui shows the picture's middle
+instead, a listener still gets all of it.
 
 **When it is called**
 
