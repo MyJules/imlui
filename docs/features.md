@@ -565,6 +565,8 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   the camera itself on Android and in a browser that lets a page do it, elsewhere as the middle of the picture, up to 4 times. The light
   (`torch`, and `flash` for a photo) and `focusAt()` are Android's, and a phone's browser's where it gives them; on Windows and
   Linux SDL's drivers offer neither.
+- **The pictures in an app's own C++**, for a QR decoder it brings and the like: a
+  [`FrameListener`](extending.md#reading-a-cameras-pictures-in-your-own-c), on every platform, a browser too.
 - **Not there yet:** photos larger than the stream ([roadmap](roadmap.md#video-and-camera)).
 
 ## microphone

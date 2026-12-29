@@ -4391,6 +4391,9 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 | `imlui.features.camera.permission` | `permission()`: the app's one question for the `camera` permission (`imlui.app.permission_question`, the microphone's too), asked by itself, once |
 | `imlui.features.camera.camera` | The `Camera` element |
 | `imlui.features.camera.recording` | What a camera has to do with a recording, in declarations alone: `RecordingPlan` (path, quality, sound, `finished`), `Recording` (`end(EndedBy, message)`, `going`, `time`), `RecordedVideo`, and `FrameTap`, which takes a camera's frames |
+| `imlui.features.camera.frame_receiver` | What the camera needs to know of an app that listens, all a preview carries of it: `FrameReceiver` (`follow`, `leave`), a `Camera`'s `frameListener`, and the `PictureTap` it gives, a `FrameTap` that says when a picture is due and how small |
+| `imlui.features.camera.frame_listener` | `FrameListener` and `CameraFrame`, for an app's own C++ ([Extending](extending.md#reading-a-cameras-pictures-in-your-own-c)). Imported by the app alone, so linked only then |
+| `imlui.features.camera.upright_picture` | `makeUpright(frame, longestSide, color, out, scratch)`: a frame turned, made smaller, as grey from 0 to 255 and RGBA. The listener's alone |
 | `imlui.features.camera.lua_functions` | `native.cameraDevices`, `cameraVersion`, and `cameraNone` for the UI tests' watch mode |
 | `imlui.features.camera.linked` | The entry, `imlui::camera::linkedFeature` |
 | `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `android.cpp`, `web.cpp` for a browser, `other.cpp` ("isn't supported on this platform yet") for the rest |
@@ -4426,6 +4429,13 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   `FrameSink` gives each frame to its `FrameTap`s) and `Stream::cannotRecord`/`record` (for a stream that records itself),
   `CameraUse::stream`/`endWithStream`, the list of a stream's recordings, which `SharedCamera::closeStream` ends before
   the stream goes, and the element's `leaving(why, message)`, called when its camera goes off or becomes another.
+- **An app's own C++ gets the pictures** by a `FrameListener`, the value of `Camera`'s `frameListener`. In each tick the element
+  gives its stream a tap of the listener's (`Stream::listen`), beside a recording's if there is one, and lets go of it when
+  the stream is another. The tap decides on the camera's thread whether a picture is due; only then it is copied, once,
+  turned and made smaller on the way, into a place for one from which the listener's thread takes it. A copy is needed
+  in any case, as the camera's memory is good during `FrameTap::frame` alone. The end of a stream is noticed by its taps being destroyed
+  (`~FrameStream`), so also in the background, where nothing ticks. The thread is the listener's own and not the pool's, whose
+  threads an app's long jobs may all have.
 - **What fails.** `Busy` and `Unplugged` are tried again every 2 s, all of them when the list of cameras changes. A camera
   that gives no picture for 10 s after it was turned on is an error.
 - **Windows and Linux: SDL's drivers without SDL's camera subsystem.** `external/imlui_sdl_camera.c` includes SDL's
@@ -4453,6 +4463,9 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   - *The permission* is the browser's: `imlui.app.permissions` says "granted" there. `Asking` unless
     `navigator.permissions` says it is granted; where that says denied, nothing is asked for at all. A change of it lists the cameras
     again, which has a denied `Camera` try once more.
+  - *An app's `frameListener`* has no frame to be given: `present` asks each tap whether one is due, has the `<video>` drawn into a small
+    `OffscreenCanvas` (2D, `willReadFrequently`) at the size the listener gets, and reads that into the heap as an RGBA `Frame`; the
+    rest is the same code. Not as a photo is read (the whole texture by `readPixels`), as that is the full size each time.
   - *A track that ended* was unplugged, unless the camera is still listed and the permission gone: then it was taken back
     (`Denied`, not tried again by the clock).
   - *Zoom, light, focus* are `applyConstraints` on the track, as far as `getCapabilities` has them; the browser is asked for no more than it

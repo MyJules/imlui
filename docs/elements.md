@@ -3867,6 +3867,11 @@ The future fails only when there is no file: the camera isn't `"running"`, it is
 asked for is missing, refused or silent, the folder isn't there, the disk is full, or it was stopped before its first
 picture. `recording:cancel()` on the future ends it and leaves no file.
 
+**The app's own C++ can look at the pictures**, for what imlui doesn't do itself, such as reading a QR code with a library the app
+brings: `frameListener = scanner.listener` hands them to a listener the app registered, a few a second, on a thread of its own, on every platform
+([Reading a camera's pictures in your own C++](extending.md#reading-a-cameras-pictures-in-your-own-c)). Lua never sees pixels. A listener doesn't
+turn the camera on, and one listener takes one `Camera`'s pictures at a time.
+
 Its natural size is the picture's pixels as dp, upright; until the first one the `resolution` asked for, or 640 x 480.
 Afterwards it keeps its size, off or on. With only `width` or `height` set the other follows the aspect ratio.
 
@@ -3880,6 +3885,7 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `fillMode` | `"fit"`, `"stretch"`, `"crop"`, `"tile"` | `"fit"` | As [`Image`](#image)'s. |
 | `zoom` | number | `1` | How many times larger things are, from `minZoom` to `maxZoom`. |
 | `torch` | bool | `false` | The camera's light is on while the camera is. |
+| `frameListener` | a listener or `nil` | `nil` | The app's own C++ that gets the camera's pictures ([how](extending.md#reading-a-cameras-pictures-in-your-own-c)). |
 | `rounding` | number | `0` | The picture's corner radius (dp); not with `"tile"`. |
 | `alt` | string | `""` | What a terminal shows in its place. |
 | `status` | string, read-only | `"off"` | Above. |

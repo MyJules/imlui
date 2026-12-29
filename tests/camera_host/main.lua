@@ -33,6 +33,7 @@ local recordSpare = recordPath and 20 or 0 -- seconds for the camera to start an
 if on and not phone then setTimeout(quit, (seconds + recordSpare) * 1000) end
 
 local photoPath = args[4] == "photo" and args[5] or nil
+local looks = phone or args[4] == "look"
 local photoAfter = 1500 -- ms after the first picture: a webcam's first ones are dark
 local lastPhoto = "last_photo.txt" -- in the app's storage: where in the gallery it is
 local shared = state { photo = ui.storage.read(lastPhoto) or "", video = "", flash = "off" } -- shown: addresses in the gallery
@@ -88,6 +89,7 @@ local camera = Camera {
     active = on,
     width = "fill",
     height = "fill",
+    frameListener = looks and light.listener or nil,
     onStatusChanged = function(self, status)
         log.info("camera_host: %s, %d x %d, %g a second", status, self.videoWidth, self.videoHeight, self.videoFrameRate)
         if status == "running" then
@@ -129,6 +131,14 @@ local function Viewfinder()
     }
 end
 
+if looks then
+    setInterval(function()
+        if light.picture == "" then return end
+        log.info("camera_host: sees %s, brightness %.2f, brightest at %.2f, %.2f", light.picture, light.brightness,
+            light.spot.x, light.spot.y)
+    end, 1000)
+end
+
 --- A phone's button that starts a recording for the gallery, and ends it.
 local function RecordButton(text, sound)
     return Button { text = function() return camera.recording and "Stop" or text end, onClicked = function()
@@ -146,7 +156,11 @@ return ApplicationWindow {
         spacing = 8,
         Text { text = function()
             if not on then return describe() end
-            return camera.recording and ("recording: %.1f s"):format(camera.recordedTime) or "status: " .. camera.status
+            local text = camera.recording and ("recording: %.1f s"):format(camera.recordedTime) or camera.status
+            -- In the same line: one that came with the picture could push the camera out of sight, which turns it off.
+            if light.picture == "" then return text end
+            return ("%s, %s, light %.2f at %.2f, %.2f"):format(text, light.picture, light.brightness, light.spot.x,
+                light.spot.y)
         end },
         phone and Row {
             spacing = 8,

@@ -20,6 +20,7 @@ import imlui.color;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
 import imlui.features.camera.formats;
+import imlui.features.camera.frame_receiver;
 import imlui.features.camera.permission;
 import imlui.features.camera.recording;
 import imlui.features.video.awake;
@@ -76,7 +77,8 @@ struct CaptureOptions {
 ///
 /// Props:   device = "default" (positional; "front", "back" or an id of cameras()), active = true, resolution = "auto"
 ///          ({ width, height }), frameRate = "auto" (a number), mirrored = "auto" (true, false), fillMode = "fit"
-///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text), zoom = 1, torch = false
+///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text), zoom = 1, torch = false,
+///          frameListener = nil (an app's FrameListener, imlui.features.camera.frame_listener)
 /// Read-only: status ("off", "asking", "denied", "missing", "starting", "running", "busy", "error"), currentDevice (an
 ///          id), videoWidth, videoHeight, videoFrameRate, minZoom, maxZoom, hasTorch, canFocus
 /// Raw:     width, height (dp), __terminal
@@ -128,6 +130,8 @@ public:
     void setZoom(double zoom);
     [[nodiscard]] bool torch() const { return m_torch; }
     void setTorch(bool torch) { m_torch = torch; }
+    [[nodiscard]] const std::shared_ptr<FrameReceiver>& frameListener() const { return m_listener; }
+    void setFrameListener(std::shared_ptr<FrameReceiver> listener);
 
     [[nodiscard]] Status status() const { return m_status; }
     [[nodiscard]] const std::string& currentDevice() const { return m_currentDevice; }
@@ -181,6 +185,8 @@ private:
     /// follow(), once the permission is there. The device to use, or null with `status` told.
     [[nodiscard]] const Device* wantedDevice();
     void followStream(double now);
+    /// Gives the listener the stream that runs, or takes it away.
+    void followListener();
     /// Without a camera for now: `status`, and the message told once.
     void stand(Status status, const std::string& message);
     void clearPicture();
@@ -227,6 +233,7 @@ private:
     double m_retryAt = 0;           ///< app clock; infinite: once the list changes
     std::uint64_t m_failedWith = 0; ///< devicesVersion() then
     video::ScreenHold m_awake;
+    std::shared_ptr<FrameReceiver> m_listener; ///< null: none
 };
 
 } // namespace imlui::camera
@@ -394,6 +401,10 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .property("alt", &Camera::alt, &Camera::setAlt)
         .doc("The line of text a terminal shows in place of the picture; without it the picture takes no space there. "
              "Not shown in a window.")
+        .property("frameListener", &Camera::frameListener, &Camera::setFrameListener)
+        .doc("What gets the camera's pictures in the app's own C++ while it runs, a `FrameListener` that a property of "
+             "the app's gives: `Camera { frameListener = scanner.listener }`, to read a QR code or to find a face. One "
+             "listener is for one `Camera` at a time. `nil` (default): none.")
         .property("status", &Camera::status)
         .doc("Read-only: `\"off\"` (not `active`, or not seen), `\"asking\"` (the user is being asked for the "
              "permission), `\"denied\"` (it isn't granted: `requestPermission(\"camera\")` or "
@@ -460,6 +471,7 @@ void Camera::dropped() {
 
 void Camera::destroyed() {
     m_litPhotos.clear();
+    if (m_listener) m_listener->leave(this);
     m_use.reset();
     m_awake.hold(false);
     setTicking(false);
@@ -471,6 +483,7 @@ void Camera::tick(double now) {
         turnOff();
     else
         follow(now);
+    followListener();
     m_awake.hold(m_status == Status::Running);
     // In a minimized window only the ticks go on, and only those asked for: until it is off.
     if (m_status != Status::Off && m_ticksUnseen > 1) requestFrame();
@@ -612,6 +625,19 @@ void Camera::steer(const Stream::State& state) {
     set(&Camera::m_hasTorch, state.abilities.light, "hasTorch");
     set(&Camera::m_canFocus, state.abilities.focus, "canFocus");
     set(&Camera::m_zoom, std::isnan(m_zoom) ? 1.0 : std::clamp(m_zoom, limits.min, limits.max), "zoom");
+}
+
+void Camera::followListener() {
+    if (!m_listener) return;
+    Stream* const stream = m_status == Status::Running && m_use ? m_use->stream() : nullptr;
+    if (!stream) return m_listener->leave(this);
+    if (std::shared_ptr<PictureTap> tap = m_listener->follow(this, mirrors())) stream->listen(std::move(tap));
+}
+
+void Camera::setFrameListener(std::shared_ptr<FrameReceiver> listener) {
+    if (listener == m_listener) return;
+    if (m_listener) m_listener->leave(this);
+    m_listener = std::move(listener);
 }
 
 template <class T>

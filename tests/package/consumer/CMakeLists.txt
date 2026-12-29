@@ -147,6 +147,13 @@ target_link_libraries(consumer_no_skins PRIVATE imlui::imlui)
 target_compile_definitions(consumer_no_skins PRIVATE CONSUMER_NO_SKINS=1)
 imlui_set_skins(consumer_no_skins none)
 
+# The app's own C++ on a camera's pictures: a module of a feature's that an app imports (frames_check.cpp).
+add_executable(consumer_frames frames_check.cpp)
+target_link_libraries(consumer_frames PRIVATE imlui::imlui)
+imlui_set_skins(consumer_frames material)
+imlui_set_features(consumer_frames camera)
+imlui_set_warnings(consumer_frames)
+
 # imlui's skin test kit on the app's skin: every check, as a GoogleTest program (imlui::testing, imlui's GoogleTest),
 # whichever way imlui was added. run.cmake runs it. With the charts, whose look the skin inherits from Material (the
 # feature's look target for material linked through BASE, from an installed imlui too).

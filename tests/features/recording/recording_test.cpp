@@ -12,6 +12,7 @@ import imlui.features.audio.capture;
 import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
+import imlui.features.camera.frame_listener;
 import imlui.features.camera.recording;
 import imlui.features.linked;
 import imlui.features.microphone.backend;
@@ -33,6 +34,8 @@ import imlui.test.fake_microphone;
 import imlui.test.recorder_fakes;
 import imlui.test.temp_dir;
 import imlui.testing.headless_frame;
+import imlui.types.script_object;
+import imlui.types.type_builder;
 
 using namespace imlui;
 using namespace imlui::camera;
@@ -266,6 +269,47 @@ TEST_F(RecordingTest, RecordsUntilItIsStopped) {
     recordSome();             // and again, over the file
     run("c:stopRecording()");
     expectEnded("stopped", "");
+}
+
+TEST_F(RecordingTest, AnAppsListenerAndARecordingHaveTheCameraTogether) {
+    /// Slower than the camera, whose pictures come a millisecond apart.
+    class Slow final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Slow>& type) { type.property("listener", &Slow::listener); }
+        [[nodiscard]] const FrameListener& listener() const { return m_listener; }
+        std::atomic<int> seen = 0;
+        std::atomic<int> wrong = 0;
+
+    private:
+        FrameListener m_listener{{.perSecond = everyFrame, .frame = [this](const CameraFrame& frame) {
+                                      ++seen;
+                                      if (frame.width != 32 || frame.grey.front() >= frame.grey.back()) ++wrong;
+                                      std::this_thread::sleep_for(std::chrono::milliseconds{20});
+                                  }}};
+    };
+    const auto app = std::make_shared<Slow>();
+    m_h.types().registerSingleton("app", app);
+    ASSERT_EQ(m_h.reload("root = Column {}"), ""); // which knows it
+    allow("camera", permissions::Status::Granted);
+    const std::u8string folder = dir.path().generic_u8string();
+    run(std::format("folder = [[{}]]", std::string{folder.begin(), folder.end()}));
+    show("frameListener = app.listener");
+    ASSERT_TRUE(until([&] { return app->seen > 1; }, "the listener's"));
+    recordSome();
+    const int before = app->seen;
+    ASSERT_TRUE(until([&] { return app->seen > before + 3 && encoders->last().times.size() > 30; }, "both"));
+    EXPECT_GT(encoders->last().times.size(), static_cast<std::size_t>(app->seen - before)); // it doesn't wait for it
+    run("c:stopRecording()");
+    expectEnded("stopped", "");
+    const int after = app->seen;
+    ASSERT_TRUE(until([&] { return app->seen > after + 2; }, "the listener goes on"));
+    recordSome(); // and the listener taken away in the middle of one
+    run("c.frameListener = nil");
+    const std::size_t recorded = encoders->last().times.size();
+    ASSERT_TRUE(until([&] { return encoders->last().times.size() > recorded + 5; }, "the recording goes on"));
+    run("c:stopRecording()");
+    expectEnded("stopped", "");
+    EXPECT_EQ(app->wrong, 0);
 }
 
 TEST_F(RecordingTest, IsMirroredAsItIsShownUnlessItIsSaid) {

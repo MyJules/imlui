@@ -374,7 +374,7 @@ doesn't depend on `Engine`.
   3.19.2), and `lua_check` keeps it so (below). A name the definitions folder lacks is declared in a `---@meta` file
   (a workspace file, never embedded, which an app's editor never sees):
   - one a test's own host registers: next to its app (`tests/ui_app/definitions.lua`, `tests/terminal/picker/`,
-    `tests/terminal/watch/`, `tests/bench/`), or next to the host when a file beside the app would change a test
+    `tests/terminal/watch/`, `tests/bench/`, `tests/camera_host/`), or next to the host when a file beside the app would change a test
     (`tests/smoke_host/definitions.lua`: `Probe`; `smoke.modes` compares the files of the smoke app's folder);
   - the DSL's internals that imlui's own scripts read (`ui.__load`, `ui.__dir`, `ui.__resolve`, `ui.__overlays`,
     `ui.__tick`), and what the UI test runner registers for its own scripts (`__uitest_host`, `__uitest_watch`,
@@ -620,6 +620,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   context that is gone dropped a long press (`RichText::startPress`), and the leak suite read the private bytes with
   glibc's free pages still resident. To tell, run the test under `setarch -R` (no randomization): if it then always
   passes or always fails, the address decides.
+- **ThreadSanitizer** has no preset, but works here: `-DIMLUI_SANITIZERS=thread` with `clang-linux-debug` in a build folder
+  of its own. Run so on December 29, 2026: the camera's and the recording's tests, without a report.
 - **Videos** (`*DecoderTest.*`) need FFmpeg's libraries at run time and are skipped without. No root is needed for them
   either: `apt-get download` `libavformat62`, `libavcodec62` and what they depend on (`apt-get install -s` lists it),
   `dpkg -x` each into a folder, and run the tests with `LD_LIBRARY_PATH` naming its `usr/lib/x86_64-linux-gnu` and in
@@ -1064,6 +1066,7 @@ build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4     
 build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4 sound   # with the default microphone; an id after that: another
 build/clang-debug/bin/imlui_camera_host on 5 default photo gallery             # a photo into the user's own Pictures, album camera_host
 build/clang-debug/bin/imlui_camera_host on 5 default record gallery            # a video into the user's own Videos (IMLUI_GALLERY_DIR=<folder>: into that one)
+build/clang-debug/bin/imlui_camera_host on 5 default look                      # what the app's own C++ sees in it (light_finder.cppm)
 ```
 
 `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
@@ -1076,7 +1079,7 @@ there; the log says what the camera can.
 For Android it is an app, with a button for each camera, one that takes
 a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,
 album `camera_host`; the log says the address), and the app shows the last of each again, the photo also after it was closed. Two fingers zoom, and a button chooses the
-photo's flash. An emulator's own cameras are named when it starts, so that it
+photo's flash. Beside its status it says what the app's own C++ sees in the picture. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
 
@@ -1134,7 +1137,7 @@ ctest --preset web-tests -L web -V
   is set through the DevTools protocol, as a headless Chrome shows no question; for `"asking"` the page holds its answer
   back. It covers the list before and after a camera is allowed, a refusal, the permission given and taken back while the
   app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the zoom on
-  the page and in a photo, what a camera with a zoom, a light and a focus is told (the page has one of the test's), the
+  the page and in a photo, the pictures the page's own C++ gets (`frameListener`), what a camera with a zoom, a light and a focus is told (the page has one of the test's), the
   errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
   file name after the app's folder saves a screenshot.
 - **`web.microphone`** (`tests/web/microphone/run.mjs`): the [`Microphone`](elements.md#microphone) element with Chrome's made-up
