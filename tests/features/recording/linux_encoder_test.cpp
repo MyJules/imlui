@@ -58,7 +58,8 @@ protected:
                 .soundBits = 96'000};
     }
 
-    /// Noise, so that the file is large. The first message there is, "" for a whole file.
+    /// Noise, so that the file is large; not of all colors, which OpenH264 has no buffer for. The first message there
+    /// is, "" for a whole file.
     static std::string record(Encoder& encoder, const EncoderPlan& plan) {
         if (const auto opened = encoder.open(plan); !opened) return opened.error();
         std::mt19937 random{1};
@@ -66,7 +67,7 @@ protected:
         const std::vector<std::int16_t> silence(48000 / static_cast<std::size_t>(rate));
         for (int i = 0; i < pictures; ++i) {
             for (std::uint8_t& byte : bytes)
-                byte = static_cast<std::uint8_t>(16 + random() % 200);
+                byte = static_cast<std::uint8_t>(100 + random() % 40);
             const video::Frame picture{.time = i / rate,
                                        .width = side,
                                        .height = side,
@@ -122,8 +123,8 @@ TEST_F(LinuxEncoderTest, TheFileIsAboutAsLargeAsItsBits) {
         ASSERT_EQ(record(*encoder, plan), "");
         const double bits = static_cast<double>(std::filesystem::file_size(plan.path)) * 8 / (pictures / rate);
         std::println("{}: {:.0f} kbit/s", m_by, bits / 1000);
-        EXPECT_GT(bits, plan.videoBits * 0.5);
-        EXPECT_LT(bits, plan.videoBits * 2.5); // x264 takes a moment to find the rate of noise
+        EXPECT_GT(bits, plan.videoBits * 0.7);
+        EXPECT_LT(bits, plan.videoBits * 1.7); // they take a moment to find the rate of noise
     }
 }
 
