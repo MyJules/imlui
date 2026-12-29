@@ -65,9 +65,10 @@ int versionFn(lua::State* state) {
     return 1;
 }
 
-// cameraNone(): tests: there are no cameras here, so none is turned on (the UI tests' runner).
+// cameraNone(): tests: the system's cameras aren't here, so none is turned on (the UI tests' runner). The made-up ones a
+// test's setUp chose are.
 int noneFn(lua::State*) {
-    setBackend(nullptr);
+    usePlatformBackend(nullptr);
     return 0;
 }
 

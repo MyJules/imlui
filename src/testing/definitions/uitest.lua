@@ -312,3 +312,76 @@ function test.only(name, fn) end
 ---@param label? string
 ---@return uitest.Expectation
 function expect(value, label) end
+
+-- What an app's setUp registers for its tests of a camera and a microphone, under names of its own (docs/ui-tests.md,
+-- "Made-up cameras and microphones"). Its definitions file names them: `---@type uitest.MadeUpCameras`.
+
+---A camera to plug in.
+---@class uitest.MadeUpCamera
+---@field id string
+---@field name? string For the user to read; else the id.
+---@field facing? "front"|"back"|"unknown"
+---@field formats? { width: integer, height: integer, frameRate: number }[] 1280 x 720 at 30 when unset.
+---@field minZoom? number What it zooms by itself; both 1 when unset: it doesn't.
+---@field maxZoom? number
+---@field hasTorch? boolean
+---@field canFocus? boolean
+
+---The computer's cameras in a test, none at first (C++: imlui::testing::MadeUpCameras). An id that was never plugged in is an error.
+---@class uitest.MadeUpCameras
+local MadeUpCameras = {}
+
+---Plugs one in. One of the same id is replaced.
+---@param camera uitest.MadeUpCamera
+function MadeUpCameras:plug(camera) end
+
+---@param id string
+function MadeUpCameras:unplug(id) end
+
+---Another program has it: it can't be turned on. One that is on stays on.
+---@param id string
+---@param busy boolean
+function MadeUpCameras:setBusy(id, busy) end
+
+---It is too dark for a picture without its light: `flash = "auto"` uses it.
+---@param id string
+---@param dark boolean
+function MadeUpCameras:setDark(id, dark) end
+
+---@param id string
+---@return boolean
+function MadeUpCameras:isOn(id) end
+
+---What the app has told it since it was turned on. `zoom` is the camera's own (1 where the element enlarges its
+---pictures), `focus` a place of the picture, from (0, 0) at its top left to (1, 1).
+---@param id string
+---@return { zoom: number, torch: boolean, focus?: { x: number, y: number } }
+function MadeUpCameras:controls(id) end
+
+---A microphone to plug in.
+---@class uitest.MadeUpMicrophone
+---@field id string
+---@field name? string For the user to read; else the id.
+---@field default? boolean The one an app gets that doesn't choose; without any, the first.
+---@field loudness? number Of the tone it hears, from 0 (silence) to 1; 0.5 when unset.
+
+---The computer's microphones in a test, none at first (C++: imlui::testing::MadeUpMicrophones). An id that was never
+---plugged in is an error.
+---@class uitest.MadeUpMicrophones
+local MadeUpMicrophones = {}
+
+---Plugs one in. One of the same id is replaced, which changes its loudness.
+---@param microphone uitest.MadeUpMicrophone
+function MadeUpMicrophones:plug(microphone) end
+
+---@param id string
+function MadeUpMicrophones:unplug(id) end
+
+---Another program has it for itself: it can't be turned on. One that is on stays on.
+---@param id string
+---@param busy boolean
+function MadeUpMicrophones:setBusy(id, busy) end
+
+---@param id string
+---@return boolean
+function MadeUpMicrophones:isOn(id) end

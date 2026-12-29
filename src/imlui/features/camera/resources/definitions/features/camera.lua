@@ -44,4 +44,4 @@ ui.onCamerasChanged = onCamerasChanged
 ---@class imlui.native
 ---@field cameraDevices fun(): CameraDevice[]? The cameras, nil while they aren't known: starts to look for them.
 ---@field cameraVersion fun(): integer How often the list changed; 0 until it is known.
----@field cameraNone fun() Tests: there are no cameras here, so none is turned on. A UI test starts so.
+---@field cameraNone fun() Tests: the system's cameras aren't here, so none is turned on. A UI test starts so; made-up ones its setUp chose stay.

@@ -739,10 +739,10 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     that aren't there, aren't a GPU or are lost on the way (`gpu_device.cppm`), skipped without a GPU that decodes H.264; where an Android codec's buffer has its picture, on every machine),
     `imlui_feature_camera_tests` (`tests/features/camera/`: which format a wish takes, each raw layout and Motion JPEG to
     its colors, what a phone says of its cameras and how its planes lie (on every machine), SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
-    `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
+    `Camera` element and `cameras()` with made-up cameras (`imlui.testing.fake_camera`, and what apps get of them, `MadeUpCameras`) behind the real threads:
     busy, unplugged, stalled, refused, turned, their photos; [no real one](#a-real-camera)),
     `imlui_feature_microphone_tests` (`tests/features/microphone/`: the `Microphone` element and `microphones()` with
-    made-up microphones (`fake_microphone.cppm`), the sound a recorder gets, whole and with its times, the clock, and
+    made-up microphones (`imlui.testing.fake_microphone`, `MadeUpMicrophones`), the sound a recorder gets, whole and with its times, the clock, and
     miniaudio's null device; [no real one](#a-real-microphone)) and `imlui_feature_recording_tests`
     (`tests/features/recording/`: the recorder's clock, silence and ends with an encoder that notes what it gets
     (`recorder_fakes.cppm`), the system's own encoder, whose files the video feature's decoder reads again: length, colors,

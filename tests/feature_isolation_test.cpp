@@ -23,8 +23,18 @@ std::string importedFeature(const std::string& line) {
     return name == "linked" || name == "looks" ? std::string{} : name;
 }
 
-/// The feature whose folder `relative` (to src/, '/' separators) is in, or "".
+/// The made-up cameras and microphones for tests: each in a target of its own (imlui_testing_camera,
+/// imlui_testing_microphone), which brings the feature, not in imlui_testing.
+const std::map<std::string, std::string, std::less<>> testSupportOf{
+    {"testing/imlui/testing/fake_camera.cppm", "camera"},
+    {"testing/imlui/testing/made_up_cameras.cppm", "camera"},
+    {"testing/imlui/testing/fake_microphone.cppm", "microphone"},
+    {"testing/imlui/testing/made_up_microphones.cppm", "microphone"},
+};
+
+/// The feature whose folder `relative` (to src/, '/' separators) is in, or whose tests it is for, or "".
 std::string featureOfPath(std::string_view relative) {
+    if (const auto it = testSupportOf.find(relative); it != testSupportOf.end()) return it->second;
     constexpr std::string_view prefix = "imlui/features/";
     if (!relative.starts_with(prefix)) return {};
     relative.remove_prefix(prefix.size());

@@ -32,4 +32,4 @@ ui.onMicrophonesChanged = onMicrophonesChanged
 ---@class imlui.native
 ---@field microphoneDevices fun(): MicrophoneDevice[]? The microphones, nil while they aren't known: starts to look for them.
 ---@field microphoneVersion fun(): integer How often the list changed; 0 until it is known.
----@field microphoneNone fun() Tests: there are no microphones here, so none is turned on. A UI test starts so.
+---@field microphoneNone fun() Tests: the system's microphones aren't here, so none is turned on. A UI test starts so; made-up ones its setUp chose stay.

@@ -6,6 +6,7 @@ import imlui;
 import imlui.features.camera.frame_listener;
 import imlui.features.camera.frame_receiver;
 import imlui.features.video.frame;
+import imlui.testing.made_up_cameras;
 
 namespace {
 
@@ -25,6 +26,10 @@ private:
 } // namespace
 
 int main() {
+    imlui::testing::MadeUpCameras cameras;
+    cameras.plug({.id = "desk"});
+    if (cameras.isOn("desk")) return 2;
+
     Meter meter;
     imlui::TypeRegistry types;
     types.registerSingleton("meter", meter);

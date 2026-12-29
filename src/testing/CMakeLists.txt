@@ -21,6 +21,10 @@
 #                                 cmake/ImluiSkinTests.cmake, makes a GoogleTest program of them with
 #                                 skin_tests_main.cpp)
 #   imlui.testing                 the umbrella of the harness and the runner
+#   imlui.testing.made_up_cameras, made_up_microphones
+#                                 cameras and microphones for an app's tests, over the ones imlui's own tests take
+#                                 (fake_camera, fake_microphone); each in a target of its own (below), as it brings its
+#                                 feature
 #
 # Its own files (resources/resources.lua: the Lua side of the tests, imlui:/uitest/, `require "uitest"`) are embedded
 # here, as the module imlui.embedded.imlui_testing, not in the library's own manifest: an app that doesn't link
@@ -92,6 +96,15 @@ set(not_files_install $<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,imlui_testing_fil
 target_link_libraries(imlui_testing_core INTERFACE $<BUILD_INTERFACE:$<${not_files_install}:imlui_testing>>)
 unset(not_files_install)
 add_library(imlui::testing ALIAS imlui_testing)
+
+# imlui_testing_camera (alias imlui::testing_camera) and imlui_testing_microphone (imlui::testing_microphone): what a test
+# of an app with the feature links besides. The program names the feature itself (FEATURES), as the app does.
+foreach(device camera microphone)
+    _imlui_add_module_target(imlui_testing_${device} ${CMAKE_CURRENT_SOURCE_DIR}
+                             "imlui/testing/fake_${device}.cppm;imlui/testing/made_up_${device}s.cppm"
+                             imlui_feature_${device}_core ON)
+    _imlui_export_addon(testing_${device} imlui_testing_${device} imlui_testing_${device} "" "")
+endforeach()
 if(NOT (PROJECT_IS_TOP_LEVEL AND IMLUI_BUILD_TESTS))
     set_target_properties(imlui_testing PROPERTIES EXCLUDE_FROM_ALL ON)
     if(NOT IMLUI_INSTALL)

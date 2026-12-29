@@ -115,10 +115,12 @@ default, for itself alone (the next test starts silent again):
   the file or of the test, before the sound starts. A computer without a sound device plays nothing.
 
 **Microphones.** With the [microphone feature](features.md#microphone) linked, a test never reaches a real one either:
-`microphones()` is empty and a `Microphone`'s `status` is `"missing"`.
+`microphones()` is empty and a `Microphone`'s `status` is `"missing"`, until it is given
+[made-up ones](#made-up-cameras-and-microphones).
 
 **Cameras.** With the [camera feature](features.md#camera) linked, a test never reaches a real one, headless or in
-`--watch`: `cameras()` is empty and a `Camera`'s `status` is `"missing"`. The permission is
+`--watch`: `cameras()` is empty and a `Camera`'s `status` is `"missing"`, until it is given
+[made-up ones](#made-up-cameras-and-microphones). The permission is
 [`native.injectPermission`](lua-api.md#native)'s.
 
 ## Setting it up in an app
@@ -219,6 +221,71 @@ the first didn't (another folder, another mount point) is logged once as a warni
 data:/ <- directory '...' for <test>, which isn't applied: ...`); mounting the same folder at the same point in every
 `setUp`, as an app's install code does, is the normal case and silent.
 
+### Made-up cameras and microphones
+
+An app with a [`Camera`](elements.md#camera) or a [`Microphone`](elements.md#microphone) is tested with ones that aren't
+there. Two libraries have them, apart from `imlui::testing` as each brings its feature:
+
+```cmake
+target_link_libraries(myapp_uitests PRIVATE imlui::testing_camera imlui::testing_microphone)
+```
+
+```cpp
+import imlui.testing.made_up_cameras;
+import imlui.testing.made_up_microphones;
+
+tests.setUp([](imlui::testing::TestHost& host) {
+    install(host);
+    host.registerSingleton("madeUpCameras", std::make_shared<imlui::testing::MadeUpCameras>());
+    host.registerSingleton("madeUpMicrophones", std::make_shared<imlui::testing::MadeUpMicrophones>());
+});
+```
+
+Every test then starts with none and plugs in what it needs:
+
+```lua
+test("the light has a switch where there is one", function(t)
+    madeUpCameras:plug { id = "back", facing = "back", maxZoom = 8, hasTorch = true, canFocus = true,
+                         formats = { { width = 640, height = 480, frameRate = 30 } } }
+    t:waitUntil(function() return camera.status == "running" end, 10000) -- it works in real time
+    t:click("light")
+    t:waitUntil(function() return madeUpCameras:controls("back").torch end)
+    madeUpCameras:unplug("back")
+    t:waitUntil(function() return camera.status == "missing" end, 10000)
+end)
+```
+
+| `MadeUpCameras` | |
+|---|---|
+| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it neither zooms by itself nor has a light nor focuses. |
+| `unplug(id)` | |
+| `setBusy(id, busy)` | Another program has it: it can't be turned on (`status` `"busy"`). One that is on stays on. |
+| `setDark(id, dark)` | It is too dark for a picture without its light: `capture { flash = "auto" }` uses it. |
+| `isOn(id)` | Whether it is on. |
+| `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y } }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is a place of the picture, from (0, 0) at the top left to (1, 1), nil for none. |
+
+| `MadeUpMicrophones` | |
+|---|---|
+| `plug { id, name, default, loudness }` | Plugs one in; one of the same `id` is replaced, so this changes its `loudness` too: of the steady tone it hears, from 0 (silence) to 1, and 0.5 when it isn't said. Nobody else hears it. |
+| `unplug(id)`, `setBusy(id, busy)`, `isOn(id)` | As a camera's. |
+
+An `id` that was never plugged in is an error. The pictures have a dark left half and a light right half, at the format's
+rate, so a mirrored preview is told from one that isn't; what takes them, and records them, is what runs in the app.
+
+**In a program with a window** (the app with made-up cameras, to look at it or to take its pictures) one object made before
+`run()` does the same: the system's cameras stay out for as long as it is there.
+
+```cpp
+imlui::Engine engine{...};
+imlui::testing::MadeUpCameras cameras;
+cameras.plug({.id = "desk", .name = "Desk camera"});
+return engine.run();
+```
+
+For cameras that these can't make up (pictures of your own, a camera that stalls) write a `camera::Backend`
+([how](architecture.md#camera-feature-srcimluifeaturescamera-target-imluifeature_camera)) and give it to
+`camera::setBackend()` in the `setUp`: it stays too, for the tests after it as well, until another is set or null is.
+
 The library `imlui::testing` exists whichever way imlui is added: with `add_subdirectory` or `FetchContent` (as a
 subproject it is built only when a target links it), and from an installed imlui (`find_package`), which ships it with
 its files and the helpers.
@@ -232,7 +299,8 @@ Test files get completion, hover docs and diagnostics in the editor like the app
 [Editor support](extending.md#editor-support-lua-definitions)): `imlui_add_ui_tests` copies `uitest.lua`, the
 definitions of `test`, `expect`, `t`'s methods and the matchers, into the folder of the app's Lua definitions, the one
 `imlui_add_lua_definitions(<app> ... LUARC ...)` writes and the app's `.luarc.json` reads. So when the app sets up its
-definitions before calling `imlui_add_ui_tests`, nothing else is needed: a misspelled `t:clik`, a matcher that doesn't
+definitions before calling `imlui_add_ui_tests`, nothing else is needed but the names your `setUp` registers, in a file of
+your own that isn't embedded (`---@meta`, then `---@type uitest.MadeUpCameras` over `madeUpCameras = nil`): a misspelled `t:clik`, a matcher that doesn't
 exist or `t:wait("soon")` is underlined, and the app's own globals, ids and singletons (from `types.lua`) are known in
 the test files as in the app. `LUA_DEFINITIONS <dir>` names another folder, `LUA_DEFINITIONS NONE` copies nothing.
 

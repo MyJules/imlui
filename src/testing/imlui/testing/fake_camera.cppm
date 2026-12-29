@@ -1,7 +1,8 @@
-// Cameras for the tests, without one: a Driver whose cameras are plugged in and out, are busy, stall and fail as the
+// Cameras for tests, without one, behind imlui.testing.made_up_cameras, which is what an app's tests use, and in imlui's
+// own: a Driver whose cameras are plugged in and out, are busy, stall and fail as the
 // test says, and give pictures the test can recognize, in the raw layouts webcams have. What runs it is the real
 // thing: imlui.features.camera.driver_backend's threads, the queue, the presenter.
-export module imlui.test.fake_camera;
+export module imlui.testing.fake_camera;
 
 import std;
 
@@ -13,7 +14,7 @@ import imlui.features.camera.raw_picture;
 import imlui.features.video.frame;
 import imlui.image.encode;
 
-export namespace imlui::test {
+export namespace imlui::testing {
 
 /// The left half of each picture and its right half, by how bright they are.
 inline constexpr std::uint8_t leftLuma = 60;
@@ -47,6 +48,7 @@ struct FakeCamera {
     int pictures = 0;
     std::vector<camera::Controls> told{}; ///< how it was to be, in order
     int lit = 0;                          ///< pictures since its light went on
+    camera::Controls now{};               ///< and is, since it was turned on
     camera::Format format{};              ///< the one it was opened with
     std::thread::id openedOn{};
     std::thread::id closedOn{};
@@ -55,14 +57,14 @@ struct FakeCamera {
 /// The computer. Everything under the mutex.
 class FakeCameras {
 public:
-    /// Plugs one in.
+    /// Plugs one in. One of the same id is replaced by it, and goes on if it is on.
     void plug(FakeCamera camera);
     void unplug(const std::string& id);
-    /// Changes a camera, or reads it.
+    /// Changes a camera, or reads it. Throws std::invalid_argument for one that was never plugged in, as unplug() does.
     template <class F>
     auto with(const std::string& id, F&& f) {
         const std::scoped_lock lock{m_mutex};
-        FakeCamera& camera = m_all.at(id);
+        FakeCamera& camera = known(id);
         if constexpr (std::is_void_v<std::invoke_result_t<F, FakeCamera&>>) {
             f(camera);
             m_wake.notify_all();
@@ -84,6 +86,8 @@ private:
     friend class FakeDriver;
     friend class FakeReader;
 
+    [[nodiscard]] FakeCamera& known(const std::string& id); ///< under the mutex
+
     std::mutex m_mutex;
     std::condition_variable m_wake;
     std::map<std::string, FakeCamera> m_all; ///< the unplugged ones too, for what became of them
@@ -97,11 +101,11 @@ private:
 [[nodiscard]] std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
                                                 std::uint8_t right, std::uint8_t corner, bool framed = false);
 
-} // namespace imlui::test
+} // namespace imlui::testing
 
 module :private;
 
-namespace imlui::test {
+namespace imlui::testing {
 
 std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
                                   std::uint8_t right, std::uint8_t corner, bool framed) {
@@ -132,6 +136,11 @@ void FakeCameras::plug(FakeCamera camera) {
     const std::string id = camera.device.id;
     std::erase(m_plugged, id);
     m_plugged.push_back(id);
+    if (const auto old = m_all.find(id); old != m_all.end()) {
+        camera.on = old->second.on;
+        camera.now = old->second.now;
+        camera.format = old->second.format;
+    }
     m_all.insert_or_assign(id, std::move(camera));
     ++m_changes;
     m_wake.notify_all();
@@ -139,9 +148,17 @@ void FakeCameras::plug(FakeCamera camera) {
 
 void FakeCameras::unplug(const std::string& id) {
     const std::scoped_lock lock{m_mutex};
+    (void)known(id);
     std::erase(m_plugged, id);
     ++m_changes;
     m_wake.notify_all();
+}
+
+FakeCamera& FakeCameras::known(const std::string& id) {
+    const auto it = m_all.find(id);
+    if (it == m_all.end())
+        throw std::invalid_argument{std::format("no made-up camera '{}' was plugged in", id)};
+    return it->second;
 }
 
 int FakeCameras::listings() {
@@ -185,6 +202,7 @@ public:
         const std::optional<std::size_t> chosen = camera::chooseFormat(own.device.formats, wish);
         if (!chosen) return std::unexpected{failureOf(camera::Problem::Failed)};
         own.format = own.device.formats[*chosen];
+        own.now = {};
         own.most = std::max(own.most, ++own.on);
         m_on = true;
         return own.format.frameRate;
@@ -221,7 +239,7 @@ public:
             if (own.flat) right = leftLuma;
             if (own.marked) corner = cornerLuma;
             framed = own.framed;
-            const bool light = !own.told.empty() && own.told.back().light;
+            const bool light = own.now.light;
             own.lit = light ? own.lit + 1 : 0;
             m_exposure = {.dark = own.dark && !light, .lit = own.lit > own.litAfter};
             if (m_exposure.lit) left = right = corner = cornerLuma;
@@ -243,7 +261,10 @@ public:
     }
     camera::Exposure exposure() const override { return m_exposure; }
     void control(const camera::Controls& controls) override {
-        m_cameras->with(m_id, [&](FakeCamera& own) { own.told.push_back(controls); });
+        m_cameras->with(m_id, [&](FakeCamera& own) {
+            own.told.push_back(controls);
+            own.now = controls;
+        });
     }
 
     void cancel() override {
@@ -303,4 +324,4 @@ std::unique_ptr<camera::Backend> FakeCameras::backend(std::shared_ptr<FakeCamera
     return camera::driverBackend(std::make_shared<FakeDriver>(std::move(cameras)));
 }
 
-} // namespace imlui::test
+} // namespace imlui::testing

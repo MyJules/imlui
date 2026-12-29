@@ -11,7 +11,7 @@ import imlui.features.linked;
 
 export namespace imlui::microphone::backends::gui {
 
-/// The app is shown in a window (true): its microphones are the system's from now on.
+/// The app is shown in a window (true): its microphones are the system's from now on, if it hasn't set its own.
 void use(bool on);
 /// The part in a program's generated list (linkedBackendParts()).
 inline constexpr FeatureBackendPart linkedPart{.feature = "microphone", .backend = "gui", .use = &use};
@@ -36,7 +36,7 @@ bool noneByEnvironment() {
 } // namespace
 
 void use(bool on) {
-    setMicrophoneBackend(on && !noneByEnvironment() && !isScreenshotRun() ? platformMicrophones() : nullptr);
+    usePlatformMicrophones(on && !noneByEnvironment() && !isScreenshotRun() ? &platformMicrophones : nullptr);
     setMicrophonesForeground(true); // an earlier run may have ended in the background
 }
 
