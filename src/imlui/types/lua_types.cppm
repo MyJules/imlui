@@ -68,6 +68,15 @@ public:
     /// starts with `@` or `|` gets a `\` before it (Markdown shows the character alone), so LuaLS doesn't read an
     /// annotation or an alias value.
     [[nodiscard]] static std::string docLines(std::string_view text);
+    // What a struct's fields have in common, here and not in LuaConvert's templates: those are compiled for each field
+    // of each struct.
+    /// "---@field name type", or "name? type" when it is optional (not `required`, or `type` ends in `?`). A function
+    /// type is in parentheses: after a line that ends in a bare `fun(...)`, LuaLS (3.19) looks for its return type on
+    /// the next line and loses the doc there.
+    [[nodiscard]] static std::string fieldLine(std::string_view name, std::string_view type, bool isRequired,
+                                               std::string_view doc);
+    /// Appends "name: type" to an inline table type that begins with "{ ".
+    static void addInlineField(std::string& table, std::string_view name, std::string_view type);
 
 private:
     /// The flows a named type was used in.
@@ -150,6 +159,20 @@ std::string LuaTypes::optional(std::string_view expr) {
 std::string_view LuaTypes::required(std::string_view expr) {
     if (expr.ends_with('?')) expr.remove_suffix(1);
     return expr;
+}
+
+std::string LuaTypes::fieldLine(std::string_view name, std::string_view type, bool isRequired, std::string_view doc) {
+    const bool leftOut = !isRequired || type.ends_with('?');
+    std::string shown{required(type)};
+    if (shown.starts_with("fun(")) shown = grouped(shown);
+    std::string line = docLines(doc);
+    line.append("---@field ").append(name).append(leftOut ? "? " : " ").append(shown).append("\n");
+    return line;
+}
+
+void LuaTypes::addInlineField(std::string& table, std::string_view name, std::string_view type) {
+    if (table.size() > 2) table.append(", ");
+    table.append(name).append(": ").append(type);
 }
 
 bool LuaTypes::isIdentifier(std::string_view text) {

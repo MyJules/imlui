@@ -122,13 +122,8 @@ struct LuaConvert<T> {
             }
         }
         std::string out = "{ ";
-        bool first = true;
-        std::apply(
-            [&](const auto&... f) {
-                ((out += (first ? "" : ", ") + std::string{f.name} + ": " + fieldLuaType(f, types), first = false),
-                 ...);
-            },
-            LuaFields<T>::fields);
+        std::apply([&](const auto&... f) { (LuaTypes::addInlineField(out, f.name, fieldLuaType(f, types)), ...); },
+                   LuaFields<T>::fields);
         return out + " }";
     }
     static void push(lua::State* s, const T& v) {
@@ -198,16 +193,9 @@ private:
                    LuaFields<T>::fields);
         return decl;
     }
-    /// "---@field name type", or "name? type" when it is optional (not `required`, or a std::optional field). A
-    /// function type is in parentheses: after a line that ends in a bare `fun(...)`, LuaLS (3.19) looks for its return
-    /// type on the next line and loses the doc there.
     template <class C, class M>
     static std::string fieldDeclaration(const LuaField<C, M>& f, bool required, LuaTypes& types) {
-        const std::string type = fieldLuaType(f, types);
-        const bool optional = !required || type.ends_with('?');
-        std::string shown{LuaTypes::required(type)};
-        if (shown.starts_with("fun(")) shown = LuaTypes::grouped(shown);
-        return LuaTypes::docLines(f.description) + "---@field " + f.name + (optional ? "? " : " ") + shown + "\n";
+        return LuaTypes::fieldLine(f.name, fieldLuaType(f, types), required, f.description);
     }
     template <class C, class M>
     static std::string fieldLuaType(const LuaField<C, M>&, LuaTypes& types) {
