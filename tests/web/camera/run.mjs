@@ -32,6 +32,17 @@ const before = `
             return stream;
         };
     }
+    // What the next cameras say they can do, on top of what they can, and what they were told.
+    window.abilities = null;
+    window.told = [];
+    const { getCapabilities, applyConstraints } = MediaStreamTrack.prototype;
+    MediaStreamTrack.prototype.getCapabilities = function() {
+        return { ...getCapabilities.call(this), ...abilities };
+    };
+    MediaStreamTrack.prototype.applyConstraints = function(wished) {
+        told.push(wished);
+        return abilities ? Promise.resolve() : applyConstraints.call(this, wished);
+    };
     window.live = () => tracks.filter(({ readyState }) => readyState === 'live').length;
     window.uploads = 0;
     const { texImage2D } = WebGL2RenderingContext.prototype;
@@ -149,6 +160,81 @@ const checks = {
         await until('failed ~= nil');
         assert.equal(await lua('return failed'), 'Camera:capture: the camera is off (active = false)');
         await page.run('delete HTMLAnchorElement.prototype.click, 0');
+        await running('width = 320');
+    },
+
+    async 'zoomed its middle is on the page and in a photo, and the camera stays on'() {
+        const opened = await page.run('asked.length');
+        await page.run(`window.photos = {}, HTMLAnchorElement.prototype.click = function() {
+            const name = this.download;
+            fetch(this.href).then((r) => r.blob()).then(async (blob) => {
+                const bitmap = await createImageBitmap(blob);
+                const { width, height } = bitmap;
+                const context = new OffscreenCanvas(width, height).getContext('2d');
+                context.drawImage(bitmap, 0, 0);
+                photos[name] = { width, height, data: context.getImageData(0, 0, width, height).data };
+            });
+        }, 0`);
+        // Two of one camera, so that both photos are of one picture.
+        await lua(`c = camera { width = 320, zoom = 2 } d = Camera { width = 320 } show(c, d)`);
+        await until('c.status == "running" and d.status == "running"');
+        assert.equal(await page.run('asked.length'), opened + 1);
+        assert.equal(await lua('return ("%g %g %s %s"):format(c.minZoom, c.maxZoom, c.hasTorch, c.canFocus)'),
+                     '1 4 false false');
+        await wait(300);
+        await lua(`failed = nil
+            for name, one in pairs { ["near.png"] = c, ["whole.png"] = d } do
+                one:capture():next(function(p) return p:save(name) end):catch(function(e) failed = tostring(e) end)
+            end`);
+        for (const name of ['near.png', 'whole.png']) await page.until(name, () => page.run(`!!photos['${name}']`));
+        assert.equal(await lua('return failed'), 'nil');
+        // How far the near one is from the middle of the whole one, and from the whole one itself.
+        const [size, middle, whole] = await page.run(`(() => {
+            const near = photos['near.png'], { width, height, data } = photos['whole.png'];
+            let middle = 0, whole = 0, count = 0;
+            for (let y = 2; y < height - 2; y += 4) for (let x = 2; x < width - 2; x += 4) {
+                const at = (y * width + x) * 4;
+                const from = ((height / 4 + y / 2) * width + width / 4 + x / 2) * 4;
+                middle += Math.abs(near.data[at + 1] - data[from + 1]);
+                whole += Math.abs(near.data[at + 1] - data[at + 1]);
+                ++count;
+            }
+            return [[near.width, near.height, width, height], middle / count, whole / count];
+        })()`);
+        console.log(`        ${middle.toFixed(2)} from its middle, ${whole.toFixed(2)} from the whole`);
+        assert.deepEqual(size, [1280, 720, 1280, 720]);
+        assert.ok(middle < 3 && whole > middle * 3);
+        await lua('c.zoom = 9');
+        await until('c.zoom == 4');
+        await lua('c.zoom = 1');
+        await wait(200);
+        assert.equal(await page.run('asked.length'), opened + 1);
+        assert.equal(await live(), 1);
+        await page.run('delete HTMLAnchorElement.prototype.click, 0');
+    },
+
+    async 'a camera that zooms, has a light and focuses is told to'() {
+        await lua('c.active = false d.active = false');
+        await untilLive(0);
+        await page.run(`abilities = { zoom: { min: 100, max: 300, step: 1 }, torch: true,
+                                      focusMode: ['continuous', 'single-shot'] }, told.length = 0, 0`);
+        await running('width = 320, height = 180, mirrored = false');
+        assert.equal(await lua('return ("%g %g %s %s"):format(c.minZoom, c.maxZoom, c.hasTorch, c.canFocus)'),
+                     '1 3 true true');
+        const last = () => page.run('told.at(-1)?.advanced[0]');
+        await lua('c.zoom = 2 c.torch = true');
+        await page.until('told', async () => (await last())?.torch);
+        assert.equal((await last()).zoom, 200);
+        assert.equal(await lua('return c:focusAt(240, 45)'), 'true');
+        await page.until('told where', async () => (await last()).focusMode === 'single-shot');
+        const { zoom, torch, pointsOfInterest: [point] } = await last();
+        assert.deepEqual([zoom, torch], [200, true]);
+        assert.ok(Math.abs(point.x - 0.75) < 0.01 && Math.abs(point.y - 0.25) < 0.01, JSON.stringify(point));
+        await lua('c.torch = false');
+        await page.until('dark', async () => (await last()).torch === false);
+        await lua('c.active = false');
+        await untilLive(0);
+        await page.run('abilities = null, 0');
         await running('width = 320');
     },
 
