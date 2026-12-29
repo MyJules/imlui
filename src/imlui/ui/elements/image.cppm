@@ -227,7 +227,9 @@ const std::string& Image::brokenMessage(const std::string& error) {
 
 Image::Lookup Image::lookup(const Frame& frame, float width, float height) {
     Lookup l;
-    if (!m_source.empty()) {
+    if (m_source.empty()) {
+        m_resolvedValid = false; // set again, the same source is a new one
+    } else {
         const std::optional<std::string>& name = resolvedName(frame);
         if (!name)
             l.error = &m_invalidMessage;

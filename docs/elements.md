@@ -2172,14 +2172,14 @@ An icon, of the design's icon pack or another the app links ([Icons](theming.md#
 
 ### Image
 
-A PNG or JPEG image from the app's [resources](lua-api.md#resources), decoded once per resource name (stb_image)
-and drawn as a texture. It's drawn at its natural size times the DPI scale (one image pixel per dp) unless
+A PNG or JPEG image from the app's [resources](lua-api.md#resources), or a [file of the user's](#a-picture-of-the-users),
+decoded once per name (stb_image) and drawn as a texture. It's drawn at its natural size times the DPI scale (one image pixel per dp) unless
 `width`/`height` are set, so it stays sharp only up to its pixel size. When the file changes in a directory mount
 (dev builds), the image is decoded again within half a second, without a script reload.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `source` | string | `""` | Positional. A resource name: `app:/img/logo.png`, or relative (`logo.png`, `../img/x.jpg`) to the folder of the script that created the `Image` (a relative name from a binding too). Empty: nothing is drawn and no space is taken. |
+| `source` | string | `""` | Positional. A resource name: `app:/img/logo.png`, or relative (`logo.png`, `../img/x.jpg`) to the folder of the script that created the `Image` (a relative name from a binding too). Or a file of the user's: its full path (`"C:/photos/a.jpg"`), on Android a `content://` address ([the rule](lua-api.md#a-file-of-the-users-as-a-source)). Empty: nothing is drawn and no space is taken. |
 | `width`, `height` | size | `0` | *Raw.* Unset: the natural size times the DPI scale. Only one set: the other follows the image's aspect ratio. Fill values work. |
 | `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. An unknown name is reported (with the names) and the image keeps its fill mode. |
 | `rounding` | number | `0` | Corner radius (dp), as a `Rectangle`'s or a `Card`'s. With `fit`, the corners of the drawn image; not applied to `tile`. `rounding` = half the size and `crop` make a circle. |
@@ -2195,7 +2195,15 @@ device whose textures can't be that long (some phones and browsers: 4096 or 8192
 missing or undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
 placeholder, 48dp unless sized, by the skin (`Skin::brokenImage`): under Material a `surfaceContainerHighest` box
 with a broken-image icon, under Fluent the standard control fill. A file that may be fine but couldn't be loaded at that
-moment (no memory for it) is tried again after 1, 5 and 25 s; its `status` turns from `"error"` to `"ready"` when that works.
+moment (no memory for it, held by another program) is tried again after 1, 5 and 25 s; its `status` turns from `"error"` to
+`"ready"` when that works.
+
+A JPEG that is stored on its side or mirrored, as phones' cameras do it, is shown upright, in all 8 ways its EXIF orientation
+can say. `implicitWidth` and `implicitHeight` are the upright picture's. An orientation in a PNG is ignored.
+
+| Method | Notes |
+|---|---|
+| `reload()` | Reads the file again, for one that was replaced under the same name. What is shown stays until the new one is there (or an error, when it is gone or broken). |
 
 **Signals:** `onStatusChanged(self, status)`, `onImplicitWidthChanged(self, w)`, `onImplicitHeightChanged(self, h)`
 
@@ -2204,6 +2212,43 @@ Image { source = "img/avatar.jpg", width = 96, height = 96, fillMode = "crop", r
 Image { source = "app:/banner.png", width = "fill", height = 160, fillMode = "crop", rounding = 12,
         onStatusChanged = function(self, status) if status == "error" then print("no banner") end end }
 ```
+
+#### A picture of the user's
+
+A photo that was picked, dropped on the window or [saved to the gallery](lua-api.md#saving-to-the-gallery) is shown by its address:
+
+```lua
+local lastPhoto = "last_photo.txt"
+local shown = state { photo = ui.storage.read(lastPhoto) or "" } -- also after the app started again
+
+local keepPhoto = async(function()
+    local item = await(saveToGallery(await(camera:capture())))
+    shown.photo = item.path                 -- "C:/Users/.../IMG_1.jpg", "content://media/..."
+    ui.storage.write(lastPhoto, item.path)
+end)
+
+local openPhoto = async(function()
+    shown.photo = await(pickFile { filters = { { name = "Pictures", extensions = { "jpg", "jpeg", "png" } } } }) or shown.photo
+end)
+
+Image { source = function() return shown.photo end, width = 96, height = 96, fillMode = "crop", rounding = 8,
+        onStatusChanged = function(_, status) if status == "error" then shown.photo = "" end end } -- deleted since
+```
+
+- **It is kept in memory at about the size it is shown at**: a photo of 12 megapixels (48 MB) in 96 x 96 dp takes under
+  a megabyte. It is made smaller by a half, a quarter, an eighth..., so that there is still a pixel for every one on screen. Shown larger
+  later, it is read again, and the smaller one is drawn until then; shown smaller for 30 s (`imageCacheIdleSeconds`), it is made
+  smaller again. With neither `width` nor `height`, or with `"tile"`, it is kept whole: give a photo a size.
+- **To be made smaller it is decoded whole first**, on another thread: a photo of 50 megapixels takes over 300 MB
+  for that moment, and two may be decoded at once. In a browser, which has no other threads here, a large one holds up the page.
+- **The largest** is the limit above: 256 MiB of pixels, 64 megapixels (a progressive JPEG: 32), 16384 on a side, and
+  a file of 256 MB. A larger one is an error that says so. One longer than the device's textures is made smaller, not
+  refused as a resource is.
+- **A file isn't watched.** One that was replaced is read again when an `Image` starts to show it (a new `Image`, or
+  a `source` that was another) and its time or size changed; an `Image` that shows it all the time is told by `reload()`. So is one
+  that failed: it isn't tried again by itself unless it was only held at that moment.
+- **What isn't a picture** is found by its first bytes: a video of gigabytes given by mistake isn't read.
+- **PNG and JPEG alone**: not HEIC or AVIF, as some phones save photos, nor WebP or GIF.
 
 ### Link
 
@@ -3503,7 +3548,7 @@ does), and goes on when the page is seen again; its events (`onEnded`) come then
 | `source` | string | `""` | A resource (`"app:/intro.mp4"`, or relative to the folder of the script that created it), the full path of a file (`"C:/clips/a.mp4"`), an `http://` or `https://` URL, or on Android a `content://` address, as [`pickFile`](lua-api.md#file-dialogs-and-the-users-files) gives. The positional value. A change stops the old video and opens the new one at its start. A resource that is a file on disk is read from there; one embedded or in a `.pak` from memory. |
 | `fillMode` | string | `"fit"` | `"fit"` (inside, centered), `"stretch"`, `"crop"` or `"tile"`, as [`Image`](#image)'s. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not for `"tile"`. |
-| `poster` | string | `""` | An image shown until the video first plays (above): a resource, as [`Image`](#image)'s `source`. |
+| `poster` | string | `""` | An image shown until the video first plays (above): a resource or a file of the user's, as [`Image`](#image)'s `source`, and kept at about its shown size as there. |
 | `subtitles` | string | `""` | An `.srt` or `.vtt` file (above), in UTF-8, or UTF-16 with its byte order mark, 8 MB at most: a resource, the full path of a file, or on Android a `content://` address, as `source`; not a URL. |
 | `showSubtitles` | bool | `true` | **two-way** (the transport's button sets it). Draws them. |
 | `fullscreen` | bool | `false` | **two-way.** Over the whole window, and the window over the whole screen (above). Under a function binding it stays left until the function has returned `false` and then `true` again. Nothing in a terminal. |
@@ -3573,7 +3618,7 @@ Column {
 
 | Member | Notes |
 |---|---|
-| `source` | Its name for an [`Image`](#image)'s `source`. Good while the `Picture` is kept: hold it as long as the image shows. |
+| `source` | Its name for an [`Image`](#image)'s `source`. Good while the `Picture` is kept: hold it as long as the image shows. Saved, it has an address too: what `save` or [`saveToGallery`](lua-api.md#saving-to-the-gallery) gives. |
 | `width`, `height` | Pixels. |
 | `save(path) -> future` | Writes a PNG or a JPEG, by the name's end (`.png`, `.jpg`, `.jpeg`), to a full path, in place of what was there. The value is the path. In a browser it is a download under the path's last part. |
 | `encode(format) -> future` | The bytes of a `"png"` or `"jpeg"` file, as a string: for a server, a database, or `writeFile` with a path of Android's `pickSaveFile` (a `content://` address, which `save` doesn't take). |

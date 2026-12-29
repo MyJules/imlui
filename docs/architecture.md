@@ -2019,6 +2019,25 @@ into shared textures:
   same as before its move; nothing moves while images keep coming and going (a scroll), and it compacts a quiet
   period after; one frame is asked for at the period's end; an image that arrives mid-compaction pauses it; moves
   decoded on the background pool, and an image that goes while its move decodes.
+- **A user's file** (`imlui.platform.file_address`: a full path, a `content://` address; the one place that tells them from a
+  resource's name, for `Video` and the audio feature too) is an image as any, under its address, in the atlas when it is small,
+  within the budget. What differs, as it is large and not the app's own:
+  - **Its size here.** `get(name, shown)` says how large it is drawn. `imageReduction()` makes of it a power of 2, the
+    largest that leaves a pixel for each on screen (between 1 and 2 of them a side, the GPU's filter does the rest), or more when a side is longer than the
+    device's textures. `decodeImage()` asks for it once it knows the size, and averages each square of pixels on the worker,
+    turning the picture upright in the same pass (EXIF, `reduceUpright`), then frees the whole one. stb_image has no scaled
+    decode of JPEGs, so the peak is the whole picture's: its pixels and the decoder's planes.
+  - **Another size.** Shown larger than it is kept, it is decoded again; shown smaller by every place for the idle time, too.
+    Powers of 2, so a size that animates decodes a few times, not at every frame. The largest place counts, the frame before's too.
+  - **In place.** Such a decode, and one for a changed file, comes back beside the image there is; `replaceReloaded()` puts it in its
+    place in `collect()`, between frames, as this frame's draw lists refer to the old texture. So nothing flickers. When
+    a decode for another size fails, the old one stays, and it is tried again after 25 s.
+  - **Its changes.** `readFileAddress()` gives a stamp (time and size; on Android from the descriptor, `fstat`), and reads
+    nothing when it is the known one. An `Image` asks for that check when it starts to show a source; `Image:reload()`
+    is `ImageCache::reload()`, which reads in any case. The hot-reload scan leaves such files alone (`refresh()`), so a dev
+    build behaves as a shipped one.
+  - **What is read.** A regular file (a pipe could block a decode worker for good), whole, once its first 64 bytes are a PNG's or a JPEG's.
+    An app's icons share the two decode workers with it: files on a drive that doesn't answer hold them up.
 - A failure (missing file, not an image) is cached too and reported once. One that may pass (reading or decoding threw,
   such as for want of memory) is tried again when the image is drawn 1, 5 and 25 s later (`ImageCache::retryDelays`),
   then kept.
@@ -2062,8 +2081,8 @@ decodes are done, for tests and tools without a frame loop. The default is synch
   Metal, and `GpuBackend` asks Vulkan itself the first time an image is longer than 2048.
 - Failures are capped (`ImageCache::maxFailures`), so a script making up missing names can't grow the cache.
 - An evicted image is decoded again by its next `get()`.
-- The decode isn't scaled to the drawn size: one texture (or atlas slot) per name is shared by every element showing
-  it.
+- A resource's decode isn't scaled to the drawn size: one texture (or atlas slot) per name is shared by every element
+  showing it.
 - A reference from `get()` is valid until the end of the frame, or until `refresh()` or `clear()`.
 - `smooth = false` uses the backend's `DrawCallback_SetSamplerNearest`/`Linear` draw callbacks.
 
@@ -3331,6 +3350,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
 | `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |
 | `imlui.platform.utf8` | `validUtf8(text)`, and `repairUtf8(text)`, which puts U+FFFD where `text` isn't UTF-8: for what refuses anything else (D-Bus, a storage name) |
+| `imlui.platform.file_address` | The user's files as sources: `isFullPath(source)`, `isContentAddress(source)`, `isFileAddress(source)` (either: the one rule that tells them from resource names, for `Image`, `Video` and the sounds), `filePath(utf8)`, `readFileAddress(address, known, most, accept)` (whole, unless its stamp is `known`, its start isn't accepted or it is too large; a `content://` address through SDL on Android) |
 | `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`, again for about 150 ms while another program holds the target, `retryWhileHeld`; `rename`, then the folder flushed; the temporary file is made with mode 0600 and gets the target's before the rename), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
 | `imlui.platform.clipboard` | The system's clipboard, text only (SDL's): `clipboardText`, `setClipboardText`, `hasClipboardText`; `useClipboard()` gives it to ImGui's text fields (the `Window`, the test harness), `injectClipboard(on)` an in-memory one in its place (UI tests; always, without an SDL window), `handleClipboardEvent` a frame when it changed and a script asked about it |
 | `imlui.platform.drop_events` | `forwardDropEvent(event)`: SDL's drop events of the app's windows (files, or text with its lines joined) to `imlui.input.drop_input`; `followWantedDrops()`: the windows accept drops only while something wants them |
@@ -3714,10 +3734,10 @@ See [Registering C++ types](extending.md).
 
 | Module | Purpose |
 |---|---|
-| `imlui.image.decode` | `decodeImage(bytes)`: PNG/JPEG to RGBA8, at most `maxImageBytes` (256 MiB) of pixels (`maxHeavyImageBytes`, 128 MiB, for a progressive JPEG, a 16-bit or an interlaced PNG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
+| `imlui.image.decode` | `startsAsImage(bytes)`; `decodeImage(bytes, reductionFor)`: PNG/JPEG to RGBA8, a JPEG upright by its EXIF orientation, as many times smaller as `reductionFor(width, height)` says, at most `maxImageBytes` (256 MiB) of pixels (`maxHeavyImageBytes`, 128 MiB, for a progressive JPEG, a 16-bit or an interlaced PNG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
 | `imlui.image.encode` | `encodePng(width, height, rgba)`: RGBA8 rows to an opaque PNG (alpha dropped), through stb_image_write (module `stb_image_write`, in the core since `screenshot()`); empty on a size mismatch. The testing kit's snapshots use it too. `encodeJpeg(width, height, rgba, quality)` the same |
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
-| `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer, or in a shared atlas page when smaller than 128 x 128 and 16 small images are loaded (`atlas`/`setAtlas`, `atlasPageCount`, `atlasImageCount`, `Image::uvMin`/`uvMax`/`inAtlas`) (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
+| `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name or user's file (that at about its `ShownSize`: `shownSize`, `imageReduction`, `Image::reduction`; `reload`), kept as an ImGui user texture over the decoder's buffer, or in a shared atlas page when smaller than 128 x 128 and 16 small images are loaded (`atlas`/`setAtlas`, `atlasPageCount`, `atlasImageCount`, `Image::uvMin`/`uvMax`/`inAtlas`) (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
 | `imlui.image.stream_texture` | `StreamTexture`: a texture that takes a new frame at any time, for videos and camera previews (`setFrame`, which returns the buffer it replaces, `pixels`, `clear`, `texture`, `width`, `height`, `setMaxTextureSize`, `retiredCount`), see [Images](#images) |
 | `imlui.image.shader_picture` | `ShaderPicture` and `ShaderPictures`: a picture in planes that a shader of its owner's turns into colors while ImGui draws it, where the renderer can. Internal, see [Renderers](#renderers) |
 | `imlui.image.picture_vertex_code` | `shaders/picture_vertex.slang`, compiled: ImGui's vertices in DXIL, for a picture's shader on Direct3D 12 |
@@ -3785,7 +3805,7 @@ watching at all.
 |---|---|
 | `imlui.features.audio.formats` | The formats a program decodes: `Format`, `FormatDecoder` (a format and its miniaudio decoding backend, from `external/imlui_miniaudio.c`'s `imlui_miniaudio_wav()` and the others), `wavDecoder()`, `vorbisDecoder()`, `mp3Decoder()`, `flacDecoder()`, `formatName`, `formatOption` (the name `AUDIO_FORMATS` takes), and `linkedFormats()`, defined by the unit the build generates for each program that links the feature (`imlui_audio_formats.cpp`, from its `AUDIO_FORMATS`: `imlui_set_audio_formats`, `cmake/ImluiFeatures.cmake`), so the linker keeps only those formats' decoders. No private module fragment, as the program's unit is one of the module's |
 | `imlui.features.audio.decoders` | Decoding with miniaudio, as `ma_decoder` does but through one format's backend: `ma_decoder`'s init calls every format's, which would keep all four in every program. `detectFormat(bytes)` (by the first bytes: RIFF/WAVE, Ogg, fLaC, ID3 or an MPEG frame's sync; the format's backend is used, no other is tried), `openDecoder(shared bytes, output)` (an error message for an unknown or damaged file, more than 8 channels, an Ogg that holds Opus, or a format the program doesn't link, which names `AUDIO_FORMATS`), `Decoder` (`channels`, `rate`: what `read` gives, the file's own or the `output` asked for, converted by miniaudio's data converter with `ma_decoder`'s defaults; `fileChannels`, `fileRate`; `frames` when known, `read` interleaved floats, `seek`). Memory only; the decoder keeps the bytes alive |
-| `imlui.features.audio.files` | A file by its full path, not a resource: `isFullPath(source)` (the one rule, `Video`'s too), `filePath(utf8)`, `readSoundFile(path)` (whole, unless its start is no sound's) |
+| `imlui.features.audio.files` | A sound file by its full path, not a resource (`imlui.platform.file_address`): `readSoundFile(path)` (whole, unless its start is no sound's) |
 | `imlui.features.audio.converter` | `StreamConverter`: a stream's sound, as a system's decoder gives it (`SampleFormat`: 8, 16, 24 or 32 bits, or floats; up to 8 channels, any rate), into the mixer's format piece by piece, without seams. `makeStreamConverter`, null for what it can't take. miniaudio's data converter |
 | `imlui.features.audio.mix_format` | `mixRate` (48 kHz), `mixChannels` (2): the mixer's format, exported by `mixer` too |
 | `imlui.features.audio.capture` | What a recorder takes sound from without knowing the feature that has it: `SoundCapture`, `SoundFeed`, `SoundBlock`, `setSoundCapturer` (the [microphone feature](#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone)'s, as the program starts), `soundCapturer` |

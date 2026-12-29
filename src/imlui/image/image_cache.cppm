@@ -165,8 +165,8 @@ public:
         std::uint64_t m_ticket = 0; ///< the background decode it waits for (loading); 0 when none
         std::uint64_t m_moveTicket = 0; ///< the background decode compactAtlas() moves it with; 0 when none
         std::uint64_t m_reloadTicket = 0; ///< the background decode to take its place (reload()); 0 when none
-        Reload m_reload = Reload::None;   ///< wanted, once nothing else is decoded for it
-        ShownSize m_shown;                ///< what it was last decoded for
+        Reload m_reload = Reload::None;   ///< Check or Force, once nothing else is decoded for it
+        ShownSize m_shown;                ///< what it is decoded for: the largest place it is shown at
         double m_neededTime = 0;          ///< frameTime() when it was last shown too large for a smaller one
         int m_neededFrame = 0;            ///< and the frame
         double m_resizeAt = 0;            ///< clockTime() from which it is decoded in another size, after that failed
@@ -333,7 +333,7 @@ private:
     /// size).
     void use(Image& image, ShownSize shown, bool check);
     /// Decodes `image` again; replaceReloaded() puts the result in its place.
-    void startReload(Image& image, ShownSize shown);
+    void startReload(Image& image, ShownSize shown, Reload reload);
     /// The longest side a user's file is kept at; 0: no limit.
     [[nodiscard]] int longestSide(int width, int height) const;
     /// Puts the images decoded again in their old ones' place: between frames, as draw lists refer to those.
@@ -817,6 +817,7 @@ void ImageCache::use(Image& image, ShownSize shown, bool check) {
     const double now = frameTime();
     image.m_lastUsed = frame;
     image.m_lastUsedTime = now;
+    Reload reload = Reload::None;
     if (image.m_file) {
         // While it loads, its file is read anyway.
         if (check && !image.loading()) image.m_reload = std::max(image.m_reload, Reload::Check);
@@ -829,14 +830,19 @@ void ImageCache::use(Image& image, ShownSize shown, bool check) {
             if (wanted <= image.m_reduction) {
                 image.m_neededFrame = frame;
                 image.m_neededTime = now;
+                image.m_shown = shown;
             }
+            // Only asked for here and now, unlike m_reload: the next place it is drawn at wants another size.
             if ((wanted < image.m_reduction || (wanted > image.m_reduction && idle)) && now >= image.m_resizeAt)
-                image.m_reload = std::max(image.m_reload, Reload::Resize);
+                reload = Reload::Resize;
         }
     }
-    if (image.m_reload != Reload::None && !image.loading() && image.m_reloadTicket == 0 &&
-        !m_reloaded.contains(image.m_name))
-        startReload(image, shown);
+    reload = std::max(reload, image.m_reload);
+    if (reload != Reload::None && !image.loading() && image.m_reloadTicket == 0 && !m_reloaded.contains(image.m_name)) {
+        image.m_reload = Reload::None;
+        // Read again as large as the largest place it is shown at has it, which needn't be this one.
+        startReload(image, reload == Reload::Resize || !image.ready() ? shown : image.m_shown, reload);
+    }
     if (now < image.m_retryAt) return;
     image.m_retryAt = std::numeric_limits<double>::infinity();
     if (failed(image)) --m_failures;
@@ -846,10 +852,10 @@ void ImageCache::use(Image& image, ShownSize shown, bool check) {
     start(image);
 }
 
-void ImageCache::startReload(Image& image, ShownSize shown) {
+void ImageCache::startReload(Image& image, ShownSize shown, Reload reload) {
     Request r = request(image, shown);
-    r.reload = std::exchange(image.m_reload, Reload::None);
-    if (r.reload == Reload::Check) r.known = image.m_stamp;
+    r.reload = reload;
+    if (reload == Reload::Check) r.known = image.m_stamp;
     if (m_async)
         image.m_reloadTicket = decodeInBackground(image, std::move(r));
     else
@@ -867,6 +873,7 @@ void ImageCache::replaceReloaded() {
             continue;
         }
         ++m_decodes;
+        if (loaded.reload == Reload::Resize) image.m_shown = loaded.shown;
         dropPixels(image);
         if (failed(image)) --m_failures;
         image.m_error.clear();

@@ -2,7 +2,7 @@
 -- it finds and what the camera does is logged as `camera_host:` lines. With `photo <path>` it takes one, too, with
 -- `record <path>` it records for those seconds; the path `gallery` is the user's own pictures or videos. On a phone it
 -- stays open, with a button for each camera, one for a photo and two for a recording, with and without sound, and saves
--- to the phone's gallery; what it saved last is shown again from there.
+-- to the phone's gallery. What it put in the gallery last is shown again from there, a photo also after it was closed.
 local phone = ui.platform == "android"
 local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
@@ -33,8 +33,8 @@ if on and not phone then setTimeout(quit, (seconds + recordSpare) * 1000) end
 
 local photoPath = args[4] == "photo" and args[5] or nil
 local photoAfter = 1500 -- ms after the first picture: a webcam's first ones are dark
-local shared = state { photo = "", video = "" } -- shown: a picture's `source`, a video's address
-local lastPhoto
+local lastPhoto = "last_photo.txt" -- in the app's storage: where in the gallery it is
+local shared = state { photo = ui.storage.read(lastPhoto) or "", video = "" } -- shown: addresses in the gallery
 local recordings = 0
 
 --- Puts a photo or a recording in the user's gallery.
@@ -43,8 +43,8 @@ local toGallery = async(function(source, options)
     if not saved then return log.info("camera_host: not in the gallery: %s", tostring(item)) end
     log.info("camera_host: in the gallery: %s, album '%s': %s", item.name, item.album, item.path)
     if type(source) == "userdata" then
-        lastPhoto = source -- its `source` is good while it lives
-        shared.photo = source.source
+        shared.photo = item.path
+        ui.storage.write(lastPhoto, item.path)
     else
         shared.video = item.path
     end
@@ -141,10 +141,14 @@ return ApplicationWindow {
             RecordButton("With sound", "default"),
             Button { "Off", onClicked = function() camera.active = not camera.active end },
         } or nil,
+        on and Image { source = function() return shared.photo end, width = 96, height = 96, fillMode = "crop",
+                visible = function() return shared.photo ~= "" end,
+                onStatusChanged = function(self, status)
+                    log.info("camera_host: the last photo: %s, %d x %d: %s", status, self.implicitWidth,
+                        self.implicitHeight, self.source)
+                end } or nil,
         phone and Row {
             spacing = 8,
-            Image { source = function() return shared.photo end, width = 160, height = 160, fillMode = "fit",
-                    visible = function() return shared.photo ~= "" end },
             Video { source = function() return shared.video end, width = 160, height = 160, autoplay = true, muted = true,
                     visible = function() return shared.video ~= "" end,
                     onEnded = function(self) log.info("camera_host: played %s, %.2f seconds", shared.video, self.duration) end,

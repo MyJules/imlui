@@ -343,7 +343,7 @@ TEST_F(ImageFile, TheLargestOfSeveralPlacesCounts) {
          "photo.png");
     m_h.renderFrames("root", 3);
     const std::size_t decodes = cache().decodeCount();
-    EXPECT_LE(decodes, 2u);
+    EXPECT_EQ(decodes, 2u) << "for the first, and for the larger";
     m_h.advanceTime(ImageCache::defaultIdleSeconds * 2);
     m_h.renderFrames("root", 5);
     EXPECT_EQ(cache().decodeCount(), decodes) << "the small ones don't make it smaller";
@@ -364,11 +364,14 @@ TEST_F(ImageFile, ReportsWhatCantBeShownOnce) {
     m_dir.write("text.jpg", "not a picture, though it says so");
     m_dir.write("empty.png", "");
     m_dir.write("cut.png", picturePng(64, 64).substr(0, 60));
+    const std::string jpeg = turnedJpeg(1, 256, 256);
+    m_dir.write("cut.jpg", jpeg.substr(0, jpeg.size() * 3 / 4));
     m_dir.write("folder/a.txt", "");
     const std::vector<std::pair<std::string, std::string>> cases{{"none.jpg", "not found"},
                                                                  {"text.jpg", "not a PNG or JPEG image"},
                                                                  {"empty.png", "not a PNG or JPEG image"},
                                                                  {"cut.png", "not a PNG or JPEG image"},
+                                                                 {"cut.jpg", "not a PNG or JPEG image"},
                                                                  {"folder", "it is a folder"}};
     for (const auto& [file, why] : cases) {
         luaui::clearErrors();
@@ -379,15 +382,6 @@ TEST_F(ImageFile, ReportsWhatCantBeShownOnce) {
         EXPECT_EQ(countErrors(why), 1u) << file << ": " << (luaui::errors().empty() ? "" : luaui::errors().back());
     }
     EXPECT_EQ(cache().decodeCount(), cases.size()) << "each tried once";
-}
-
-// A JPEG that ends early is drawn as far as it goes, as stb_image does it.
-TEST_F(ImageFile, ACutJpegIsShownAsFarAsItGoes) {
-    const std::string whole = turnedJpeg(1, 256, 256);
-    m_dir.write("cut.jpg", whole.substr(0, whole.size() * 3 / 4));
-    show("root = Column { Image { id = 'img', source = %s } }", "cut.jpg");
-    EXPECT_EQ(image()->status(), Image::Status::Ready);
-    EXPECT_EQ(image()->implicitWidth(), 256);
 }
 
 TEST_F(ImageFile, OnlyTheStartOfAnotherFileIsRead) {
