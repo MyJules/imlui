@@ -1131,7 +1131,7 @@ ctest --preset web-tests -L web -V
 - **`web.camera`** (`tests/web/camera/run.mjs`): the [`Camera`](elements.md#camera) element with Chrome's made-up cameras. The permission
   is set through the DevTools protocol, as a headless Chrome shows no question; for `"asking"` the page holds its answer
   back. It covers the list before and after a camera is allowed, a refusal, the permission given and taken back while the
-  app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the
+  app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the pictures the page's own C++ gets (`frameListener`), the
   errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
   file name after the app's folder saves a screenshot.
 - **`web.microphone`** (`tests/web/microphone/run.mjs`): the [`Microphone`](elements.md#microphone) element with Chrome's made-up

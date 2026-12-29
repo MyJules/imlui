@@ -37,7 +37,7 @@ add_test(NAME web.video
 # The Camera element: tests/web/camera/run.mjs, with the camera Chrome makes up.
 # What the page's own C++ sees of it is the camera host's example.
 imlui_add_web_page(camera "Camera test")
-target_sources(imlui_web_camera_page PRIVATE FILE_SET CXX_MODULES BASE_DIRS ${PROJECT_SOURCE_DIR}/tests
+target_sources(imlui_web_camera_page PRIVATE FILE_SET CXX_MODULES BASE_DIRS ${PROJECT_SOURCE_DIR}/tests/camera_host
                                              FILES ${PROJECT_SOURCE_DIR}/tests/camera_host/light_finder.cppm)
 add_test(NAME web.camera
          COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/camera/run.mjs $<TARGET_FILE_DIR:imlui_web_camera_page>)
