@@ -241,9 +241,13 @@ The steps, each landing alone with tests that need no hardware (a generated clip
     Not tried: a real phone's gallery app, an SD card, a real Linux desktop's gallery, Firefox. Left:
     - **A `content://` address** (Android's `pickSaveFile`) for `Picture:save` and `Camera:record`, neither of which takes
       one: a recording would be copied there once it is whole.
-    - **`Image` takes no file of the user's**, neither a full path nor a `content://` address, so what was saved is
-      shown again by the `Picture`'s `source`, and not after the app started again. *Decided* 2026-12-29: this comes
-      next, before step 11: a camera app's "last photo" needs it.
+    - **HEIC, AVIF and WebP in an `Image`** (of [the user's files](elements.md#a-picture-of-the-users), which it takes now): some phones save
+      photos as HEIC. No codec of imlui's own; the systems have one: Android's `ImageDecoder` (HEIC and WebP from
+      API 28, AVIF from 31; by JNI, or the NDK's `AImageDecoder` from API 30), WIC on Windows (WebP; HEIC and AVIF only
+      with the Store's extensions installed), a browser's `createImageBitmap`. Android's would also decode a JPEG at a fraction of
+      its size, which saves the peak of a large photo. An optional feature, if it is asked for.
+    - **A picked file's address after a restart** on Android: SDL's picker doesn't keep the permission
+      (`takePersistableUriPermission`), so it ends with the run.
     - **A recording written straight into the gallery** on Android, without the copy (the NDK's muxer takes a descriptor):
       worth it only if the copy of a long one is a nuisance on a phone.
 11. **Zoom, light and focus**: done ([changelog](changelog.md),

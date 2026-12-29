@@ -12,7 +12,7 @@
 
 ---What `saveToGallery` made.
 ---@class GalleryItem
----@field path string Where it is: a full path; on Android its `content://` address; in a browser the download's name. `Video` plays the first two.
+---@field path string Where it is: a full path; on Android its `content://` address; in a browser the download's name. The first two are a `source` for an `Image` or a `Video`.
 ---@field name string The file's name, to show the user: the one asked for, or that with a number.
 ---@field album string The folder it is in, `""` for none.
 

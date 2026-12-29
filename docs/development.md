@@ -1075,7 +1075,7 @@ there; the log says what the camera can.
 
 For Android it is an app, with a button for each camera, one that takes
 a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,
-album `camera_host`; the log says the address), and the app shows the last of each again. Two fingers zoom, and a button chooses the
+album `camera_host`; the log says the address), and the app shows the last of each again, the photo also after it was closed. Two fingers zoom, and a button chooses the
 photo's flash. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
@@ -1309,7 +1309,7 @@ stays passes. What it samples:
 The scenarios: every built-in element type built and dropped under every registered design (`skinNames()`: the
 built-ins and the test skin `"flat"`, which the fixture registers)
 and both modes, `Repeater`, `ListView`,
-`TabBar` and `Loader` models rebuilt, dialogs, drawers, menus, tooltips and snackbars opened and closed, windows
+`TabBar` and `Loader` models rebuilt, a user's picture resized, read again and replaced, dialogs, drawers, menus, tooltips and snackbars opened and closed, windows
 created, docked, reset and dropped, hover, press and focus on elements that then die, zoom, `fontScale` and theme
 switches, window resizes, wheel scrolling, touch flings and pinches, hot reloads (failed ones too) with a singleton,
 and futures, timers, watchers, connections and `ui.storage` in bulk; then a minimal test per leak the audit found.

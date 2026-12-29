@@ -1,4 +1,4 @@
-// Image: a PNG or JPEG resource, as a typed element.
+// Image: a PNG or JPEG picture, a resource or a file of the user's, as a typed element.
 export module imlui.ui.elements.image;
 
 import std;
@@ -10,9 +10,12 @@ import imlui.widgets;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.resources.name;
+import imlui.runtime.frame_request;
 import imlui.skin;
+import imlui.image.decode;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
+import imlui.platform.file_address;
 import imlui.text.text;
 import imlui.theme.typography;
 import imlui.types.element;
@@ -23,16 +26,17 @@ import imlui.ui.enum_names;
 
 export namespace imlui {
 
-/// A PNG or JPEG image from the app's resources, decoded once per resource name and drawn as a texture.
+/// A PNG or JPEG image from the app's resources, or a file of the user's, decoded once per name and drawn as a texture.
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the folder of the script
-///          that created the Image), fillMode = "stretch" ("fit", "crop", "tile"),
-///          rounding = 0 (dp), tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling),
-///          alt = "" (the line of text a terminal shows in place of the image)
+///          that created the Image, or a file's address: imlui.platform.file_address), fillMode = "stretch" ("fit",
+///          "crop", "tile"), rounding = 0 (dp), tint = unset (multiplies the pixels), smooth = true (false:
+///          nearest-neighbor sampling), alt = "" (the line of text a terminal shows in place of the image)
 /// Read-only: status ("loading", "ready", "error", or "none" without a source), implicitWidth, implicitHeight
 ///          (the image's size in pixels, drawn as dp)
 /// Raw:     width, height (dp; unset: the natural size times the DPI scale; one set: the other keeps the aspect
 ///          ratio), __base (the creating script, set by the Lua constructor)
+/// Methods: reload() (reads the file again)
 /// Signals: onStatusChanged(self, status), onImplicitWidthChanged, onImplicitHeightChanged
 ///
 /// A missing or undecodable file is reported once and drawn as a placeholder (a broken-image icon).
@@ -60,6 +64,8 @@ public:
     void setSmooth(bool smooth);
     [[nodiscard]] const std::string& alt() const;
     void setAlt(std::string alt);
+    /// Has the image cache read the file again; until that is done the picture (or the placeholder) stays.
+    void reload();
 
     [[nodiscard]] Status status() const;
     [[nodiscard]] double implicitWidth() const;
@@ -81,8 +87,8 @@ private:
         ImVec2 natural{0.0f, 0.0f};
     };
     /// Looks the source up: resolved (cached, see m_resolvedFrom), then in the image cache, every time (an image may
-    /// be evicted between frames, or still be decoding).
-    [[nodiscard]] Lookup lookup(const Frame& frame);
+    /// be evicted between frames, or still be decoding). `width`, `height`: the size asked for, in pixels (0: unset).
+    [[nodiscard]] Lookup lookup(const Frame& frame, float width, float height);
     /// The source resolved against `__base`: the full name, nullopt for an invalid source.
     [[nodiscard]] const std::optional<std::string>& resolvedName(const Frame& frame);
     /// "Image: <error>" for a broken image, made again only when its error changed.
@@ -115,6 +121,8 @@ private:
     std::string m_resolvedBase;        ///< the base it was resolved against
     std::optional<std::string> m_name; ///< the full resource name; nullopt for an invalid source
     std::string m_invalidMessage;      ///< the error for an invalid source
+    bool m_newSource = false;          ///< resolved since the last lookup: a user's file may have changed meanwhile
+    bool m_reload = false;             ///< reload() was called
     std::string m_brokenFrom;          ///< the image error m_brokenMessage was made from
     std::string m_brokenMessage;
 };
@@ -154,13 +162,16 @@ std::vector<ImageQuad> drawQuads;
 } // namespace
 
 void Image::declare(TypeBuilder<Image>& type) {
-    type.doc("A PNG or JPEG image from the app's resources, decoded once per resource name and drawn as a "
-             "texture. A missing or undecodable file is reported once and drawn as a broken-image placeholder.\n"
-             "`Image { \"img/logo.png\" }` sets `source`. Natural size: the image's pixels as dp (times the DPI "
-             "scale); with only `width` or `height` set, the other follows the aspect ratio.")
+    type.doc(
+            "A PNG or JPEG image from the app's resources, or a file of the user's, decoded once per name and drawn as "
+            "a texture. A missing or undecodable file is reported once and drawn as a broken-image placeholder.\n"
+            "`Image { \"img/logo.png\" }` sets `source`. Natural size: the image's pixels as dp (times the DPI "
+            "scale); with only `width` or `height` set, the other follows the aspect ratio.")
         .property("source", &Image::source, &Image::setSource)
         .doc("A resource name: `\"app:/img/logo.png\"`, or relative to the folder of the script that created the "
-             "`Image`. The positional value. `\"\"`: nothing is drawn and no space is taken.")
+             "`Image`; or a file of the user's: its full path (`\"C:/photos/a.jpg\"`), or on Android a `content://` "
+             "address, as `pickFile` and `saveToGallery` give them. A file is kept in memory at about the size it is "
+             "shown at. The positional value. `\"\"`: nothing is drawn and no space is taken.")
         .property("fillMode", &Image::fillMode, &Image::setFillMode)
         .doc("How the image fills its size when the aspect ratios differ: `\"stretch\"` (default), `\"fit\"` (inside, "
              "centered), `\"crop\"` (covers it, centered and cut off) or `\"tile\"` (repeated at its natural size).")
@@ -181,6 +192,9 @@ void Image::declare(TypeBuilder<Image>& type) {
         .doc("Read-only: the image's width in pixels; 0 until it's ready.")
         .property("implicitHeight", &Image::implicitHeight)
         .doc("Read-only: the image's height in pixels; 0 until it's ready.")
+        .method("reload", &Image::reload)
+        .doc("Reads the file again, after it was replaced under the same name; what is shown stays until then. Setting "
+             "`source` to another file, or a new `Image`, needs none: a user's file that changed since is read again.")
         .defaultProperty("source");
 }
 
@@ -199,7 +213,8 @@ const std::optional<std::string>& Image::resolvedName(const Frame& frame) {
     if (!keep) m_resolvedBase = node.string("__base", defaultBase);
     m_resolvedValid = keep;
     m_resolvedFrom = m_source;
-    m_name = resolveName(m_resolvedBase, m_source);
+    m_newSource = true;
+    m_name = platform::isFileAddress(m_source) ? m_source : resolveName(m_resolvedBase, m_source);
     if (!m_name) m_invalidMessage = "Image: invalid source '" + m_source + "'";
     return m_name;
 }
@@ -212,9 +227,11 @@ const std::string& Image::brokenMessage(const std::string& error) {
     return m_brokenMessage;
 }
 
-Image::Lookup Image::lookup(const Frame& frame) {
+Image::Lookup Image::lookup(const Frame& frame, float width, float height) {
     Lookup l;
-    if (!m_source.empty()) {
+    if (m_source.empty()) {
+        m_resolvedValid = false; // set again, the same source is a new one
+    } else {
         const std::optional<std::string>& name = resolvedName(frame);
         if (!name)
             l.error = &m_invalidMessage;
@@ -222,7 +239,10 @@ Image::Lookup Image::lookup(const Frame& frame) {
             l.error = &noImageCache;
         else {
             l.resolved = &*name;
-            l.image = &images->get(*name);
+            if (std::exchange(m_reload, false)) images->reload(*name);
+            ShownSize shown = shownSize({width, height}, m_fillMode);
+            if (frame.characters()) shown = {.width = 1.0f, .height = 1.0f}; // a terminal only asks for its size
+            l.image = &images->get(*name, shown, std::exchange(m_newSource, false));
             // Still decoding in the background (ImageCache::setAsync): no error, no size yet; the finished decode
             // requests the frame that shows it.
             if (!l.image->ready() && !l.image->loading()) l.error = &brokenMessage(l.image->error());
@@ -244,12 +264,15 @@ std::optional<ImVec2> Image::intrinsicSize(const Frame& frame, float maxWidth) {
     const float height = frame.size("height");
     if (height < 0) return std::nullopt; // fills a height known only where it renders
     // render()'s size: decoding the image now is what render() would do on this frame anyway.
-    return imageSize(lookup(frame).natural, frame.dp(1.0f), frame.widthIn(maxWidth), height);
+    const float width = frame.widthIn(maxWidth);
+    return imageSize(lookup(frame, width, height).natural, frame.dp(1.0f), width, height);
 }
 
 void Image::render(Frame& frame) {
     // Resolve the source and look the image up.
-    const Lookup found = lookup(frame);
+    const float width = frame.resolvedWidth(0.0f);
+    const float height = frame.resolvedHeight(0.0f);
+    const Lookup found = lookup(frame, width, height);
     const ImageCache::Image* image = found.image;
     const bool broken = found.error != nullptr;
     if (!found.resolved)
@@ -270,7 +293,7 @@ void Image::render(Frame& frame) {
 
     // Lay out: one item of the computed size.
     // Unset (0) stays 0: imageSize() then derives the size from the image.
-    const ImVec2 size = imageSize(natural, frame.dp(1.0f), frame.resolvedWidth(0.0f), frame.resolvedHeight(0.0f));
+    const ImVec2 size = imageSize(natural, frame.dp(1.0f), width, height);
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::Dummy(size);
     m_lastSize = size;
@@ -352,6 +375,10 @@ bool Image::smooth() const { return m_smooth; }
 void Image::setSmooth(bool smooth) { m_smooth = smooth; }
 const std::string& Image::alt() const { return m_alt; }
 void Image::setAlt(std::string alt) { m_alt = std::move(alt); }
+void Image::reload() {
+    m_reload = true;
+    requestFrame();
+}
 
 Image::Status Image::status() const { return m_status; }
 double Image::implicitWidth() const { return m_implicitWidth; }

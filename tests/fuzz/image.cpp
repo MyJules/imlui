@@ -1,5 +1,6 @@
 // Fuzz target `image`: PNG or JPEG bytes from untrusted data (an app's image resource), decoded by decodeImage()
-// (stb_image). Nothing may crash; a decoded image has exactly width x height RGBA pixels.
+// (stb_image, and what imlui reads of a JPEG's EXIF data). Nothing may crash; a decoded image has exactly width x
+// height RGBA pixels.
 import std;
 
 import imlui.image.decode;
@@ -24,7 +25,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     const auto* first = reinterpret_cast<const std::byte*>(data);
     const std::vector<std::byte> bytes{first, first + size};
-    const auto image = imlui::decodeImage(bytes);
+    // Every other input is made smaller too, as a user's photo is.
+    const int reduction = size % 2 == 0 ? 1 : 1 << (size / 2 % 6);
+    const auto image = imlui::decodeImage(bytes, {.reduction = reduction});
     if (image.ok()) {
         if (image.rgba.size() != static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4)
             std::abort();

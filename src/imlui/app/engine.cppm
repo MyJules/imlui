@@ -803,8 +803,10 @@ void Engine::captureScreenshot(std::filesystem::path path, std::function<void(st
 void Engine::checkScreenshotOption() {
     if (m_config.screenshot.empty() || m_screenshotTaken) return;
     const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_openedAt).count();
+    // A decode in the background asks for a frame only once it is done.
+    const auto settled = [&] { return std::isinf(secondsUntilFrame()) && m_images.pendingCount() == 0; };
     const bool due = m_config.screenshotAfter ? elapsed >= *m_config.screenshotAfter
-                                              : elapsed >= screenshotSettleLimit || std::isinf(secondsUntilFrame());
+                                              : elapsed >= screenshotSettleLimit || settled();
     if (!due) return;
     m_screenshotTaken = true;
     captureScreenshot(m_config.screenshot, [this](std::string error) {

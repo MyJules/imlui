@@ -1504,7 +1504,7 @@ large files, write a C++ method that returns a [future](extending.md).
 | Windows | The Explorer dialog | |
 | macOS | A sheet on the window | All filters apply together, there is no list to choose from. *Untested.* |
 | Linux | The desktop portal's, else `zenity` | Fails when neither is there. *Untested.* |
-| Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, and [`Video`](elements.md#video) as its `source`, nothing else does, and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
+| Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, and an `Image`'s or a `Video`'s `source` ([below](#a-file-of-the-users-as-a-source)), and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
 | Web | The browser's file picker; none to save | See below. `pickFolder` fails. |
 | iOS | None: the futures fail | |
 | A terminal, on any system | [imlui's own](terminal.md#file-dialogs) | `folder` when it isn't there: the last pick's, the working directory, or the home folder. |
@@ -1528,6 +1528,26 @@ the disk:
 
 UI tests never show a dialog: see [`native.injectFileDialogs`](#native), which the UI test runner turns on for every
 test.
+
+### A file of the user's as a source
+
+**One rule for every `source`**: an [`Image`](elements.md#image)'s, a [`Video`](elements.md#video)'s, its `poster` and
+`subtitles`, and (paths alone) an [`AudioPlayer`](elements.md#audioplayer)'s and `playSound`'s. It is a file of the user's, not a
+[resource](#resources), when it is
+
+- **a full path**: it starts with `/`, with `\\`, or with a drive (`C:/` or `C:\`). No resource name does.
+- **a `content://` address**, with two slashes, which Android gives for a picked file and for what is saved to the gallery.
+  (`content:/a.png`, with one, is the resource `a.png` of an app that has a prefix `content`.) On other systems it can't
+  be opened.
+
+Everything else is a resource's name. So what a dialog, a dropped file or [`saveToGallery`](#saving-to-the-gallery) gives goes into
+`source` as it is.
+
+| | What can be opened |
+|---|---|
+| Windows, Linux | Any full path the user may read |
+| Android | A `content://` address, and a full path in the app's own folder (`ui.storage.folder()`). A **picked** file's address is good for this run only. An item **the app itself saved** to the gallery stays readable, also after a restart, until the app is uninstalled or the user deletes it. |
+| Web | The path of a copy in the page's memory, as `pickFile` gives it, while it is there (above). There is no other file, and no `blob:` address. |
 
 ## Saving to the gallery
 
@@ -1576,9 +1596,9 @@ The future's value is a `GalleryItem`: `name` to show the user, `album` (`""` fo
 | Android | The phone's shared `Pictures` or `Movies` (MediaStore), which its gallery shows; no permission is asked for | A `content://` address |
 | A browser | **There is no gallery: it is a download**, which the browser may ask its user about, or number | The download's name: it can't be opened again |
 
-- **To show it again**: a [`Video`](elements.md#video) takes `path` as its `source`, on Android too. An `Image` doesn't, on any
-  platform (its `source` names a resource): show the `Picture`'s own `source`. `readFile(path)` gives the bytes, with
-  `FEATURES filedialogs`.
+- **To show it again**: an [`Image`](elements.md#image) or a [`Video`](elements.md#video) takes `path` as its `source`, on Android too,
+  and after the app started again: keep it in the [storage](#storage). Not in a browser: show the `Picture`'s own `source`
+  there. `readFile(path)` gives the bytes, with `FEATURES filedialogs`.
 - **It happens on another thread**, a long video piece by piece. The future's `progress` is the share of a file that is
   copied, and `cancel()` stops it and leaves nothing. Nobody sees half a file: it gets its name when it is whole.
 - **The future fails** when there is no such file, it is empty, the folder can't be made or takes no file, or the disk is

@@ -13,6 +13,7 @@ import imlui.features.audio.mixer;
 import imlui.features.audio.player;
 import imlui.features.audio.service;
 import imlui.features.linked;
+import imlui.platform.file_address;
 
 export namespace imlui::audio {
 
@@ -82,7 +83,7 @@ int loadFn(lua::State* state) {
 
 // audioIsPath(name) -> whether it is a file's full path, not a resource's name
 int isPathFn(lua::State* state) {
-    lua::pushboolean(state, lua::type(state, 1) == lua::Type::String && isFullPath(lua::tostring(state, 1)));
+    lua::pushboolean(state, lua::type(state, 1) == lua::Type::String && platform::isFullPath(lua::tostring(state, 1)));
     return 1;
 }
 
@@ -90,7 +91,7 @@ int isPathFn(lua::State* state) {
 int loadFileFn(lua::State* state) {
     if (lua::type(state, 1) != lua::Type::String) lua::error(state, "audioLoadFile: a file's path expected");
     const std::string_view name = lua::tostring(state, 1);
-    const auto path = filePath(name);
+    const auto path = platform::filePath(name);
     if (!path) return pushFailure(state, "a sound's path that isn't valid UTF-8");
     auto bytes = readSoundFile(*path);
     if (!bytes) return pushFailure(state, std::format("sound '{}': {}", name, bytes.error()));

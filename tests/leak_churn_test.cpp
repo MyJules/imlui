@@ -604,6 +604,32 @@ TEST_F(LeakChurnTest, NavigationSuiteSwitchesLayouts) {
     });
 }
 
+// A user's picture shown small and large (kept smaller, then decoded again), read again on demand, and replaced under its
+// path, by elements that are new each cycle.
+TEST_F(LeakChurnTest, AUsersPictureResizedReloadedAndReplaced) {
+    const test::TempDir dir;
+    const std::filesystem::path data = std::filesystem::path{IMLUI_TEST_DATA_DIR};
+    const std::filesystem::path picture = dir.path() / "picture";
+    const auto replaceBy = [&](const char* file) {
+        std::filesystem::copy_file(data / file, picture, std::filesystem::copy_options::overwrite_existing);
+    };
+    replaceBy("orange_8x8.jpg");
+    run(std::format(R"(
+        s = state {{ gen = 0, side = 2 }}
+        shown = nil
+        root = ApplicationWindow {{ Loader {{ item = function()
+            shown = Image {{ [==[{}]==], alt = "picture " .. s.gen, width = s.side, height = s.side }}
+            return shown end }} }})",
+                    picture.generic_string()));
+    churn("a user's picture", 10, 60, [&](int i) {
+        if (i % 4 == 0) replaceBy(i % 8 == 0 ? "orange_8x8.jpg" : "rgba_4x2.png");
+        run(std::format("s.gen = s.gen + 1; s.side = {}", i % 2 == 0 ? 2 : 300));
+        frame(2);
+        run("shown:reload()");
+        frame(2);
+    });
+}
+
 // ------------------------------------------------------------------ popups, overlays, windows
 
 // Dialogs, menus, combo boxes, the color picker, drawers, tooltips and snackbars opened and closed; each cycle's
