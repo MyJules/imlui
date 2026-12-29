@@ -2,9 +2,7 @@
 // AAC encoders and its MP4 file. It takes pictures as NV12 from memory; sound as 16 bits.
 //
 // The GPU's encoder where the system has one (MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS: Media Foundation chooses among
-// those of the drivers), Windows' own in software where it has none, where it doesn't take the size, or where it fails
-// at the first picture (openFor()): that one is tried before the recording begins, since a picture that was given can't
-// be given again to another.
+// those of the drivers), Windows' own in software where it has none or none that takes the size.
 //
 // The writer keeps its own queue, and holds a call up when its encoder is behind: that is what the recorder goes by
 // (imlui.features.camera.recorder). It also holds one up when a stream is far ahead of the other, which the recorder
@@ -42,6 +40,8 @@ constexpr double encoderTicks = 1e7;
 /// A key frame this often (seconds): what a seek in the file goes to.
 constexpr double keyFrameEvery = 2;
 constexpr UINT32 bitsOfSample = 16;
+/// CODECAPI_AVEncMPVDefaultBPictureCount, which its header has only as a __uuidof.
+constexpr GUID betweenPictures{0x8d390aac, 0xdc5c, 0x4200, {0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2}};
 
 struct WriterFunctions {
     decltype(&::MFCreateAttributes) createAttributes = nullptr;
@@ -77,8 +77,7 @@ std::unexpected<std::string> cannot(std::string_view what, HRESULT hr) {
     if (hr == HRESULT_FROM_WIN32(ERROR_DISK_FULL) || hr == HRESULT_FROM_WIN32(ERROR_HANDLE_DISK_FULL) ||
         hr == STG_E_MEDIUMFULL)
         return std::unexpected{std::format("{}: the disk is full", what)};
-    if (hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND))
-        return std::unexpected{std::format("{}: no such folder", what)};
+    if (hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)) return std::unexpected{std::format("{}: no such folder", what)};
     if (hr == E_ACCESSDENIED) return std::unexpected{std::format("{}: it isn't allowed there", what)};
     return std::unexpected{std::format("{} (0x{:08X})", what, static_cast<unsigned long>(hr))};
 }
@@ -106,10 +105,9 @@ private:
 UINT32 rotationOf(video::Rotation rotation) {
     switch (rotation) {
     case video::Rotation::None: break;
-    // Media Foundation says how far the picture is turned the other way.
-    case video::Rotation::Clockwise90: return MFVideoRotationFormat_270;
+    case video::Rotation::Clockwise90: return MFVideoRotationFormat_90;
     case video::Rotation::Clockwise180: return MFVideoRotationFormat_180;
-    case video::Rotation::Clockwise270: return MFVideoRotationFormat_90;
+    case video::Rotation::Clockwise270: return MFVideoRotationFormat_270;
     }
     return MFVideoRotationFormat_0;
 }
@@ -179,7 +177,12 @@ HRESULT WindowsEncoder::addVideo() {
     if (SUCCEEDED(hr)) hr = writerFunctions().createMediaType(&given);
     if (SUCCEEDED(hr)) hr = describe(*given.Get(), MFVideoFormat_NV12);
     if (SUCCEEDED(hr)) hr = Attributes{given.Get()}.number(MF_MT_DEFAULT_STRIDE, width).result();
-    return SUCCEEDED(hr) ? m_writer->SetInputMediaType(m_video, given.Get(), nullptr) : hr;
+    // No B pictures: with them Windows' own encoder has the whole picture start a frame after the sound, and the file
+    // doesn't say so.
+    ComPtr<IMFAttributes> encoder;
+    if (SUCCEEDED(hr)) hr = writerFunctions().createAttributes(&encoder, 1);
+    if (SUCCEEDED(hr)) hr = Attributes{encoder.Get()}.number(betweenPictures, 0).result();
+    return SUCCEEDED(hr) ? m_writer->SetInputMediaType(m_video, given.Get(), encoder.Get()) : hr;
 }
 
 HRESULT WindowsEncoder::addSound() {
@@ -256,9 +259,11 @@ std::expected<void, std::string> WindowsEncoder::open(const EncoderPlan& plan) {
         return cannot("Media Foundation doesn't start", hr);
     HRESULT hr = openWith(m_options.gpu);
     if (FAILED(hr) && m_options.gpu) {
-        log::info("camera: the GPU doesn't encode a recording of {} x {} (0x{:08X})", plan.width, plan.height,
-                  static_cast<unsigned long>(hr));
+        const HRESULT gpu = hr;
         hr = openWith(false);
+        if (SUCCEEDED(hr))
+            log::info("camera: the GPU doesn't encode a recording of {} x {} (0x{:08X})", plan.width, plan.height,
+                      static_cast<unsigned long>(gpu));
     }
     if (FAILED(hr)) return cannot("the file can't be written", hr);
     m_picture.resize(static_cast<std::size_t>(plan.width) * static_cast<std::size_t>(plan.height) * 3 / 2);
@@ -305,10 +310,9 @@ std::expected<void, std::string> WindowsEncoder::picture(const video::Frame& pic
 
 std::expected<void, std::string> WindowsEncoder::sound(std::span<const std::int16_t> samples) {
     const auto frames = static_cast<std::int64_t>(samples.size()) / m_plan.channels;
-    const HRESULT hr =
-        write(m_sound, samples.size_bytes(), static_cast<double>(m_soundFrames) / audio::mixRate,
-              static_cast<double>(frames) / audio::mixRate,
-              [&](BYTE* to) { std::memcpy(to, samples.data(), samples.size_bytes()); });
+    const HRESULT hr = write(m_sound, samples.size_bytes(), static_cast<double>(m_soundFrames) / audio::mixRate,
+                             static_cast<double>(frames) / audio::mixRate,
+                             [&](BYTE* to) { std::memcpy(to, samples.data(), samples.size_bytes()); });
     m_soundFrames += frames;
     if (FAILED(hr)) return cannot("the sound can't be written", hr);
     return {};

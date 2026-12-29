@@ -12,6 +12,7 @@ import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
 import imlui.features.camera.driver_backend;
 import imlui.features.camera.raw_picture;
+import imlui.features.camera.recorder;
 import imlui.features.video.awake;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
@@ -365,9 +366,9 @@ TEST_P(CameraPhotoTest, APhotoIsUprightAndMirroredAsItIsShown) {
         std::array<int, 4> quarters;
     };
     constexpr int l = leftLuma, r = rightLuma, c = cornerLuma;
-    for (const Turned& t : {Turned{video::Rotation::None, {c, r, l, r}}, Turned{video::Rotation::Clockwise90, {l, c, r, r}},
-                            Turned{video::Rotation::Clockwise180, {r, l, r, c}},
-                            Turned{video::Rotation::Clockwise270, {r, r, c, l}}})
+    for (const Turned& t :
+         {Turned{video::Rotation::None, {c, r, l, r}}, Turned{video::Rotation::Clockwise90, {l, c, r, r}},
+          Turned{video::Rotation::Clockwise180, {r, l, r, c}}, Turned{video::Rotation::Clockwise270, {r, r, c, l}}})
         for (const Facing facing : {Facing::Front, Facing::Back}) {
             const bool front = facing == Facing::Front;
             SCOPED_TRACE(std::format("turn {}, {}", std::to_underlying(t.rotation), front ? "front" : "back"));
@@ -531,12 +532,30 @@ TEST_F(CameraTest, AWrongPhotoOptionIsNamed) {
     run("c = Camera { width = 160 }; root = Column { c }");
     ASSERT_TRUE(until("c.status == 'running'"));
     const auto problem = [&](std::string_view options) { return m_h.run(std::format("c:capture({})", options)); };
-    EXPECT_NE(problem("{ mirrored = 'auto' }").find("bad argument #1 to 'Camera:capture' (CameraCaptureOptions.mirrored: "
-                                                    "true or false expected, got string \"auto\")"),
+    EXPECT_NE(problem("{ mirrored = 'auto' }")
+                  .find("bad argument #1 to 'Camera:capture' (CameraCaptureOptions.mirrored: "
+                        "true or false expected, got string \"auto\")"),
               std::string::npos)
         << problem("{ mirrored = 'auto' }");
     EXPECT_NE(problem("{ mirrored = 1 }").find("true or false expected, got number"), std::string::npos);
-    EXPECT_NE(problem("false").find("CameraCaptureOptions expected, got boolean"), std::string::npos) << problem("false");
+    EXPECT_NE(problem("false").find("CameraCaptureOptions expected, got boolean"), std::string::npos)
+        << problem("false");
+}
+
+// ---- a recording (recording_test.cpp has the rest, in a program with the microphone feature)
+
+TEST_F(CameraTest, ARecordingWithSoundNeedsTheMicrophoneFeature) {
+    fake->plug(small("a"));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    setEncoderMaker([]() -> MadeEncoder { return nullptr; }); // there is one; it isn't come to
+    run("c:record('C:/a.mp4', { microphone = 'default' }):next(nil, function(e) failed = tostring(e) end)");
+    setEncoderMaker({});
+    ASSERT_TRUE(until("failed"));
+    check(
+        "failed == 'Camera:record: a recording with sound needs the microphone feature: add it to the app\\'s FEATURES "
+        "(imlui_add_app), or leave `microphone` out'");
+    check("not c.recording");
 }
 
 // ---- which camera, which format

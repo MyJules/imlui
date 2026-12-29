@@ -234,9 +234,10 @@ struct imlui::LuaFields<imlui::camera::CaptureOptions> {
     using T = imlui::camera::CaptureOptions;
     static constexpr std::string_view name = "CameraCaptureOptions";
     static constexpr std::string_view doc = "What `Camera`'s `capture()` takes.";
-    static constexpr std::tuple fields{field("mirrored", &T::mirrored)
-                                           .doc("`false`: as the camera saw it, so that text in it reads right; `true`: "
-                                                "left and right swapped. Left out: as the picture is shown.")};
+    static constexpr std::tuple fields{
+        field("mirrored", &T::mirrored)
+            .doc("`false`: as the camera saw it, so that text in it reads right; `true`: "
+                 "left and right swapped. Left out: as the picture is shown.")};
 };
 
 template <>
@@ -286,7 +287,8 @@ template <>
 struct imlui::LuaFields<imlui::camera::RecordedVideo> {
     using T = imlui::camera::RecordedVideo;
     static constexpr std::string_view name = "RecordedVideo";
-    static constexpr std::string_view doc = "A finished recording, the value of the future `Camera`'s `record()` gives.";
+    static constexpr std::string_view doc =
+        "A finished recording, the value of the future `Camera`'s `record()` gives.";
     static constexpr std::tuple fields{
         field("path", &T::path).doc("Where the file is."),
         field("format", &T::format).doc("What the file is: `\"mp4\"`."),
@@ -419,26 +421,35 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .doc("Read-only: whether a `record()` goes on, from its call until it ends. The file may take a moment longer: "
              "`record()`'s future tells when it is there.")
         .property("recordedTime", &Camera::recordedTime)
-        .doc("Read-only: the seconds recorded so far; `0` until the first picture is in the recording, and without one.")
+        .doc(
+            "Read-only: the seconds recorded so far; `0` until the first picture is in the recording, and without one.")
         .defaultProperty("device")
         .method("capture", &Camera::capture, {"options"})
-        .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts off, "
-             "as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is mirrored if the "
+        .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
+             "off, "
+             "as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is mirrored if "
+             "the "
              "picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The future's value is a "
              "`Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, `save(path)`, "
              "`encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is off while the "
              "element isn't seen.")
         .method("record", &Camera::record, {"path", "options"})
-        .doc("Records a video to the file `path` (a full path that ends in `.mp4`, in a folder that is there; a file of "
-             "that name is replaced once the new one is whole) until `stopRecording()`: "
-             "`camera:record(path, { microphone = \"default\" })`. The size and the rate are the stream's (`resolution`, "
-             "`frameRate`). The future settles when the file is there; its value is a `RecordedVideo`: `path`, `format`, "
-             "`duration`, `size`, `width`, `height`, `ended`, `message`. A recording doesn't keep the camera on: when it "
-             "goes off, changes or is lost, the recording ends with a file that plays, and `ended` says why. The future "
-             "fails, saying why, when there is no file: unless `status` is `\"running\"`, without the microphone that "
-             "was asked for, when the disk is full. Cancelling it (`recording:cancel()`) ends the recording and leaves no file.")
+        .doc(
+            "Records a video to the file `path` (a full path that ends in `.mp4`, in a folder that is there; a file of "
+            "that name is replaced once the new one is whole) until `stopRecording()`: "
+            "`camera:record(path, { microphone = \"default\" })`. The size and the rate are the stream's "
+            "(`resolution`, "
+            "`frameRate`). The future settles when the file is there; its value is a `RecordedVideo`: `path`, "
+            "`format`, "
+            "`duration`, `size`, `width`, `height`, `ended`, `message`. A recording doesn't keep the camera on: when "
+            "it "
+            "goes off, changes or is lost, the recording ends with a file that plays, and `ended` says why. The future "
+            "fails, saying why, when there is no file: unless `status` is `\"running\"`, without the microphone that "
+            "was asked for, when the disk is full. Cancelling it (`recording:cancel()`) ends the recording and leaves "
+            "no file.")
         .method("stopRecording", &Camera::stopRecording)
-        .doc("Ends the recording: the future that `record()` gave settles once the file is finished. Without a recording "
+        .doc("Ends the recording: the future that `record()` gave settles once the file is finished. Without a "
+             "recording "
              "it does nothing.")
         .signal<std::string>("onError", {"message"})
         .doc("Called when `status` becomes `\"denied\"`, `\"missing\"`, `\"busy\"` or `\"error\"`, with what is wrong. "
@@ -550,7 +561,8 @@ void Camera::follow(double now) {
         }
         Device taken = *device;
         if (taken.facing == Facing::Unknown) taken.facing = wantedFacing(m_device);
-        endRecording(EndedBy::Changed, "another camera was turned on");
+        // Not one that waits while the user is asked for the microphone, for which the camera went off and is back.
+        if (m_use) endRecording(EndedBy::Changed, "another camera was turned on");
         m_use = std::make_unique<CameraUse>(taken, wish());
     }
     // In each tick: a browser tells which camera it is, and where it looks, once it is allowed.
@@ -636,8 +648,7 @@ std::string Camera::whyOff() const {
     if (m_terminal) return "a terminal shows no camera";
     if (!m_active) return "the camera is off (active = false)";
     if (!foreground()) return "the camera is off while the app is in the background";
-    if (!m_seen || m_ticksUnseen > unseenTicks)
-        return "the camera is off, as it is only on while the element is seen";
+    if (!m_seen || m_ticksUnseen > unseenTicks) return "the camera is off, as it is only on while the element is seen";
     return {};
 }
 

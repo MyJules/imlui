@@ -88,8 +88,8 @@ constexpr double firstPictureWait = 10;
 /// A device that is in use, by at least one CameraUse.
 struct SharedCamera {
     Device device;
-    std::vector<CameraUse*> users;  ///< the longest first
-    std::unique_ptr<Stream> stream; ///< none in the background, and once `failure` is there
+    std::vector<CameraUse*> users;                    ///< the longest first
+    std::unique_ptr<Stream> stream;                   ///< none in the background, and once `failure` is there
     std::vector<std::weak_ptr<Recording>> recordings; ///< of the stream
     std::optional<Failure> failure;
     Wish opened;

@@ -60,8 +60,8 @@ struct StartedRecording {
 };
 [[nodiscard]] std::expected<StartedRecording, std::string> startRecording(RecordingPlan plan, double frameRate);
 
-/// Waits until the files of the recordings that ended are finished, `most` at most: the app is about to stop for a while
-/// (a phone's, in the background). Main thread.
+/// Waits until the files of the recordings that ended are finished, `most` at most: the app is about to stop for a
+/// while (a phone's, in the background). Main thread.
 void waitForRecordings(std::chrono::milliseconds most);
 /// The program ends: the same, after which a recording whose encoder hangs is left as it is.
 void shutdownRecordings();
@@ -95,6 +95,8 @@ constexpr std::chrono::milliseconds togetherWait{100};
 constexpr std::chrono::milliseconds lastSoundWait{200};
 /// How often the recording's thread looks for sound.
 constexpr std::chrono::milliseconds soundLook{10};
+/// The last picture is seen for as long as the one before it, but no longer than this (seconds).
+constexpr double lastPicture = 0.25;
 /// For a camera that doesn't say its rate.
 constexpr double guessedRate = 30;
 /// shutdownRecordings() waits this long at most.
@@ -176,11 +178,11 @@ private:
     std::shared_ptr<audio::SoundFeed> m_feed; ///< none: no sound, or no more
     int m_channels;                           ///< 0: no sound
     std::optional<SoundTrack> m_track;
-    std::vector<std::int16_t> m_samples;    ///< for the encoder
+    std::vector<std::int16_t> m_samples;   ///< for the encoder
     std::deque<audio::SoundBlock> m_early; ///< what came before the first picture did: it may be of its time
-    std::optional<double> m_start;       ///< the first picture's time
-    double m_last = 0;                   ///< the last one's, from the start
-    double m_step = 0;                   ///< from the one before to it
+    std::optional<double> m_start;         ///< the first picture's time
+    double m_last = 0;                     ///< the last one's, from the start
+    double m_step = 0;                     ///< from the one before to it
     std::atomic<int> m_leftOut = 0;
 };
 
@@ -293,6 +295,9 @@ std::expected<void, std::string> RecorderState::write(video::StoredFrame picture
         m_spare.push_back(std::move(picture.pixels));
     }
     if (!m_track || m_track->until() > *m_start + time - soundLate) return {};
+    // After pictures that didn't come for a while: it waited for them.
+    if (Done given = writeSound(std::chrono::milliseconds{0}); !given) return given;
+    if (m_track->until() > *m_start + time - soundLate) return {};
     m_track->silenceUntil(*m_start + time - soundLateLeft, m_samples);
     return giveSound();
 }
@@ -359,7 +364,7 @@ std::expected<void, std::string> RecorderState::record(const std::filesystem::pa
         return std::unexpected{m_message.empty() ? std::string{"it was stopped before its first picture"}
                                                  : "it ended before its first picture: " + m_message};
     }
-    if (m_step <= 0) m_step = 1 / m_frameRate; // one picture
+    m_step = m_step > 0 ? std::min(m_step, lastPicture) : 1 / m_frameRate; // 0: there is one picture
     if (Done given = finishSound(); !given) return given;
     m_time = std::max(m_last + m_step, m_track ? m_track->until() - *m_start : 0.0);
     return m_encoder->finish(m_time);
@@ -371,8 +376,8 @@ std::expected<RecordedVideo, std::string> RecorderState::place(const std::filesy
     const std::uintmax_t size = std::filesystem::file_size(partial, ec);
     if (!ec) std::filesystem::rename(partial, fromUtf8(m_plan.path), ec);
     if (ec)
-        return std::unexpected{std::format("it can't be put at '{}' ({}); it is '{}.partial'", m_plan.path,
-                                           ec.message(), m_plan.path)};
+        return std::unexpected{
+            std::format("it can't be put at '{}' ({}); it is '{}.partial'", m_plan.path, ec.message(), m_plan.path)};
     const std::scoped_lock lock{m_mutex};
     const bool sideways =
         m_kind->rotation == video::Rotation::Clockwise90 || m_kind->rotation == video::Rotation::Clockwise270;

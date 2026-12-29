@@ -44,7 +44,7 @@ private:
 
     std::shared_ptr<video::FrameQueue> m_queue;
     mutable std::mutex m_mutex;
-    Stream::State m_state; ///< under the mutex
+    Stream::State m_state;                         ///< under the mutex
     std::vector<std::shared_ptr<FrameTap>> m_taps; ///< the same
 };
 

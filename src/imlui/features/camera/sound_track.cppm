@@ -1,5 +1,5 @@
-// The sound of a recording as its file has it: one sample after the other from the recording's start, made of blocks that
-// each have a time and may be missing, late, or come from a sound card whose clock is a little off.
+// The sound of a recording as its file has it: one sample after the other from the recording's start, made of blocks
+// that each have a time and may be missing, late, or come from a sound card whose clock is a little off.
 export module imlui.features.camera.sound_track;
 
 import std;
@@ -15,9 +15,9 @@ public:
     /// `start`: the time of the recording's first picture, on the blocks' clock.
     SoundTrack(double start, int channels) : m_start{start}, m_channels{static_cast<std::size_t>(channels)} {}
 
-    /// Appends what `block` adds to `out`: silence before it where sound is missing, and nothing of it that is before the
-    /// start or that the track has already. A block that is off by less than that is a clock's drift: it is made up for
-    /// by a sample left out or said twice.
+    /// Appends what `block` adds to `out`: silence before it where sound is missing, and nothing of it that is before
+    /// the start or that the track has already. A block that is off by less than that is a clock's drift: it is made up
+    /// for by a sample left out or said twice.
     void add(const audio::SoundBlock& block, std::vector<std::int16_t>& out);
     /// Appends silence up to `time`.
     void silenceUntil(double time, std::vector<std::int16_t>& out);

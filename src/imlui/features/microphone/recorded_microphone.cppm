@@ -1,5 +1,5 @@
-// A microphone for a recording of another feature's (imlui.features.audio.capture): turned on without an element, by the
-// words and the permission a Microphone goes by. It is one that is on for a while, not one that is waited for: what
+// A microphone for a recording of another feature's (imlui.features.audio.capture): turned on without an element, by
+// the words and the permission a Microphone goes by. It is one that is on for a while, not one that is waited for: what
 // stands in the way fails it.
 export module imlui.features.microphone.recorded_microphone;
 

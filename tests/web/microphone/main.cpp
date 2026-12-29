@@ -42,8 +42,7 @@ public:
                 peak = std::max(peak, std::abs(sample));
             }
         }
-        return std::format("{} {} {} {} {} {}", first, frames, time, imlui::audio::captureNow() - end, missing,
-                           peak);
+        return std::format("{} {} {} {} {} {}", first, frames, time, imlui::audio::captureNow() - end, missing, peak);
     }
 
 private:

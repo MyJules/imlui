@@ -21,6 +21,7 @@ struct FakeMicrophone {
     int rate = 48000;
     float loudness = 0.5F;                                  ///< of what it hears: a square wave
     bool counts = false;                                    ///< it hears countedSample()s instead
+    std::optional<double> click{};                          ///< until then (audio::captureNow()) it hears nothing
     std::optional<microphone::MicrophoneProblem> refuses{}; ///< it can't be turned on
     std::optional<microphone::MicrophoneProblem> fails{};   ///< and goes off
     bool asks = false;     ///< the system asks its user first, until this is false again
@@ -177,9 +178,12 @@ void FakeMicrophones::run(const std::stop_token& stop, const std::string& id, mi
         }
         if (now.silent) continue;
         std::vector<float> samples;
+        const double from = audio::captureNow() - 0.01;
+        const auto quiet = [&](int i) { return now.click && from + static_cast<double>(i) / own.rate < *now.click; };
         for (int i = 0; i < own.rate / 100; ++i, ++frame)
             samples.insert(samples.end(), static_cast<std::size_t>(own.channels),
                            now.counts            ? countedSample(frame)
+                           : quiet(i)            ? 0.0F
                            : frame / 50 % 2 == 0 ? now.loudness
                                                  : -now.loudness);
         sink.samples(encoded(own.format, samples), audio::captureNow());

@@ -431,6 +431,22 @@ imlui_add_feature_tests(imlui_feature_microphone_tests FEATURE microphone SKINS 
                         SOURCES features/microphone/microphone_test.cpp LINKS imlui_test_support)
 target_sources(imlui_feature_microphone_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                       FILES features/microphone/fake_microphone.cppm)
+# Recordings, which take both: the recorder and the element with an encoder that notes what it gets
+# (recorder_fakes.cppm), and the platform's own encoders with what the test makes, read again by the video decoder.
+add_executable(imlui_recording_tests features/camera/recorder_test.cpp features/camera/recording_test.cpp
+                                     features/camera/platform_encoder_test.cpp)
+target_link_libraries(imlui_recording_tests PRIVATE imlui imlui_testing imlui_test_support ext::gtest_main)
+target_sources(imlui_recording_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
+                                             FILES features/camera/camera_pictures.cppm
+                                                   features/camera/fake_camera.cppm
+                                                   features/camera/recorder_fakes.cppm
+                                                   features/microphone/fake_microphone.cppm
+                                                   features/video/log_capture.cppm)
+imlui_set_features(imlui_recording_tests camera microphone)
+imlui_set_skins(imlui_recording_tests material)
+imlui_set_warnings(imlui_recording_tests)
+imlui_set_hardening(imlui_recording_tests)
+gtest_discover_tests(imlui_recording_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 PROPERTIES LABELS feature)
 if(TARGET ext::sdl_camera)
     # SDL's driver and what imlui has around it, on a made-up device: made_up_device.c includes imlui_sdl_camera.c, so
     # it is compiled as ext::sdl_camera is, in its place.
@@ -692,6 +708,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
                    imlui_feature_video_tests imlui_feature_camera_tests imlui_camera_host
                    imlui_feature_microphone_tests imlui_microphone_host
+                   imlui_recording_tests
                    imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an

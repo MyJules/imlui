@@ -71,8 +71,8 @@ namespace {
 /// shutdown() waits this long at most: a camera's picture comes sooner, and one that hangs in a call of the
 /// OS is left to the process's end.
 constexpr std::chrono::seconds cameraCloseWait{1};
-/// How long the app's way to the background is held up for its recordings: Android asks its user whether to close an app
-/// that takes five.
+/// How long the app's way to the background is held up for its recordings: Android asks its user whether to close an
+/// app that takes five.
 constexpr std::chrono::seconds backgroundWait{2};
 
 /// What a thread and the main thread share.

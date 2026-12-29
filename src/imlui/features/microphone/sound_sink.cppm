@@ -98,7 +98,8 @@ public:
     void starting();
     /// It is on, and what samples() brings is in this format.
     void opened(SampleFormat format, int channels, int rate, std::string device = {});
-    /// Whole frames, the last of them heard at `now` (audio::captureNow()) or a little before. Copied before this returns.
+    /// Whole frames, the last of them heard at `now` (audio::captureNow()) or a little before. Copied before this
+    /// returns.
     void samples(std::span<const std::byte> samples, double now);
     /// There won't be any more.
     void failed(MicrophoneFailure why);

@@ -1,6 +1,6 @@
 // A picture made ready for a video encoder: NV12, which every system's takes, at an even size, in the colors a player
-// takes a file for that doesn't say (BT.601 below 720 rows, BT.709 from there on, limited range), so that they are right
-// also where the encoder or the player drops what the file says of them. Any thread.
+// takes a file for that doesn't say (BT.601 below 720 rows, BT.709 from there on, limited range), so that they are
+// right also where the encoder or the player drops what the file says of them. Any thread.
 //
 // A picture that has those colors already is copied; one of another YUV goes from the one to the other without RGB in
 // between: U and V by a 2 x 2 matrix, Y by its share and theirs.
@@ -42,8 +42,8 @@ constexpr std::uint8_t nvByte(std::int32_t fixed) {
     return static_cast<std::uint8_t>(std::clamp(fixed >> nvBits, 0, 255));
 }
 
-/// What each part of a pixel gives to the encoded one's: of a YUV frame U and V without their center, of an RGB one red,
-/// green and blue. With the offsets and a half for rounding.
+/// What each part of a pixel gives to the encoded one's: of a YUV frame U and V without their center, of an RGB one
+/// red, green and blue. With the offsets and a half for rounding.
 struct Mix {
     std::array<std::int32_t, 4> y{};
     std::array<std::int32_t, 4> u{};
@@ -53,7 +53,7 @@ struct Mix {
 /// The rows of red, green and blue (0 to 1) to the target's Y, U and V.
 std::array<std::array<double, 3>, 3> toYuv(ColorSpec target) {
     const auto [red, green, blue] = lumaWeights(target.matrix);
-    constexpr double luma = 219;   // limited range
+    constexpr double luma = 219; // limited range
     constexpr double chroma = 224;
     const double u = chroma / (2 * (1 - blue));
     const double v = chroma / (2 * (1 - red));
@@ -82,9 +82,10 @@ Mix mixOf(const Frame& frame, ColorSpec target) {
                 share += rows[out][c] * parts[in][c];
             to[in] = nvFixed(share);
         }
-        to[3] = nvFixed(offsets[out] - (rgb || out != 0 ? 0 : rows[0][0] * s.yOffset * parts[0][0] +
-                                                                  rows[0][1] * s.yOffset * parts[0][1] +
-                                                                  rows[0][2] * s.yOffset * parts[0][2]));
+        to[3] = nvFixed(offsets[out] -
+                        (rgb || out != 0 ? 0
+                                         : rows[0][0] * s.yOffset * parts[0][0] + rows[0][1] * s.yOffset * parts[0][1] +
+                                               rows[0][2] * s.yOffset * parts[0][2]));
     }
     return mix;
 }

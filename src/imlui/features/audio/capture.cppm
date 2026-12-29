@@ -29,7 +29,8 @@ public:
     SoundFeed& operator=(const SoundFeed&) = delete;
 
     /// The next block, waited for as long as `wait`; none came: nullopt. The message once there won't be any more.
-    [[nodiscard]] virtual std::expected<std::optional<SoundBlock>, std::string> read(std::chrono::milliseconds wait) = 0;
+    [[nodiscard]] virtual std::expected<std::optional<SoundBlock>, std::string>
+    read(std::chrono::milliseconds wait) = 0;
 };
 
 /// A microphone that is on for a recording, or about to be: it asks the user for the permission itself. Its destructor

@@ -13,8 +13,8 @@ struct PlatformEncoderOptions {
     bool gpu = true;
 };
 
-/// An encoder of the platform's, not opened. The message when it has none: a platform without a backend yet, or a system
-/// without its media components (Windows N).
+/// An encoder of the platform's, not opened. The message when it has none: a platform without a backend yet, or a
+/// system without its media components (Windows N).
 [[nodiscard]] std::expected<std::unique_ptr<Encoder>, std::string> platformEncoder(PlatformEncoderOptions options = {});
 
 } // namespace imlui::camera

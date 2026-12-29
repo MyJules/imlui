@@ -1,7 +1,8 @@
 // A recording of a camera, whoever makes it: what the Camera element asks for (RecordingPlan), what goes on
 // (Recording) and what comes of it (RecordedVideo). Two shapes are behind it (imlui.features.camera.backend,
 // Stream::record()):
-//  * a camera whose frames are in the app's memory: imlui.features.camera.recorder takes them and the microphone's sound
+//  * a camera whose frames are in the app's memory: imlui.features.camera.recorder takes them and the microphone's
+//  sound
 //    to the platform's Encoder (imlui.features.camera.encoder);
 //  * one whose frames never are (a browser's): its Stream makes a Recording of its own, of the system's streams.
 export module imlui.features.camera.recording;
@@ -34,9 +35,9 @@ struct BitRates {
 
 /// A finished recording.
 struct RecordedVideo {
-    std::string path{};   ///< where it is
-    std::string format{}; ///< "mp4"; a browser may write another ("webm")
-    double duration = 0;  ///< seconds
+    std::string path{};    ///< where it is
+    std::string format{};  ///< "mp4"; a browser may write another ("webm")
+    double duration = 0;   ///< seconds
     std::int64_t size = 0; ///< bytes
     int width = 0;         ///< upright
     int height = 0;
@@ -121,9 +122,8 @@ BitRates bitRates(const QualityChoice& quality, int width, int height, double fr
 bool isRecordingPath(std::string_view path) {
     constexpr std::string_view extension = ".mp4";
     if (path.size() <= extension.size() || path.contains('\0')) return false;
-    return std::ranges::equal(path.substr(path.size() - extension.size()), extension, {}, [](char c) {
-        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    });
+    return std::ranges::equal(path.substr(path.size() - extension.size()), extension, {},
+                              [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
 }
 
 } // namespace imlui::camera

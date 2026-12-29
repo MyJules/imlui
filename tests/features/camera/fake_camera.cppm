@@ -5,6 +5,7 @@ export module imlui.test.fake_camera;
 
 import std;
 
+import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
 import imlui.features.camera.driver_backend;
 import imlui.features.camera.formats;
@@ -32,6 +33,8 @@ struct FakeCamera {
     bool flat = false;                        ///< every picture is `leftLuma` all over
     bool marked = false;                      ///< every picture's top left quarter is `cornerLuma`
     std::optional<camera::Format> becomes{};  ///< its pictures' size changes to this one
+    bool paced = false; ///< it gives them at its format's rate, timed on the steady clock; else one a millisecond
+    std::optional<double> flash{}; ///< paced: they are `cornerLuma` all over from then on (audio::captureNow())
 
     int opened = 0; ///< times it was turned on
     int on = 0;     ///< 1 while it is; more would be a mistake
@@ -180,6 +183,7 @@ public:
     std::expected<void, camera::Failure> read(const std::function<void(const video::Frame&)>& take) override {
         camera::RawPicture raw{.color = {.matrix = video::ColorMatrix::Bt601, .fullRange = true}};
         video::Rotation rotation = video::Rotation::None;
+        std::uint8_t left = leftLuma;
         std::uint8_t right = rightLuma;
         std::uint8_t corner = leftLuma;
         {
@@ -187,7 +191,12 @@ public:
             FakeCamera& own = m_cameras->m_all.at(m_id);
             const auto gone = [&] { return !std::ranges::contains(m_cameras->m_plugged, m_id); };
             // A picture a millisecond: the tests don't wait for a real camera's rate.
-            (void)m_cameras->m_wake.wait_for(lock, std::chrono::milliseconds{1}, [&] { return m_cancelled; });
+            const auto step = own.paced ? std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                              std::chrono::duration<double>{1 / own.format.frameRate})
+                                        : std::chrono::milliseconds{1};
+            m_due = std::max(m_due + step, std::chrono::steady_clock::now() - step);
+            if (!own.paced) m_due = std::chrono::steady_clock::now() + step;
+            (void)m_cameras->m_wake.wait_until(lock, m_due, [&] { return m_cancelled; });
             m_cameras->m_wake.wait(lock, [&] { return (!own.stalls || (m_cancelled && !own.deaf)) || gone(); });
             if (m_cancelled) return {};
             if (gone()) return std::unexpected{failureOf(camera::Problem::Unplugged)};
@@ -200,8 +209,10 @@ public:
             rotation = own.rotation;
             if (own.flat) right = leftLuma;
             if (own.marked) corner = cornerLuma;
+            if (own.paced) raw.time = audio::captureNow();
+            if (own.flash && raw.time >= *own.flash) left = right = corner = cornerLuma;
         }
-        const std::vector<std::byte> pixels = fakePixels(raw.layout, raw.width, raw.height, leftLuma, right, corner);
+        const std::vector<std::byte> pixels = fakePixels(raw.layout, raw.width, raw.height, left, right, corner);
         raw.bytes = pixels;
         auto frame = camera::frameOf(raw);
         if (!frame) return std::unexpected{camera::Failure{.message = frame.error()}};
@@ -221,6 +232,7 @@ private:
     std::string m_id;
     bool m_cancelled = false; ///< under the cameras' mutex
     bool m_on = false;
+    std::chrono::steady_clock::time_point m_due{}; ///< the next picture
 };
 
 class FakeDriver final : public camera::Driver {
