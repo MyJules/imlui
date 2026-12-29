@@ -33,10 +33,10 @@ public final class ImluiGallery implements ImluiActivity.Feature {
     }
 
     /**
-     * An item with nothing in it yet, in {@code Movies/<album>} or {@code Pictures/<album>}: its content:// address.
-     * {@code made}: when the picture or video was made, in milliseconds since 1970.
+     * An item with nothing in it yet, in {@code Movies/<album>} or {@code Pictures/<album>}: its content:// address. Its
+     * date is Android's to say, from the file itself (a video's), else when it was written: it drops one given here.
      */
-    public String insert(Activity activity, boolean video, String name, String album, long made) throws IOException {
+    public String insert(Activity activity, boolean video, String name, String album) throws IOException {
         Uri collection = video
             ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
@@ -45,7 +45,6 @@ public final class ImluiGallery implements ImluiActivity.Feature {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         values.put(MediaStore.MediaColumns.RELATIVE_PATH, album.isEmpty() ? folder : folder + "/" + album);
-        values.put(MediaStore.MediaColumns.DATE_TAKEN, made);
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending);
         if (type != null) {

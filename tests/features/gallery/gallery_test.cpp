@@ -93,7 +93,7 @@ TEST_F(GalleryTest, AVideoGoesToTheVideosAndKeepsItsTime) {
     EXPECT_EQ(saved.value()->album, "");
     const fs::path made = gallery() / "Videos/clip.mp4";
     EXPECT_EQ(contents(made), "moving");
-    EXPECT_LT(std::chrono::abs(fs::last_write_time(made) - fs::last_write_time(fromUtf8(path))), std::chrono::seconds{2});
+    EXPECT_TRUE(std::chrono::abs(fs::last_write_time(made) - fs::last_write_time(fromUtf8(path))) < std::chrono::seconds{2});
     EXPECT_EQ(contents(fromUtf8(path)), "moving") << "a copy";
 }
 

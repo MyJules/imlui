@@ -27,7 +27,7 @@ namespace fs = std::filesystem;
 constexpr const char* androidGalleryFeatureSignature = "(Ljava/lang/String;)Lorg/imlui/ImluiActivity$Feature;";
 constexpr const char* androidGalleryInsertMethod = "insert";
 constexpr const char* androidGalleryInsertSignature =
-    "(Landroid/app/Activity;ZLjava/lang/String;Ljava/lang/String;J)Ljava/lang/String;";
+    "(Landroid/app/Activity;ZLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;";
 constexpr const char* androidGalleryOpenMethod = "open";
 constexpr const char* androidGalleryOpenSignature = "(Landroid/app/Activity;Ljava/lang/String;)I";
 constexpr const char* androidGalleryPublishMethod = "publish";
@@ -137,15 +137,12 @@ public:
         const GalleryJava java;
         jstring name = java.string(item.name);
         jstring album = java.string(item.album);
-        const auto made = std::chrono::duration_cast<std::chrono::milliseconds>(
-                              fs::file_time_type::clock::to_sys(item.made).time_since_epoch())
-                              .count();
         std::string error = java.call(
             androidGalleryInsertMethod, androidGalleryInsertSignature,
             [&](JNIEnv* env, jobject gallery, jobject activity, jmethodID insert) {
                 auto* const address = static_cast<jstring>(
                     env->CallObjectMethod(gallery, insert, activity, item.kind == Kind::Video ? JNI_TRUE : JNI_FALSE,
-                                          name, album, static_cast<jlong>(made)));
+                                          name, album));
                 if (env->ExceptionCheck() == JNI_FALSE) m_address = java.text(address);
             });
         if (!error.empty()) return error;

@@ -14,7 +14,7 @@ struct NewItem {
     Kind kind = Kind::Picture;
     std::string name{};  ///< with its ending, which tells what it is
     std::string album{}; ///< the folder in the user's pictures or videos; "": none
-    /// When the picture or video was made.
+    /// When the picture or video was made, for a file's own time (Android keeps its own).
     std::filesystem::file_time_type made = std::filesystem::file_time_type::clock::now();
 };
 

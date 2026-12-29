@@ -198,8 +198,8 @@ function(check_gallery_method cpp_name result parameters signature)
     message("gallery: ${method}() in both")
 endfunction()
 check_gallery_method(androidGalleryInsert String
-                     "${activity_parameter}, boolean [a-z]+, ${string_parameter}, ${string_parameter}, long [a-z]+"
-                     "(Landroid/app/Activity;ZLjava/lang/String;Ljava/lang/String;J)Ljava/lang/String;")
+                     "${activity_parameter}, boolean [a-z]+, ${string_parameter}, ${string_parameter}"
+                     "(Landroid/app/Activity;ZLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;")
 check_gallery_method(androidGalleryOpen int "${activity_parameter}, ${string_parameter}"
                      "(Landroid/app/Activity;Ljava/lang/String;)I")
 check_gallery_method(androidGalleryPublish String "${activity_parameter}, ${string_parameter}"

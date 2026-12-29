@@ -111,7 +111,7 @@ using Outcome = std::expected<GalleryItem, std::string>;
 /// Copies `file` through `writer`; nothing when it was cancelled.
 std::optional<Outcome> copyFile(std::ifstream& in, std::uint64_t size, ItemWriter& writer,
                                 const std::function<bool()>& cancelled, const std::function<void(double)>& progress) {
-    std::string piece(std::min<std::uint64_t>(size, pieceBytes), '\0');
+    std::string piece(static_cast<std::size_t>(std::min<std::uint64_t>(size, pieceBytes)), '\0');
     for (std::uint64_t done = 0; done < size;) {
         if (cancelled()) return std::nullopt;
         in.read(piece.data(), std::ssize(piece));
