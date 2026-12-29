@@ -29,6 +29,7 @@ target_sources(imlui_feature_video_core PRIVATE ${platform})
 # GUIDs, and COM.
 if(WIN32)
     target_link_libraries(imlui_feature_video_core PRIVATE mfuuid dxguid ole32)
+    target_sources(imlui_feature_video_core PUBLIC FILE_SET CXX_MODULES FILES platform/windows_media.cppm)
 endif()
 # Android's extractor and codecs (in every device from API 21 on), and SDL for the Java VM a URL is read through.
 if(ANDROID)
