@@ -147,10 +147,15 @@ target_link_libraries(consumer_no_skins PRIVATE imlui::imlui)
 target_compile_definitions(consumer_no_skins PRIVATE CONSUMER_NO_SKINS=1)
 imlui_set_skins(consumer_no_skins none)
 
-# The app's own C++ on a camera's pictures: a module of a feature's that an app imports (frames_check.cpp). And the
-# made-up cameras for an app's tests.
+# The app's own C++ on a camera's pictures: modules of a feature's that an app imports, in a library of its own
+# (meter.cppm), which links the feature, and in a program (frames_check.cpp), which names it. And the made-up cameras for
+# an app's tests.
+add_library(consumer_meter STATIC)
+target_sources(consumer_meter PUBLIC FILE_SET CXX_MODULES FILES meter.cppm)
+target_link_libraries(consumer_meter PUBLIC imlui::feature_camera)
+imlui_set_warnings(consumer_meter)
 add_executable(consumer_frames frames_check.cpp)
-target_link_libraries(consumer_frames PRIVATE imlui::imlui imlui::testing_camera)
+target_link_libraries(consumer_frames PRIVATE imlui::imlui consumer_meter imlui::testing_camera)
 imlui_set_skins(consumer_frames material)
 imlui_set_features(consumer_frames camera)
 imlui_set_warnings(consumer_frames)
