@@ -82,7 +82,7 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 8 built, 9 on Windows: four optional features, `video` (a [`Video`](elements.md#video) element that
+Planned (2026-12-24), steps 1 to 8 built, 9 on Windows and the web: four optional features, `video` (a [`Video`](elements.md#video) element that
 plays files and URLs, on Windows, Linux, Android and the web), `camera` (a `Camera` element: preview, photos), on
 top of the video feature, `microphone` (a [`Microphone`](elements.md#microphone) element, and the sound for a recording),
 on top of `audio`, and `recording` (a `Camera`'s `record()`), on top of `camera`.
@@ -225,8 +225,9 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    `record()`, and all of it that isn't a system's. Tried with made-up cameras and microphones, the GPU's encoder and the software one. Not
    tried: a real camera and microphone (whether sound and picture are together there), an hour, a full disk, an Intel, AMD or
    Qualcomm GPU, Windows N. Left:
-   - **Android** (`MediaCodec` and `MediaMuxer`), **Linux** (the system's FFmpeg) and **the web** (`MediaRecorder`,
-     with a way to the microphone's own `MediaStream`): `record()` fails there with a message.
+   - **Android** (`MediaCodec` and `MediaMuxer`) and **Linux** (the system's FFmpeg): `record()` fails there with a message.
+   - **The web** is done ([Recording](architecture.md#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)) and tried in
+     Chrome with its made-up devices. Not tried: a real camera and microphone, Firefox (a WebM there), a phone's browser, an hour.
    - **Pausing a recording**, if it is asked for.
 10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
     web.

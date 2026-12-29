@@ -3707,8 +3707,8 @@ Column {
 **`record(path, options?)` records a video**, until `stopRecording()`: a future of what became of it. It is part of the
 `recording` [feature](features.md#recording), which brings `camera`: a program has it when its build names `FEATURES
 recording`. Elsewhere `record()` and `stopRecording()` raise "the recording feature isn't linked", and `recording` and
-`recordedTime` are `nil`. **On Windows so far**; on another system it fails with "recording isn't supported on this
-platform yet".
+`recordedTime` are `nil`. **On Windows and in a browser so far**, where a few things are [different](#recording-in-a-browser);
+on another system it fails with "recording isn't supported on this platform yet".
 
 ```lua
 local camera = Camera { width = "fill", height = "fill" }
@@ -3798,6 +3798,25 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | Signal | Description |
 |---|---|
 | `onError(self, message)` | `status` became `"denied"`, `"missing"`, `"busy"` or `"error"`. Without a handler an `"error"` is a script error, as the script's or the system's fault; the others, which every app meets, are a line in the log. |
+
+#### Recording in a browser
+
+The same Lua as [above](#camera) records there, by the browser's own `MediaRecorder`:
+
+- **The file is a download**, once the recording has ended, under the last part of `path` (its folder means nothing there); the browser may
+  ask its user about it, or number the name. `path` in the result is the download's name.
+- **It is an MP4 with H.264 and AAC where the browser writes one**, as Chrome does. Elsewhere it is a WebM (VP9 or VP8, and Opus): then
+  `format` is `"webm"` and the name ends in `.webm`, though the `path` asked for ends in `.mp4`. A WebM doesn't say in the file how long it
+  is, so some players show no length and seek badly; `duration` is right.
+- **It is in the browser's memory until it ends**, so a page that is closed, reloaded or crashes loses it. That makes it for minutes, not
+  hours: 30 MB a minute at `"medium"` and 1280 x 720 (30 pictures a second), 1.8 GB an hour. Chrome holds up to 2 GB of such data in memory on a computer and puts
+  more on the disk, up to a tenth of it; a phone gets a hundredth of its memory and 6% of its disk. Without room the future fails with "the browser
+  has no room for it". For long ones take `quality = "low"` or a smaller `resolution`.
+- **Mirrored** (as a webcam's or a front camera's preview is by itself) each picture is drawn once more before the browser encodes it, on the
+  page's thread: an app that is busy for long may lose pictures of the recording. `mirrored = false` records the camera's stream itself, without that.
+- **Another tab in front, or a minimized window**, ends it with `"off"`, and the download comes at once; the future settles when the page is
+  seen again. A phone that is turned changes the picture's size, which ends it with `"changed"`.
+- **The browser asks for the microphone** at the first `record()` with one; the camera stays on meanwhile.
 
 ### Microphone
 

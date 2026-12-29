@@ -1,6 +1,6 @@
-// Recording in a browser: MediaRecorder writes the camera's MediaStream, which web/recording.lib.js has, and the file is
-// a download. Here is the app's side: a camera::Recording for each, and what became of it. Compiled for the web alone;
-// elsewhere a camera's frames are in the app's memory, for the recorder (imlui.features.recording.recorder).
+// Recording in a browser: MediaRecorder writes the camera's MediaStream, which web/recording.lib.js has, and the file
+// is a download. Here is the app's side: a camera::Recording for each, and what became of it. Compiled for the web
+// alone; elsewhere a camera's frames are in the app's memory, for the recorder (imlui.features.recording.recorder).
 module;
 
 #include <emscripten/emscripten.h>
@@ -120,8 +120,8 @@ std::expected<std::shared_ptr<camera::Recording>, std::string> record(const came
                                                                       camera::RecordingPlan plan) {
     const int sound = plan.sound ? plan.sound->state().stream : 0;
     if (plan.sound && sound == 0) return std::unexpected{std::string{"the microphone has no stream to record"}};
-    const BitRates bits = bitRates(plan.quality, stream.width, stream.height,
-                                   stream.frameRate > 0 ? stream.frameRate : guessedRate);
+    const BitRates bits =
+        bitRates(plan.quality, stream.width, stream.height, stream.frameRate > 0 ? stream.frameRate : guessedRate);
     const std::string name = plan.path.substr(plan.path.find_last_of("/\\") + 1);
     const int number =
         imlui_web_recording_start(stream.number, sound, name.c_str(), plan.mirrored, bits.video, bits.sound);
@@ -160,8 +160,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_recording_resized(int recording) 
 
 /// The download was handed to the browser as `name`.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_recording_finished(int recording, char* name, char* format,
-                                                                  double duration, double size, int width,
-                                                                  int height) {
+                                                                  double duration, double size, int width, int height) {
     using namespace imlui::recording::backends::gui;
     std::string path = taken(name), type = taken(format);
     finish(recording, [&](Started& ended) -> std::expected<imlui::camera::RecordedVideo, std::string> {

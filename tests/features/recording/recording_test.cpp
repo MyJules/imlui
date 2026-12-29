@@ -8,6 +8,7 @@
 import std;
 
 import imlui.app.permissions;
+import imlui.features.audio.capture;
 import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
@@ -59,7 +60,7 @@ FakeCamera recorded(std::string id, Facing facing = Facing::Back) {
 /// A camera whose pictures never are in the app's memory, a browser's: it records itself.
 struct SelfRecorded {
     std::vector<std::string> paths{};
-    std::vector<bool> sound{};
+    std::vector<int> sound{}; ///< its stream's number, 0: none
     std::function<void(std::expected<RecordedVideo, std::string>)> finished{};
     std::string ended{};
     bool going = false;
@@ -97,6 +98,7 @@ public:
             [[nodiscard]] std::string cannotRecord() const override { return {}; }
             [[nodiscard]] std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan plan) override {
                 m_all.paths.push_back(plan.path);
+                m_all.sound.push_back(plan.sound ? plan.sound->state().stream : 0);
                 m_all.finished = std::move(plan.finished);
                 m_all.going = true;
                 return std::make_shared<SelfRecording>(m_all);
@@ -622,6 +624,7 @@ TEST_F(RecordingTest, WithThePlatformsEncoderAFileThatPlays) {
 
 TEST_F(RecordingTest, AStreamMayRecordItself) {
     setBackend(std::make_unique<SelfRecordingBackend>(browser));
+    microphones->with("m", [](FakeMicrophone& m) { m.stream = 7; });
     show();
     record();
     frames(2);
@@ -633,8 +636,9 @@ TEST_F(RecordingTest, AStreamMayRecordItself) {
     browser.finished(RecordedVideo{.path = browser.paths[0], .format = "webm", .duration = 2});
     ASSERT_TRUE(until("r"));
     check("r.format == 'webm' and r.duration == 2");
-    record();
-    frames(2);
+    record("{ microphone = 'default' }");
+    ASSERT_TRUE(until([&] { return browser.paths.size() == 2; }, "with sound"));
+    EXPECT_EQ(browser.sound, (std::vector{0, 7}));
     browser.finished(std::unexpected{"the browser gave up"});
     browser.going = false;
     ASSERT_TRUE(until("failed"));

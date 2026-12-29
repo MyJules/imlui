@@ -25,7 +25,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
 | [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 181 KB over `video` | Windows, Linux, Android, a browser | `video` |
 | [`microphone`](#microphone) | The `Microphone` element, a microphone that is on and how loud it is, and the list of microphones | 99 KB over `audio` | Windows, Linux, Android, a browser | `audio` |
-| [`recording`](#recording) | `camera:record()`: a `Camera`'s picture, with a microphone's sound, to an MP4 file | 171 KB over `camera` | Windows | `camera` |
+| [`recording`](#recording) | `camera:record()`: a `Camera`'s picture, with a microphone's sound, to an MP4 file | 171 KB over `camera` | Windows, a browser | `camera` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -606,10 +606,13 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES recording mic
 - **Without it** `camera:record()` and `camera:stopRecording()` raise "the recording feature isn't linked", with what to
   add, and `camera.recording` and `camera.recordedTime` aren't there: they read as `nil`. The editor knows the four only
   in a program that has the feature.
-- **On Windows so far.** Media Foundation writes H.264 and AAC with the system's own encoders, on the GPU where one does it (the log
+- **On Windows and in a browser so far.** On Windows Media Foundation writes H.264 and AAC with the system's own encoders, on the GPU where one does it (the log
   says which it is). Windows N has none until its user installs the Media Feature Pack. Elsewhere the feature links and
-  `record()` fails with "recording isn't supported on this platform yet": Android, Linux and the web are
+  `record()` fails with "recording isn't supported on this platform yet": Android and Linux are
   [to come](roadmap.md#video-and-camera).
+- **In a browser** its `MediaRecorder` writes the file, which is [a download](elements.md#recording-in-a-browser): an MP4 in Chrome,
+  a WebM in a browser that writes no H.264. It is kept in memory until it ends. Tried in Chrome with its made-up camera and microphone; Firefox
+  isn't tried, nor a phone's browser.
 - **A file is whole or not there**: it has another name until it is finished. When the app goes to the background, or ends,
   it waits a moment for that (2 and 5 seconds at most).
 

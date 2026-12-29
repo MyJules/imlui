@@ -5,7 +5,7 @@
 # need; video: the pictures' formats, and on Windows Media Foundation as its decoder loads it. No files and no Lua names
 # of its own: `camera:record()` in a program without it is an error of the camera's Lua part, which names it.
 imlui_feature(recording DEPENDS audio video camera
-              DESCRIPTION "camera:record(): a Camera's picture, with a microphone's sound, to an MP4 file (Windows)")
+              DESCRIPTION "camera:record(): a Camera's picture, with a microphone's sound, to an MP4 file (Windows, a browser)")
 
 # What writes the file (platform_encoder.cppm). Media Foundation's DLLs are loaded, as the video feature's decoder does
 # it: linked are its GUIDs and COM. (A feature without files is one target, without a `_core`.)

@@ -4328,7 +4328,8 @@ A microphone is asked for by its id (`MicrophoneUse`), a service turns it on onc
 - **With a camera's pictures**: `video::Frame::time` is on the camera's own clock (Media Foundation's or V4L2's, from the
   first picture on; Android's, which is another one per device). A recorder gives a second `CaptureClock` each picture's
   `time` as its `position` and `captureNow()` when it arrived; then both are on the steady clock. In a browser neither
-  comes to C++ for a recording: `MediaRecorder` takes the two streams.
+  comes to C++ for a recording: `MediaRecorder` takes the two streams. The way to the microphone's is a number,
+  `SoundCapture::State::stream`, of its `MediaStream` in `$imluiSoundStreams` (audio's `web/streams.lib.js`).
 - **The recording feature doesn't know this one**: audio has the way between them. `imlui.features.audio.capture`: `SoundCapture` (a
   microphone being turned on, `state()`, `listen(channels)`), `SoundFeed` (its `SoundBlock`s) and `soundCapturer()`, null in a
   program without this feature; `imlui.features.audio.capture_clock`: `captureNow()`, the clock sound is timed on
@@ -4461,6 +4462,7 @@ linked" error.
 | `imlui.features.recording.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)` |
 | `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `other_encoder.cpp` ("isn't supported on this platform yet") |
 | `imlui.features.recording.linked` | The entry, `imlui::recording::linkedFeature` |
+| `imlui.features.recording.backends.gui` | On the web alone: the browser's recordings, with `web/recording.lib.js`; `use()` sets the camera's `StreamRecorder` |
 
 - **Two ways to have a `Recording`**, by what the camera's `Stream` says (`tappable()`).
   - *Frames in memory* (`FrameStream`): the recorder. The camera's thread copies each frame as NV12,
@@ -4472,7 +4474,8 @@ linked" error.
     a second away from the pictures, so that an encoder that holds one stream back for the other isn't stuck.
   - *A stream that records itself* (a browser's, whose frames never are in C++): its `Stream` has `cannotRecord()` and
     `record(plan)` of its own and returns its own `Recording`; no recorder and no `Encoder`. It keeps `RecordingPlan`'s
-    promises: `finished` once with a file or a message, nothing left after `cancelled`.
+    promises: `finished` once with a file or a message, nothing left after `cancelled`. A browser program has no
+    recorder in it (`session.cppm`).
 - **Sound** comes from whoever captures it (`imlui.features.audio.capture`): the
   [microphone feature](#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone), if the program links
   it; without it a recording that asks for sound fails and names the feature.
@@ -4491,10 +4494,23 @@ linked" error.
     sound with one or two channels; a picture's `time` is to come out as it is, beginning at 0, the last seen until
     `finish(duration)`; what fails says why in words for the user. Its tests are there: `By/PlatformEncoderTest.*`
     reads its files again with the video feature's decoder.
-  - *The web*: `cannotRecord()` and `record()` of the browser's `Stream`, in the camera feature's `backends/gui/web.cpp`,
-    which has the camera's `MediaStream`. A virtual function is in every page that shows a camera, so what `MediaRecorder`
-    needs is to come from this feature (a JavaScript library of its own, `web/`, reached through a function it sets as
-    the program starts, as the microphone's is), with a few lines there.
+- **The web**: the browser's `Stream` asks `camera::streamRecorder()`, which this feature's `backends/gui.cppm` sets with the
+  window (`setStreamRecorder`), so a page that only shows a camera has nothing of it. `web/recording.lib.js` gives
+  `MediaRecorder` the camera's `MediaStream` (`$imluiCamera`) and the microphone's.
+  - *The type*: the first that `isTypeSupported` takes of `video/mp4;codecs="avc1,mp4a.40.2"`, `video/webm;codecs="vp9,opus"` and
+    `"vp8,opus"` (without sound the first codec alone). `avc1` without a profile is Constrained Baseline in Chrome, which
+    every H.264 encoder has; High would be a little better for its size, and fail where the encoder has none.
+  - *Mirrored*: a canvas that isn't in the page gets each picture flipped (`requestVideoFrameCallback`), and its `captureStream()` is
+    recorded. That is a draw and a copy back from the GPU for each picture, on the page's thread; encoded it is once either way.
+    While the page is seen it has the camera's rate; hidden, the recording has ended.
+  - *Memory*: `start(1000)` hands over pieces, `Blob`s, which the browser keeps outside the page's heap and moves to its disk; the file is a `Blob` made of
+    them, without a copy. Chrome gives an MP4's piece only every hundred pictures (a fragment, from one key picture to the next). The
+    last byte is read before the download, as a `Blob` that didn't fit fails only then.
+  - *The length*: Chrome's MP4 has it in its header. A WebM written in pieces doesn't (in one piece Chrome's would, at the cost of all of it in the page's
+    process); imlui doesn't write into the file. `duration` is what a muted `<video>` finds in the file, else the clock's.
+  - *The ends*: the element's and the service's come through `Recording::end()`. A camera's track that ended stops the recorder by itself, before
+    the app knows why: the file waits up to a second for the reason. The microphone's failure is looked for in `going()`; `resize` of the camera's
+    `<video>` is `Changed`. After `use(false)` what isn't finished still becomes a download.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

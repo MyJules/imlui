@@ -110,8 +110,9 @@ struct imlui::LuaFields<imlui::camera::RecordedVideo> {
     static constexpr std::string_view doc =
         "A finished recording, the value of the future `Camera`'s `record()` gives.";
     static constexpr std::tuple fields{
-        field("path", &T::path).doc("Where the file is."),
-        field("format", &T::format).doc("What the file is: `\"mp4\"`."),
+        field("path", &T::path).doc("Where the file is; in a browser the download's name."),
+        field("format", &T::format)
+            .doc("What the file is: `\"mp4\"`, or `\"webm\"` in a browser that writes no H.264."),
         field("duration", &T::duration).doc("Seconds."),
         field("size", &T::size).doc("Bytes."),
         field("width", &T::width).doc("The picture's width in pixels, upright."),
@@ -146,7 +147,8 @@ void RecordingCamera::declare(TypeBuilder<RecordingCamera>& type) {
             "Read-only: the seconds recorded so far; `0` until the first picture is in the recording, and without one.")
         .method("record", &RecordingCamera::record, {"path", "options"})
         .doc("Records a video to the file `path` (a full path that ends in `.mp4`, in a folder that is there; a file "
-             "of that name is replaced once the new one is whole) until `stopRecording()`: "
+             "of that name is replaced once the new one is whole; in a browser a download under the path's last part) "
+             "until `stopRecording()`: "
              "`camera:record(path, { microphone = \"default\" })`. The size and the rate are the stream's "
              "(`resolution`, `frameRate`). The future settles when the file is there; its value is a `RecordedVideo`: "
              "`path`, `format`, `duration`, `size`, `width`, `height`, `ended`, `message`. A recording doesn't keep "
