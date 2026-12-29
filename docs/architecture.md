@@ -2913,8 +2913,8 @@ skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `c
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
 `table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks), `keyhints`
 (`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi), `video`
-(the `Video` element, moving pictures from C++; it depends on another, `audio`), `camera` (the `Camera` element, on `video`) and `microphone` (the `Microphone`
-element, on `audio`); the [roadmap](roadmap.md) lists the next.
+(the `Video` element, moving pictures from C++; it depends on another, `audio`), `camera` (the `Camera` element, on `video`), `microphone` (the `Microphone`
+element, on `audio`) and `recording` (a `Camera` that records, on `camera`); the [roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
@@ -2945,7 +2945,8 @@ static initialization). Its Lua part, `imlui:/imlui/_features/<name>.lua`, runs 
 (only for a feature with `packages`: `native.features()` also returns which; `markdown` is C++ alone; files without a
 part, as `twemoji`'s, are no error),
 and uses the DSL's extension points: `dsl.tickHooks` (run at the start of each frame) and `dsl.callbackLists` (handler
-lists that a reload clears). Its editor definitions, `imlui:/definitions/features/<name>.lua`, are written as
+lists that a reload clears); `dsl.isLinked(feature)` and `dsl.notLinked(name, feature, level)` for what it has only with a
+feature it doesn't depend on (a `Camera`'s `record()`). Its editor definitions, `imlui:/definitions/features/<name>.lua`, are written as
 `feature_<name>.lua` by `--lua-defs`, and a stale one of an unlinked feature is removed.
 
 **An unlinked feature.** A feature declares its Lua functions (`imlui_feature(... NAMES notify cancelNotification
@@ -3921,8 +3922,7 @@ queue, the presenter, the drawing and the picture taken are what the [`Camera`](
 | `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `I422`, `I444`, `Yuy2`, `Bgra`, `Rgba`; `bits` of a sample, P010 being `Nv12` with 16; up to three `planes` with strides, `color`: `ColorMatrix`, range, `Transfer` and `peak`, `rotation`, `keepAlive`, which holds the memory). `StoredFrame`: one with its pixels, converted to RGBA or with its planes as they were. `rgbaBytes`, `displaySize` (for pixels that aren't square), `hdrPeak` |
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.planes` | The planes a layout has (`planeFormats`), and a frame kept with them: `copyPlanes`, `planesOf` |
-| `imlui.features.video.nv12` | `toNv12(frame, mirrored)`: a frame as an encoder takes it, NV12 at an even size in the colors a player expects of a file (`encodedColor`: BT.601, from 720 rows on BT.709, limited range), without RGB in between |
-| `imlui.features.video.windows_media` | On Windows: Media Foundation, loaded and started once, for the decoder and the camera's encoder |
+| `imlui.features.video.windows_media` | On Windows: Media Foundation, loaded and started once, for the decoder and the [recording feature](#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)'s encoder |
 | `imlui.features.video.color` | The numbers of the conversion, for the CPU and the shader alike: the matrices, PQ's curve, `ToneCurve`; `pictureShader` and its `shaderConstants(frame)` |
 | `imlui.features.video.picture_shader_code` | `shaders/picture.slang`, compiled: made by the target [`imlui_shaders`](development.md#shaders), not by hand |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
@@ -4329,7 +4329,7 @@ A microphone is asked for by its id (`MicrophoneUse`), a service turns it on onc
   first picture on; Android's, which is another one per device). A recorder gives a second `CaptureClock` each picture's
   `time` as its `position` and `captureNow()` when it arrived; then both are on the steady clock. In a browser neither
   comes to C++ for a recording: `MediaRecorder` takes the two streams.
-- **The camera doesn't know this feature**: audio has the way between them. `imlui.features.audio.capture`: `SoundCapture` (a
+- **The recording feature doesn't know this one**: audio has the way between them. `imlui.features.audio.capture`: `SoundCapture` (a
   microphone being turned on, `state()`, `listen(channels)`), `SoundFeed` (its `SoundBlock`s) and `soundCapturer()`, null in a
   program without this feature; `imlui.features.audio.capture_clock`: `captureNow()`, the clock sound is timed on
   (`steady_clock`), and `CaptureClock`: the time of a sample from how many came and when.
@@ -4367,12 +4367,7 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 | `imlui.features.camera.cameras` | The service: `setBackend`, `devices()`, `devicesVersion()`, `setForeground`, and `CameraUse`, a hold on a camera, which is on while there is one |
 | `imlui.features.camera.permission` | `permission()`: the app's one question for the `camera` permission (`imlui.app.permission_question`, the microphone's too), asked by itself, once |
 | `imlui.features.camera.camera` | The `Camera` element |
-| `imlui.features.camera.recording` | A recording, whoever makes it: `RecordingPlan` (path, quality, sound, `finished`), `Recording` (`end(EndedBy, message)`, `going`, `time`), `RecordedVideo`, `bitRates` |
-| `imlui.features.camera.recording_session` | `RecordingSession`: one from the element's `record()` to its future: waits for the microphone, and for a camera that went off while the user was asked |
-| `imlui.features.camera.recorder` | `startRecording`: a `Recording` of frames in memory, on a thread of its own; a `FrameTap` takes them from the `FrameSink`. `waitForRecordings`, `shutdownRecordings`, `setEncoderMaker` (tests) |
-| `imlui.features.camera.sound_track` | `SoundTrack`: sound without a gap made of blocks with times |
-| `imlui.features.camera.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)` |
-| `imlui.features.camera.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `other_encoder.cpp` ("isn't supported on this platform yet") |
+| `imlui.features.camera.recording` | What a camera has to do with a recording, in declarations alone: `RecordingPlan` (path, quality, sound, `finished`), `Recording` (`end(EndedBy, message)`, `going`, `time`), `RecordedVideo`, and `FrameTap`, which takes a camera's frames |
 | `imlui.features.camera.lua_functions` | `native.cameraDevices`, `cameraVersion`, and `cameraNone` for the UI tests' watch mode |
 | `imlui.features.camera.linked` | The entry, `imlui::camera::linkedFeature` |
 | `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `android.cpp`, `web.cpp` for a browser, `other.cpp` ("isn't supported on this platform yet") for the rest |
@@ -4391,31 +4386,11 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   `Stream` from its texture, as `Video` there), so `fillMode` has no part in it. `makePicture` converts, turns and then
   mirrors it on the pool. A camera that is `Running` may not have been drawn yet (`onStatusChanged` comes before the frame's
   rendering): the photo then is of the newest frame in the queue (`FrameQueue::newest`), or in a browser of the texture made for it.
-- **A recording** (`Camera::record`) goes through `CameraUse::record` to the camera's `Stream::record`, which gives a
-  `Recording`. There are two ways to have one.
-  - *Frames in memory* (`FrameStream`): `imlui.features.camera.recorder`. The camera's thread copies each frame as NV12,
-    mirrored if it is to be, into a queue of six, and goes on; a frame that finds it full is left out. The recording's thread takes them from there, reads the
-    microphone's blocks and gives both to the `Encoder`, which may take as long as it likes. The clock is the steady one: a
-    `CaptureClock` of the recording's own puts the camera's times on it, and sound has its own already. The first picture
-    after `open()` is 0. Sound is one unbroken track: a gap of more than 50 ms is silence, a drift of a sound card's clock is a
-    sample more or less in a block, and it is never more than half a second away from the pictures, so that an encoder that holds
-    one stream back for the other isn't stuck.
-  - *A stream that records itself* (a browser's, whose frames never are in C++): its `Stream` has `cannotRecord()` and
-    `record(plan)` of its own and returns its own `Recording`; no recorder and no `Encoder`. It keeps `RecordingPlan`'s promises:
-    `finished` once with a file or a message, nothing left after `cancelled`.
-  - *It ends once*, by whoever says so first (`EndedBy`): the element (stopped, off, another device), the service
-    (`SharedCamera::closeStream`: another format, a failure, the background), the recorder (another size, the sound's
-    end). What waited is still written, then `finish()`, and `<path>.partial` gets its name. After an error the partial file is
-    removed. `Backend::setForeground(false)` waits 2 s for files to be finished, as Android may stop the app afterwards,
-    and the window's end 5 s.
-  - *Media Foundation*: `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` has it take the GPU's encoder; what that refuses is opened
-    again in software. No B pictures: with them Windows' software encoder has the first picture start a frame late, and the
-    file doesn't say so. The turn is the video track's matrix (`MF_MT_VIDEO_ROTATION`), so no pixel is turned.
-  - *Another platform's encoder*: a unit in `platform/` with `platformEncoder()`, chosen in the feature's `CMakeLists.txt`.
-    It says at once, without opening anything, when there is none; `open()` writes to the path it gets (which doesn't end in
-    `.mp4`), at the plan's size, bit rates and `rotation`, 48 kHz sound with one or two channels; a picture's `time` is to come out as it is,
-    beginning at 0, the last seen until `finish(duration)`; what fails says why in words for the user. Its tests are there:
-    `By/PlatformEncoderTest.*` reads its files again with the video feature's decoder.
+- **A recording is another feature's** ([Recording](#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)),
+  which this one doesn't know. What it has for it, and what every preview carries, is little: `Stream::tappable`/`tap` (a
+  `FrameSink` gives each frame to its `FrameTap`s) and `Stream::cannotRecord`/`record` (for a stream that records itself),
+  `CameraUse::stream`/`endWithStream`, the list of a stream's recordings, which `SharedCamera::closeStream` ends before
+  the stream goes, and the element's `leaving(why, message)`, called when its camera goes off or becomes another.
 - **What fails.** `Busy` and `Unplugged` are tried again every 2 s, all of them when the list of cameras changes. A camera
   that gives no picture for 10 s after it was turned on is an error.
 - **Windows and Linux: SDL's drivers without SDL's camera subsystem.** `external/imlui_sdl_camera.c` includes SDL's
@@ -4466,6 +4441,60 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   made-up device (`tests/features/camera/made_up_device.c`, in place of the calls that make one); the
   platform's `Backend` comes with a window alone, a UI test in one calls `native.cameraNone()` first, and
   `IMLUI_CAMERA=none` shuts it out of any program.
+
+### Recording feature (`src/imlui/features/recording/`, target `imlui::feature_recording`)
+
+Linked only by a program that names `recording` in its `FEATURES`, with `camera` (and so `video` and `audio`). It has no
+files and no Lua names of its own: its `registerTypes`, which runs after the camera feature's, registers `RecordingCamera`,
+derived from `camera::Camera`, as `Camera`. So the element, its editor definitions and `RecordedVideo` have `record()` only
+in a program with the feature; in one without it the camera's Lua part gives a `Camera` the two methods as the "isn't
+linked" error.
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.recording.recording_camera` | `RecordingCamera`: `record`, `stopRecording`, `recording`, `recordedTime`, and what they take and give in Lua |
+| `imlui.features.recording.session` | `RecordingSession`: one from the element's `record()` to its future: waits for the microphone, and for a camera that went off while the user was asked. `cannotRecord(use)` |
+| `imlui.features.recording.recorder` | `startRecording`: a `Recording` of frames in memory, on a thread of its own, and the `FrameTap` that takes them. `waitForRecordings`, `shutdownRecordings`, `setEncoderMaker` (tests) |
+| `imlui.features.recording.sound_track` | `SoundTrack`: sound without a gap made of blocks with times |
+| `imlui.features.recording.nv12` | `toNv12(frame, mirrored)`: a frame as an encoder takes it, NV12 at an even size in the colors a player expects of a file (`encodedColor`: BT.601, from 720 rows on BT.709, limited range), without RGB in between |
+| `imlui.features.recording.bit_rates` | `bitRates(quality, width, height, frameRate)` |
+| `imlui.features.recording.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)` |
+| `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `other_encoder.cpp` ("isn't supported on this platform yet") |
+| `imlui.features.recording.linked` | The entry, `imlui::recording::linkedFeature` |
+
+- **Two ways to have a `Recording`**, by what the camera's `Stream` says (`tappable()`).
+  - *Frames in memory* (`FrameStream`): the recorder. The camera's thread copies each frame as NV12,
+    mirrored if it is to be, into a queue of six, and goes on; a frame that finds it full is left out. The recording's
+    thread takes them from there, reads the microphone's blocks and gives both to the `Encoder`, which may take as long as
+    it likes. The clock is the steady one: a `CaptureClock` of the recording's own puts the camera's times on it, and
+    sound has its own already. The first picture after `open()` is 0. Sound is one unbroken track: a gap of more than
+    50 ms is silence, a drift of a sound card's clock is a sample more or less in a block, and it is never more than half
+    a second away from the pictures, so that an encoder that holds one stream back for the other isn't stuck.
+  - *A stream that records itself* (a browser's, whose frames never are in C++): its `Stream` has `cannotRecord()` and
+    `record(plan)` of its own and returns its own `Recording`; no recorder and no `Encoder`. It keeps `RecordingPlan`'s
+    promises: `finished` once with a file or a message, nothing left after `cancelled`.
+- **Sound** comes from whoever captures it (`imlui.features.audio.capture`): the
+  [microphone feature](#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone), if the program links
+  it; without it a recording that asks for sound fails and names the feature.
+- **It ends once**, by whoever says so first (`EndedBy`): the element (stopped, off, another device), the camera service
+  (another format, a failure, the background), the recorder (another size, the sound's end). What waited is still written,
+  then `finish()`, and `<path>.partial` gets its name. After an error the partial file is removed. The feature's
+  `foreground` hook turns the cameras off and waits 2 s for files to be finished, as Android may stop the app afterwards;
+  its `shutdown` waits 5 s.
+- **Media Foundation**: `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` has it take the GPU's encoder; what that refuses is
+  opened again in software. No B pictures: with them Windows' software encoder has the first picture start a frame late,
+  and the file doesn't say so. The turn is the video track's matrix (`MF_MT_VIDEO_ROTATION`), so no pixel is turned.
+- **Where a new platform's goes.**
+  - *Android and Linux* (frames in memory): a unit in this feature's `platform/` with `platformEncoder()`, chosen in its
+    `CMakeLists.txt`, with the libraries it links there. It says at once, without opening anything, when there is none;
+    `open()` writes to the path it gets (which doesn't end in `.mp4`), at the plan's size, bit rates and `rotation`, 48 kHz
+    sound with one or two channels; a picture's `time` is to come out as it is, beginning at 0, the last seen until
+    `finish(duration)`; what fails says why in words for the user. Its tests are there: `By/PlatformEncoderTest.*`
+    reads its files again with the video feature's decoder.
+  - *The web*: `cannotRecord()` and `record()` of the browser's `Stream`, in the camera feature's `backends/gui/web.cpp`,
+    which has the camera's `MediaStream`. A virtual function is in every page that shows a camera, so what `MediaRecorder`
+    needs is to come from this feature (a JavaScript library of its own, `web/`, reached through a function it sets as
+    the program starts, as the microphone's is), with a few lines there.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

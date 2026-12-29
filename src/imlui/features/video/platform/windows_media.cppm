@@ -1,4 +1,4 @@
-// Media Foundation, for what decodes with it (platform/windows.cpp) and what encodes (the camera feature's
+// Media Foundation, for what decodes with it (platform/windows.cpp) and what encodes (the recording feature's
 // platform/windows_encoder.cpp): its two DLLs, loaded the first time they are asked for and not linked, since Windows N
 // has neither until its user installs the Media Feature Pack and an app must start there, and its one start in the
 // program. No Windows header here: the callers know the functions' types.

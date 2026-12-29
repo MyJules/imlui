@@ -1267,8 +1267,9 @@ Some parts of imlui are **features** that a program links only when its build na
 [`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)), `colorpicker`
 ([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`), `docking` (`DockSpace`, and
 `ApplicationWindow { docking = true }`), `video` ([`Video`](elements.md#video), with `audio`), `camera`
-([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`) and `microphone`
-([`Microphone`](elements.md#microphone), [`microphones()`](#microphones), with `audio`).
+([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`), `microphone`
+([`Microphone`](elements.md#microphone), [`microphones()`](#microphones), with `audio`) and `recording` (a `Camera`'s
+[`record()`](elements.md#camera), with `camera`).
 
 | Function | Description |
 |---|---|

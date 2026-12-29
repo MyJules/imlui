@@ -3590,7 +3590,7 @@ Column {
 A camera's live picture as an element, drawn like a [`Video`](#video)'s. Part of the `camera`
 [feature](features.md#camera), which brings `video` and `audio`: a program has it when its build names `FEATURES
 camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows, Linux, Android and in a
-browser**; its recordings on Windows [so far](roadmap.md#video-and-camera).
+browser**. Its `record()` is a feature of its own, [`recording`](features.md#recording).
 
 ```lua
 local camera = Camera { "front", width = "fill", height = "fill", fillMode = "crop", rounding = 16 }
@@ -3704,8 +3704,11 @@ Column {
   `onStatusChanged = function(self, status) if status == "running" then ... end end`. The first pictures of many
   webcams are dark, so waiting a second longer is worth it. The `Picture` stays when the camera goes off.
 
-**`record(path, options?)` records a video**, until `stopRecording()`: a future of what became of it. **On Windows so
-far**; elsewhere it fails with "recording isn't supported on this platform yet".
+**`record(path, options?)` records a video**, until `stopRecording()`: a future of what became of it. It is part of the
+`recording` [feature](features.md#recording), which brings `camera`: a program has it when its build names `FEATURES
+recording`. Elsewhere `record()` and `stopRecording()` raise "the recording feature isn't linked", and `recording` and
+`recordedTime` are `nil`. **On Windows so far**; on another system it fails with "recording isn't supported on this
+platform yet".
 
 ```lua
 local camera = Camera { width = "fill", height = "fill" }
@@ -3744,8 +3747,8 @@ Column {
 - **Meanwhile** `recording` is `true`, from the call on, and `recordedTime` counts the seconds that are in it. The preview goes on,
   and `capture()` takes photos.
 - **Sound** is recorded when `microphone` names one, in the words of a [`Microphone`](#microphone)'s `device`:
-  `"default"` or an `id` of [`microphones()`](lua-api.md#microphones). It needs `FEATURES camera microphone` and
-  `microphone` in the app's `PERMISSIONS`; without the feature the call fails and says so. The microphone is on for the
+  `"default"` or an `id` of [`microphones()`](lua-api.md#microphones). It needs `FEATURES recording microphone` and
+  `microphone` in the app's `PERMISSIONS`; without the `microphone` feature the call fails and says so. The microphone is on for the
   recording alone, and the user is asked for it then: the recording begins once they answered, and fails if they refuse
   (call it again without `microphone` for one without sound).
 - **`quality`** is `"low"`, `"medium"` (as it is) or `"high"`: about 2, 4 or 8 million bits a second at 1280 x 720 and 30 pictures a
@@ -3786,11 +3789,11 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `currentDevice` | string, read-only | `""` | The `id` of the camera that is on. |
 | `videoWidth`, `videoHeight` | integer, read-only | `0` | The picture's pixels, upright; `0` without one. |
 | `videoFrameRate` | number, read-only | `0` | The pictures a second the camera says it gives; `0` when it doesn't say. |
-| `recording` | bool, read-only | `false` | A `record()` goes on. |
-| `recordedTime` | number, read-only | `0` | The seconds recorded so far; `0` when it doesn't record. |
+| `recording` | bool, read-only | `false` | A `record()` goes on. With the `recording` feature. |
+| `recordedTime` | number, read-only | `0` | The seconds recorded so far; `0` when it doesn't record. With the `recording` feature. |
 
 **Methods:** `capture(options?)` (above): `mirrored`, `true` or `false`; left out, as the picture is shown.
-`record(path, options?)` (above): `microphone`, `quality`, `mirrored`. `stopRecording()` ends it; without one it does nothing.
+`record(path, options?)` (above): `microphone`, `quality`, `mirrored`. `stopRecording()` ends it; without one it does nothing. Both with the `recording` feature.
 
 | Signal | Description |
 |---|---|

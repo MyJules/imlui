@@ -1,6 +1,6 @@
 // What a feature that records takes sound from, without knowing the one that has it: the microphone feature is linked
 // only when an app names it, so it says here how a microphone is turned on for a recording (setSoundCapturer(), as the
-// program starts), and the camera feature looks whether anybody did (soundCapturer()).
+// program starts), and the recording feature looks whether anybody did (soundCapturer()).
 export module imlui.features.audio.capture;
 
 import std;
