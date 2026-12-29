@@ -220,16 +220,20 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **A phone that gives silence** because another app has the microphone: Android tells it
      (`AudioRecordingCallback`), imlui doesn't ask.
 9. **Recording**, a feature of its own (`recording`, on `camera`): video with sound to MP4 through the system's encoders.
-   Done on Windows ([changelog](changelog.md),
+   Done on Windows and Android ([changelog](changelog.md),
    [Architecture](architecture.md#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)): [`Camera`](elements.md#camera)'s
    `record()`, and all of it that isn't a system's. Tried with made-up cameras and microphones, the GPU's encoder and the software one. Not
    tried: a real camera and microphone (whether sound and picture are together there), an hour, a full disk, an Intel, AMD or
    Qualcomm GPU, Windows N. Left:
-   - **Android** (`MediaCodec` and `MediaMuxer`), **Linux** (the system's FFmpeg) and **the web** (`MediaRecorder`,
+   - **Linux** (the system's FFmpeg) and **the web** (`MediaRecorder`,
      with a way to the microphone's own `MediaStream`): `record()` fails there with a message.
+   - **Android on a phone**: tried on the emulators only (Android 10 and 16), whose encoders are in software. Not tried: a
+     device's own encoder, its layouts and sizes, a real camera's and microphone's sync, 4 GB, an hour. A
+     surface as the encoder's input would save a copy of each picture, not more: worth it only if a phone leaves pictures out.
    - **Pausing a recording**, if it is asked for.
 10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
-    web.
+    web. With it a `content://` address (Android's `pickSaveFile`) for `Picture:save` and `Camera:record`, neither of
+    which takes one: a recording would be copied there once it is whole.
 11. **Zoom, flash and focus**: imlui's own camera code on Android; on the desktop zoom is a crop.
 
 Whatever is built, real phones and real webcams stay unverified until one is tried: the emulator's camera and a

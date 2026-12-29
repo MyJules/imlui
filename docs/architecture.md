@@ -4459,7 +4459,9 @@ linked" error.
 | `imlui.features.recording.nv12` | `toNv12(frame, mirrored)`: a frame as an encoder takes it, NV12 at an even size in the colors a player expects of a file (`encodedColor`: BT.601, from 720 rows on BT.709, limited range), without RGB in between |
 | `imlui.features.recording.bit_rates` | `bitRates(quality, width, height, frameRate)` |
 | `imlui.features.recording.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)` |
-| `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `other_encoder.cpp` ("isn't supported on this platform yet") |
+| `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `android_encoder.cpp` (the NDK's codecs and muxer), `other_encoder.cpp` ("isn't supported on this platform yet") |
+| `imlui.features.recording.codec_input` | `fillCodecInput(frame, layout, buffer)`: an NV12 picture into an Android encoder's buffer, in the layout the codec says it has (the video feature's `codecPicture`). Tested on every machine |
+| `imlui.features.recording.whole_mp4` | `isWholeMp4(size, read)`: whether a written file is all there, by its outermost boxes, for a muxer that doesn't say that a write failed |
 | `imlui.features.recording.linked` | The entry, `imlui::recording::linkedFeature` |
 
 - **Two ways to have a `Recording`**, by what the camera's `Stream` says (`tappable()`).
@@ -4484,12 +4486,26 @@ linked" error.
 - **Media Foundation**: `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` has it take the GPU's encoder; what that refuses is
   opened again in software. No B pictures: with them Windows' software encoder has the first picture start a frame late,
   and the file doesn't say so. The turn is the video track's matrix (`MF_MT_VIDEO_ROTATION`), so no pixel is turned.
+- **Android** (`AMediaCodec`, `AMediaMuxer`; no Java), all on the recording's thread.
+  - *The encoder* is the device's (`createEncoderByType`), then Android's own in software; each is asked for interleaved
+    chroma, for planes, then for what it chooses itself ("flexible"). The first that takes the size and says how its
+    buffer lies (`getInputFormat`: stride, slice height) is used. None takes it: an error; the size is never changed.
+  - *The muxer* starts once both encoders told their formats; what one gave before waits in memory, half a second of it
+    at most, as the recorder keeps the two together. An empty last sample says how long the last picture is seen; Android 10's
+    muxer ignores it and repeats the step before.
+  - *Sound* is encoded by Android's own AAC encoder, whose first two packets only prime a decoder. Neither it nor the muxer
+    says so, and all the sound would be 43 ms late: they are left out, and the others' times are counted.
+  - *A full disk*: Android 10's muxer doesn't check its writes, so the file's boxes are looked at in the end.
+  - *4 GB* is where the muxer stops writing (32-bit offsets, and the NDK can't ask for others). `Encoder::full()` says so before,
+    and the recorder ends the recording with its file.
+  - *In the background* the file took 0.3 s on an idle emulator, camera included. Where it takes longer than the hook's 2 s, the thread
+    goes on for as long as Android lets the app run: 21 s later on an emulator starved of the processor, whole.
 - **Where a new platform's goes.**
-  - *Android and Linux* (frames in memory): a unit in this feature's `platform/` with `platformEncoder()`, chosen in its
+  - *Linux* (frames in memory): a unit in this feature's `platform/` with `platformEncoder()`, chosen in its
     `CMakeLists.txt`, with the libraries it links there. It says at once, without opening anything, when there is none;
     `open()` writes to the path it gets (which doesn't end in `.mp4`), at the plan's size, bit rates and `rotation`, 48 kHz
     sound with one or two channels; a picture's `time` is to come out as it is, beginning at 0, the last seen until
-    `finish(duration)`; what fails says why in words for the user. Its tests are there: `By/PlatformEncoderTest.*`
+    `finish(duration)`; `full()` where a file can't get larger; what fails says why in words for the user. Its tests are there: `By/PlatformEncoderTest.*`
     reads its files again with the video feature's decoder.
   - *The web*: `cannotRecord()` and `record()` of the browser's `Stream`, in the camera feature's `backends/gui/web.cpp`,
     which has the camera's `MediaStream`. A virtual function is in every page that shows a camera, so what `MediaRecorder`

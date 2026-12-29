@@ -1030,6 +1030,13 @@ adb push lua.tar /data/local/tmp/imlui/
 adb shell "cd /data/local/tmp/imlui/E:/imlui && tar xf ../../lua.tar"
 ```
 
+The recording feature's tests are `imlui_feature_recording_tests`, whose `By/PlatformEncoderTest.*` run the device's
+encoders and need no files, and `imlui_recording_sound_tests`, which run Lua. On Android 10 run
+`By/PlatformEncoderTest.*` one test at a time (a loop over `--gtest_list_tests`): the system's extractor, which reads the
+recorded files again, calls back into the program, and one without Java has no thread for that. After some files it
+waits forever, and so does every program after it until `media.extractor` is killed (as root). An app has the thread. A
+full disk is tried with `TMPDIR` in a small `tmpfs` (as root).
+
 A test that reads the log takes it with `imlui.test.log_capture`: on Android it goes to logcat, not to stderr. With
 several devices `adb -s <serial>` picks one.
 
@@ -1050,8 +1057,9 @@ build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4 soun
 The photo is two files, a PNG or JPEG by the name's end: `me.jpg` as shown (a webcam's is mirrored) and `me-unmirrored.jpg`.
 A recording ends the program when its file is finished; the log says how long and large it is and whether the GPU encoded it.
 
-For Android it is an app, with a button for each camera and one that takes
-a photo, saved in the same two ways in the app's storage folder (the log says where). An emulator's own cameras are named when it starts, so that it
+For Android it is an app, with a button for each camera, one that takes
+a photo, saved in the same two ways in the app's storage folder (the log says where), and two that record a video there,
+without sound and with it. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
 
