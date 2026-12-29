@@ -1201,6 +1201,9 @@ Box { height = "fill", ListView { ... },                                -- a flo
       IconButton { icon = "add", variant = "filled", anchor = "bottomRight", margin = 16 } }
 ```
 
+**A child larger than the box** makes the box as large, as it does a `Column`: `Box { width = 44, height = 44,
+IconButton { "settings" } }` is 48 x 48 when the button's touch target is, and is placed as that by what it is in.
+
 Overlapping children are hit in drawing order: the topmost takes the mouse. Two children inside the *same* layer that
 overlap follow ImGui's rule instead (the first one submitted is hovered).
 

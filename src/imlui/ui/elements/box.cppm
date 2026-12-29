@@ -55,6 +55,9 @@ enum class Anchor { TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bot
 struct BoxPlacement {
     Anchor anchor = Anchor::TopLeft;
     float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f; ///< pixels
+
+    /// A negative margin: what of the child is past the box doesn't count for the box's size.
+    [[nodiscard]] bool overhangs() const { return left < 0.0f || top < 0.0f || right < 0.0f || bottom < 0.0f; }
 };
 
 /// Children layered over each other, each placed by its `anchor` and margins.
@@ -72,7 +75,7 @@ public:
 
     void render(Frame& frame) override;
     /// Its width (the available width unless set), and its height: fixed, or the tallest child with its margins when
-    /// every visual child has an intrinsic size. None for a fill height.
+    /// every visual child has an intrinsic size; as large as a child that is larger. None for a fill height.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
 private:
@@ -212,7 +215,7 @@ void Box::render(Frame& frame) {
         }
         const bool inlineLayer = std::exchange(inlineFree, false);
         const BoxPlacement p = placementOf(frame, c.node());
-        const ContentExtentGuard keepExtent{p.left < 0.0f || p.top < 0.0f || p.right < 0.0f || p.bottom < 0.0f};
+        const ContentExtentGuard keepExtent{p.overhangs()};
         const float areaX = start.x + p.left, areaY = start.y + p.top;
         const float areaW = std::max(0.0f, boxW - p.left - p.right);
         // Without a height of its own, the area has no bottom: a fill height inside reaches the window's (less the
@@ -302,21 +305,22 @@ std::optional<ImVec2> Box::intrinsicSize(const Frame& frame, float maxWidth) {
     const float top = std::trunc(in.top);
     const float boxW = std::max(0.0f, frame.widthIn(maxWidth, 0.0f) - in.left - in.right);
     float boxH = std::max(0.0f, hp - top - in.bottom);
+    ImVec2 reach{0.0f, 0.0f}; // of the children: one larger than the box counts in full, as where it renders
     bool known = true;
-    if (hp == 0.0f) {
-        frame.forEachChild([&](Frame::Child& c) {
-            if (!c.isVisual() || !known) return;
-            const BoxPlacement p = placementOf(frame, c.node());
-            const std::optional<ImVec2> s = c.intrinsicSize(std::max(0.0f, boxW - p.left - p.right));
-            if (!s) {
-                known = false;
-                return;
-            }
-            boxH = std::max(boxH, s->y + p.top + p.bottom);
-        });
-    }
+    frame.forEachChild([&](Frame::Child& c) {
+        if (!c.isVisual() || !known) return;
+        const BoxPlacement p = placementOf(frame, c.node());
+        const std::optional<ImVec2> s = c.intrinsicSize(std::max(0.0f, boxW - p.left - p.right));
+        if (!s) {
+            known = hp != 0.0f; // only a box as tall as its children needs them all
+            return;
+        }
+        if (hp == 0.0f) boxH = std::max(boxH, s->y + p.top + p.bottom);
+        if (!p.overhangs()) reach = {std::max(reach.x, p.left + s->x), std::max(reach.y, p.top + s->y)};
+    });
     if (!known) return std::nullopt;
-    return ImVec2{std::max(1.0f, in.left + boxW + in.right), std::max(1.0f, top + boxH + in.bottom)};
+    return ImVec2{std::max({1.0f, in.left + boxW + in.right, in.left + reach.x}),
+                  std::max({1.0f, top + boxH + in.bottom, top + reach.y})};
 }
 
 } // namespace imlui

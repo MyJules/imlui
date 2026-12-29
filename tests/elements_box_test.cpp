@@ -294,6 +294,22 @@ TEST_F(BoxTest, ALayersRoundedWindowDoesntGrowTheBox) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// And the box is placed as that large: one of 44 dp around a button's 48 dp touch target was placed by its 44, 4 dp too
+// far right, and asked for frames until the layout gave up on it.
+TEST_F(BoxTest, ABoxSmallerThanItsChildIsPlacedInFull) {
+    for (const std::string_view first : {"", "Probe { w = 5, h = 5, intrinsic = true },"}) {
+        SCOPED_TRACE(first);
+        run(std::format(R"(
+            root = Last {{ id = "outer", Box {{ width = 300, height = 200,
+                Box {{ width = 44, height = 44, anchor = "bottomRight", margin = 12, {}
+                    Probe {{ id = "target", w = 48, h = 48, intrinsic = true }} }} }} }})",
+                        first));
+        EXPECT_LE(renderWhileRequested("root"), 2);
+        EXPECT_FLOAT_EQ(probe("target").pos().x, lastMin("outer").x + 300.0f - 12.0f - 48.0f);
+        EXPECT_FLOAT_EQ(probe("target").pos().y, lastMin("outer").y + 200.0f - 12.0f - 48.0f);
+    }
+}
+
 // A layer past the box's edge takes the mouse where it overhangs (inside the window's clip).
 TEST_F(BoxTest, AnOverhangingLayerIsClickedWhereItOverhangs) {
     run(R"(
