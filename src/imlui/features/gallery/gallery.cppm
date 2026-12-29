@@ -29,8 +29,9 @@ using Source = std::variant<SourceFile, std::string>;
 /// What a file's name says it is, by its ending in any case; nullopt: neither.
 [[nodiscard]] std::optional<Kind> kindOf(std::string_view name);
 
-/// On: nothing goes to the user's gallery, what is saved is only noted (UI tests). Off: and what was noted is forgotten.
-void setInjected(bool on);
+/// What is saved goes to `folder` (a full path), in its `Pictures` and `Videos`, not to the user's gallery, and is noted
+/// (UI tests). Empty: to the user's again, and what was noted is forgotten.
+void setInjected(const std::filesystem::path& folder);
 struct SavedItem {
     GalleryItem item{};
     std::uint64_t size = 0; ///< bytes
@@ -67,44 +68,14 @@ constexpr std::size_t pieceBytes = std::size_t{1} << 20;
 
 /// The gallery of a UI test.
 struct Injected {
-    std::mutex mutex;
+    fs::path folder{};
+    std::mutex mutex{};
     std::vector<SavedItem> items{};
 };
 std::shared_ptr<Injected>& injected() {
     static std::shared_ptr<Injected> current; // the main thread's; a save keeps the one it began with
     return current;
 }
-
-class InjectedWriter final : public ItemWriter {
-public:
-    InjectedWriter(std::shared_ptr<Injected> gallery, NewItem item)
-        : m_gallery{std::move(gallery)}, m_item{std::move(item)} {}
-
-    std::string write(std::string_view bytes) override {
-        m_size += bytes.size();
-        return {};
-    }
-    std::expected<GalleryItem, std::string> finish() override {
-        const std::scoped_lock lock{m_gallery->mutex};
-        const auto pathOf = [&](const std::string& name) {
-            return std::format("/gallery/{}/{}{}{}", m_item.kind == Kind::Picture ? "Pictures" : "Videos", m_item.album,
-                               m_item.album.empty() ? "" : "/", name);
-        };
-        std::string name = m_item.name;
-        for (int number = 2; std::ranges::contains(m_gallery->items, pathOf(name),
-                                                   [](const SavedItem& saved) { return saved.item.path; });
-             ++number)
-            name = numberedName(m_item.name, number);
-        GalleryItem item{.path = pathOf(name), .name = name, .album = m_item.album};
-        m_gallery->items.push_back({.item = item, .size = m_size});
-        return item;
-    }
-
-private:
-    std::shared_ptr<Injected> m_gallery;
-    NewItem m_item;
-    std::uint64_t m_size = 0;
-};
 
 using Outcome = std::expected<GalleryItem, std::string>;
 
@@ -129,16 +100,20 @@ std::optional<Outcome> copyFile(std::ifstream& in, std::uint64_t size, ItemWrite
 /// On a worker thread. Nothing when it was cancelled.
 std::optional<Outcome> save(NewItem& item, const Source& source, const std::shared_ptr<Injected>& noted,
                             const std::function<bool()>& cancelled, const std::function<void(double)>& progress) {
-    const auto begin = [&]() -> std::expected<std::unique_ptr<ItemWriter>, std::string> {
-        if (noted) return std::make_unique<InjectedWriter>(noted, item);
-        return makeItem(item);
+    if (noted) item.testFolder = noted->folder;
+    const auto note = [&](const Outcome& outcome, std::uint64_t size) {
+        if (!noted || !outcome) return;
+        const std::scoped_lock lock{noted->mutex};
+        noted->items.push_back({.item = *outcome, .size = size});
     };
     if (const auto* const bytes = std::get_if<std::string>(&source)) {
-        auto writer = begin();
+        auto writer = makeItem(item);
         if (!writer) return std::unexpected{std::move(writer.error())};
         if (std::string error = (*writer)->write(*bytes); !error.empty()) return std::unexpected{std::move(error)};
         if (cancelled()) return std::nullopt;
-        return (*writer)->finish();
+        Outcome outcome = (*writer)->finish();
+        note(outcome, bytes->size());
+        return outcome;
     }
 
     const SourceFile& file = std::get<SourceFile>(source);
@@ -152,10 +127,11 @@ std::optional<Outcome> save(NewItem& item, const Source& source, const std::shar
         if (std::optional<GalleryItem> moved = moveIn(file.path, item)) return std::move(*moved);
     std::ifstream in{file.path, std::ios::binary};
     if (!in) return std::unexpected{std::string{"the file can't be read"}};
-    auto writer = begin();
+    auto writer = makeItem(item);
     if (!writer) return std::unexpected{std::move(writer.error())};
     std::optional<Outcome> outcome = copyFile(in, size, **writer, cancelled, progress);
     in.close();
+    if (outcome) note(*outcome, size);
     // One that can't be removed stays where the app has it: the user has theirs.
     if (file.move && !noted && outcome && *outcome) fs::remove(file.path, ec);
     return outcome;
@@ -200,7 +176,9 @@ std::optional<Kind> kindOf(std::string_view name) {
     return std::nullopt;
 }
 
-void setInjected(bool on) { injected() = on ? std::make_shared<Injected>() : nullptr; }
+void setInjected(const std::filesystem::path& folder) {
+    injected() = folder.empty() ? nullptr : std::make_shared<Injected>(folder);
+}
 
 std::vector<SavedItem> injectedItems() {
     if (!injected()) return {};

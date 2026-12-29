@@ -33,5 +33,5 @@ ui.saveToGallery = saveToGallery
 ---@field galleryProblem fun(name: string, album?: string): string? What is wrong with a name and an album, nil when nothing.
 ---@field saveFileToGallery fun(path: string, move: boolean, name: string, album?: string): Future<GalleryItem>?, string? Backs `saveToGallery()`: nil and the message for a bad argument. `album`: nil for the app's name, `""` for none.
 ---@field savePictureToGallery fun(bytes: string, name: string, album?: string): Future<GalleryItem>?, string? The same for a picture's encoded bytes.
----@field injectGallery fun(on: boolean) What is saved goes nowhere and is only noted (UI tests); false or a new Lua state: the user's gallery again.
----@field savedToGallery fun(): { path: string, name: string, album: string, size: integer }[] What was noted since `injectGallery(true)`, the first one first.
+---@field injectGallery fun(folder: string|false) What is saved goes to this folder (a full path) and is noted (UI tests: one of the test's); false or a new Lua state: the user's gallery again.
+---@field savedToGallery fun(): { path: string, name: string, album: string, size: integer }[] What was noted since `injectGallery(folder)`, the first one first.

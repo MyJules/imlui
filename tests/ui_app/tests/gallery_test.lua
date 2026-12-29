@@ -1,6 +1,6 @@
--- saveToGallery() in a test: nothing goes to the user's gallery (the runner's native.injectGallery(true)), it is only
--- noted, in watch mode too.
-test("what is saved to the gallery is only noted", function(t)
+-- saveToGallery() in a test: nothing goes to the user's gallery (the runner's native.injectGallery) but to a
+-- temporary folder, in watch mode too.
+test("what is saved to the gallery is the test's own", function(t)
     expect(native.savedToGallery()):eq({})
     expect(ui.storage.write("cat.png", "a cat")):eq(true)
     local item
@@ -11,8 +11,9 @@ test("what is saved to the gallery is only noted", function(t)
     expect(item.name):eq(os.date("IMG_%Y%m%d_") .. item.name:match("%d+%.png$")) -- the test's own date
     expect(item.album):eq("ui_test_app")
     expect(native.savedToGallery()):eq({
-        { path = "/gallery/Pictures/ui_test_app/" .. item.name, name = item.name, album = "ui_test_app", size = 5 },
+        { path = item.path, name = item.name, album = "ui_test_app", size = 5 },
     })
+    expect(readFile(item.path)):eq("a cat")
     expect(ui.storage.exists("cat.png")):eq(true)
 end)
 

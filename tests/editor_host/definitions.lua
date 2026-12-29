@@ -59,6 +59,7 @@ function __uitest_host:realTime() end
 ---@field shownHeight number
 ---@field platform string `--platform`; "" for none.
 ---@field language string `--language`; "" for none.
+---@field gallery string The folder in place of the user's gallery.
 __uitest_watch = {}
 
 ---The current test starts: reported, the storage folder emptied, the real input held off.

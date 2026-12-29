@@ -16,6 +16,8 @@ struct NewItem {
     std::string album{}; ///< the folder in the user's pictures or videos; "": none
     /// When the picture or video was made, for a file's own time (Android keeps its own).
     std::filesystem::file_time_type made = std::filesystem::file_time_type::clock::now();
+    /// In place of the user's, on a desktop: a UI test's. Elsewhere there is none, and makeItem() fails with one.
+    std::filesystem::path testFolder{};
 };
 
 /// What was made: the value of saveToGallery()'s future.
@@ -40,6 +42,9 @@ public:
     /// The last call: it is on the disk and in the gallery, or why not.
     [[nodiscard]] virtual std::expected<GalleryItem, std::string> finish() = 0;
 };
+
+/// Why makeItem() fails with a testFolder where the user's gallery is no folder.
+inline constexpr std::string_view noTestFolder = "a test's gallery is a folder, which this platform's isn't";
 
 [[nodiscard]] std::expected<std::unique_ptr<ItemWriter>, std::string> makeItem(const NewItem& item);
 

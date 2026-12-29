@@ -647,7 +647,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera galler
   that only shows a camera, or records to its own folder, carries none of it.
 - **No permission** on any platform: from Android 10 on, the oldest imlui runs on, an app may add to the shared pictures
   and videos. It can't see or change the others there, and this feature doesn't look at them.
-- **In a test nothing is saved**, only noted ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_GALLERY_DIR=<folder>` in the
+- **A test saves to a temporary folder** of its own ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_GALLERY_DIR=<folder>` in the
   environment has Windows and Linux use that folder's `Pictures` and `Videos` instead of the user's.
 - **Not there:** the photos the user has (to pick one: [`filedialogs`](#filedialogs)), deleting, the date and place in
   the file (EXIF), sharing.

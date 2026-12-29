@@ -1611,8 +1611,8 @@ The future's value is a `GalleryItem`: `name` to show the user, `album` (`""` fo
   either is saved, unless the file itself says another (a recording does). Nothing is written into the file (no EXIF, no
   place).
 
-UI tests save nothing: what a test saves is only noted ([`native.injectGallery`](#native)), and its future is done as
-if it had been.
+UI tests save nothing there: what a test saves goes to a temporary folder ([`native.injectGallery`](#native)), where it can
+be shown and read until the test is over.
 
 ## Theme
 
@@ -2354,7 +2354,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectClipboard(on)` | **Native only.** With `true`, an in-memory clipboard, empty, in place of the system's, for scripts and for text fields (UI tests; the runner does it for every test). `false` or a new Lua state: the system's again. Without a window there is only the in-memory one. |
 | `native.pickFile`, `native.pickFiles`, `native.pickSaveFile`, `native.pickFolder` | Back `pickFile()` and the others: the future, or `nil` and the message of a bad option, which the prelude raises at the caller's line. |
 | `native.readFile(path)`, `native.writeFile(path, bytes)` | Back `readFile()` and `writeFile()`: the result, or `nil`, a message, and `true` when an argument was bad. |
-| `native.injectGallery(on)`, `native.savedToGallery()` | **Native only.** With `true`, [`saveToGallery`](#saving-to-the-gallery) puts nothing anywhere: `savedToGallery()` lists what it was given, `{ path, name, album, size }` each, the first one first (`path` is made up, `/gallery/Pictures/...`), and a file isn't moved (UI tests, for every test). `false` or a new Lua state: the user's gallery again. In a program with the `gallery` feature. |
+| `native.injectGallery(folder)`, `native.savedToGallery()` | **Native only.** [`saveToGallery`](#saving-to-the-gallery) leaves the user's gallery alone and puts the files in `folder` (a full path), under its `Pictures` and `Videos`: `savedToGallery()` lists them, `{ path, name, album, size }` each, the first one first, and a file isn't moved but copied (UI tests, for every test, with a folder that is removed after it). `false` or a new Lua state: the user's gallery again. On Android and in a browser, whose galleries are no folders, saving fails with one. In a program with the `gallery` feature. |
 | `native.injectFileDialogs(on)` | **Native only.** With `true`, the file dialogs are shown nowhere: one that the app asks for stays open until `answerFileDialog` (UI tests). `false` or a new Lua state: the system's again; an injected one still open is cancelled. |
 | `native.openFileDialog() -> table?` | **Native only.** The injected dialog that is open: `{ kind = "file" \| "files" \| "save" \| "folder", filters, folder?, name?, title? }`, else `nil`. |
 | `native.answerFileDialog(answer, error?) -> bool` | **Native only.** Closes the injected dialog: with a path, a list of paths, `nil` (the user cancelled), or `nil` and an error message (the system couldn't show it). `false` when none is open. |

@@ -54,6 +54,7 @@ public:
         std::string platform;              ///< ui.platform for the app (--platform); empty: the build's own
         std::string language;              ///< the app's language (--language); empty: English
         std::filesystem::path storage;     ///< ui.storage's folder, emptied before each test
+        std::filesystem::path gallery;     ///< what goes there in place of the user's gallery, removed before each test
         bool activate = true;              ///< the window takes the focus when it shows
         /// The terminal the run is in; null: a window.
         const platform::CharacterScreen* characters = nullptr;
@@ -100,6 +101,10 @@ public:
     [[nodiscard]] double shownHeight() const { return static_cast<double>(m_watch.shownHeight); }
     [[nodiscard]] std::string platform() const { return m_options.platform; }
     [[nodiscard]] std::string language() const { return m_options.language; }
+    [[nodiscard]] std::string gallery() const {
+        const std::u8string folder = m_options.gallery.u8string();
+        return {folder.begin(), folder.end()};
+    }
 
     // What the driver calls (methods).
     /// The current test starts: reported, the storage folder emptied, ImGui's focus and active item cleared (the
@@ -216,6 +221,7 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .property("shownHeight", &WatchSession::shownHeight)
         .property("platform", &WatchSession::platform)
         .property("language", &WatchSession::language)
+        .property("gallery", &WatchSession::gallery)
         .method("begin", &WatchSession::begin)
         .method("finish", &WatchSession::finish, {"passed", "message", "frames"})
         .method("advance", &WatchSession::advance)
@@ -255,6 +261,7 @@ void WatchSession::begin() {
     resetExpectedErrors();
     // A fresh ui.storage folder, as the headless runner gives each test.
     std::error_code ec;
+    std::filesystem::remove_all(m_options.gallery, ec);
     if (!m_options.storage.empty())
         for (const auto& entry : std::filesystem::directory_iterator{m_options.storage, ec})
             std::filesystem::remove_all(entry.path(), ec);

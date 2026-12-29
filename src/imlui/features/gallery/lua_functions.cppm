@@ -98,10 +98,11 @@ int savePictureToGalleryFn(lua::State* state) {
     return start(state, std::move(*item), std::string{stringAt(state, 1)});
 }
 
-// injectGallery(on): what is saved is only noted, and goes nowhere (UI tests), until injectGallery(false) or a new Lua
-// state.
+// injectGallery(folder): what is saved goes to that folder (a full path), not to the user's gallery, and is noted (UI
+// tests), until injectGallery(false) or a new Lua state.
 int injectGalleryFn(lua::State* state) {
-    setInjected(lua::toboolean(state, 1));
+    const std::string_view folder = stringAt(state, 1);
+    setInjected(std::u8string{folder.begin(), folder.end()});
     return 0;
 }
 

@@ -13,7 +13,7 @@ import imlui.resources.package;
 
 namespace imlui::gallery {
 
-void newState() { setInjected(false); }
+void newState() { setInjected({}); }
 
 std::vector<ResourcePackage> packages() { return embedded::imlui_feature_gallery::packages(); }
 

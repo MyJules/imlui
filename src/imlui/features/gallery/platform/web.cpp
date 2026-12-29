@@ -34,6 +34,7 @@ private:
 } // namespace
 
 std::expected<std::unique_ptr<ItemWriter>, std::string> makeItem(const NewItem& item) {
+    if (!item.testFolder.empty()) return std::unexpected{std::string{noTestFolder}};
     return std::make_unique<Download>(item.name);
 }
 

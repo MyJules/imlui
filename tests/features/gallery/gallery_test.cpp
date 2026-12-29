@@ -1,5 +1,5 @@
 // The gallery feature: saveToGallery() into folders of the test's own (IMLUI_GALLERY_DIR) - names, albums, clashes, a
-// file copied and moved, what goes wrong and what is left then -, the notes of a UI test, and where the user's own
+// file copied and moved, what goes wrong and what is left then -, the gallery of a UI test, and where the user's own
 // folders are, which are asked for and never written to.
 #include <gtest/gtest.h>
 
@@ -8,6 +8,7 @@ import std;
 import imlui.features.gallery;
 import imlui.features.gallery.platform;
 import imlui.features.gallery.user_folders;
+import imlui.image.encode;
 import imlui.lua.errors;
 import imlui.runtime.background;
 import imlui.runtime.main_thread;
@@ -282,12 +283,14 @@ protected:
         )");
     }
     void run(std::string_view code) { ASSERT_EQ(m_h.run(code), "") << code; }
+    [[nodiscard]] fs::path injectedFolder() const { return m_temp.path() / "injected"; }
+    void inject() { run(std::format("native.injectGallery('{}')", utf8(injectedFolder()))); }
     void wait(std::string_view future) {
         run(std::format("waited = {}", future));
         ASSERT_TRUE(m_posts.runUntil([&] { return m_h.run("assert(waited.state ~= 'pending')").empty(); }));
     }
 
-    test::HeadlessFrame m_h{{.fullDebug = true}};
+    test::HeadlessFrame m_h{{.builtins = true, .fullDebug = true}};
 };
 
 } // namespace
@@ -355,8 +358,8 @@ TEST_F(GalleryScriptTest, ABadArgumentRaisesAtTheCaller) {
     EXPECT_FALSE(fs::exists(gallery()));
 }
 
-TEST_F(GalleryScriptTest, AUiTestsGalleryOnlyNotes) {
-    run("native.injectGallery(true)");
+TEST_F(GalleryScriptTest, AUiTestsGalleryIsAFolderOfItsOwn) {
+    inject();
     run(std::format("clip = '{}'", file("clip.mp4", "moving")));
     wait("saveToGallery(picture, { name = 'cat', album = 'Pets' })");
     wait("saveToGallery(picture, { name = 'cat', album = 'Pets' })");
@@ -365,14 +368,33 @@ TEST_F(GalleryScriptTest, AUiTestsGalleryOnlyNotes) {
         local saved = native.savedToGallery()
         assert(#saved == 3)
         assert(saved[1].name == "cat.jpg" and saved[1].album == "Pets" and saved[1].size == 10)
-        assert(saved[1].path == "/gallery/Pictures/Pets/cat.jpg", saved[1].path)
         assert(saved[2].name == "cat (2).jpg")
-        assert(saved[3].path == "/gallery/Videos/clip.mp4" and saved[3].size == 6)
+        assert(saved[3].path == waited.value.path and saved[3].size == 6)
     )");
     EXPECT_FALSE(fs::exists(gallery()));
     EXPECT_TRUE(fs::exists(m_temp.path() / "clip.mp4")) << "nothing is moved";
-    { const test::HeadlessFrame next; }
+    EXPECT_EQ(everythingIn(injectedFolder()), (Names{"Pictures", "Pictures/Pets", "Pictures/Pets/cat (2).jpg",
+                                                     "Pictures/Pets/cat.jpg", "Videos", "Videos/clip.mp4"}));
+    for (const SavedItem& item : injectedItems())
+        EXPECT_EQ(fs::file_size(fromUtf8(item.item.path)), item.size) << item.item.path;
+    EXPECT_EQ(contents(injectedFolder() / "Videos/clip.mp4"), "moving");
+    {
+        test::HeadlessFrame next;
+        EXPECT_EQ(next.run("assert(#ui.native.savedToGallery() == 0)"), "");
+    }
     run("native.injectGallery(false); assert(#native.savedToGallery() == 0)");
+}
+
+// What the app shows of it afterwards: an Image finds the file.
+TEST_F(GalleryScriptTest, AnImageShowsWhatAUiTestSaved) {
+    inject();
+    const std::vector<std::byte> png = encodePng(2, 1, std::array<std::uint8_t, 8>{255, 0, 0, 255, 0, 0, 255, 255});
+    run(std::format("photo = '{}'",
+                    file("photo.png", {reinterpret_cast<const char*>(png.data()), png.size()}))); // NOLINT: bytes
+    wait("saveToGallery(photo)");
+    run("root = Column { Image { id = 'img', source = waited.value.path } }");
+    m_h.renderFrames("root", 3);
+    run("assert(img.status == 'ready' and img.implicitWidth == 2, img.status)");
 }
 
 // A browser has a recording by then: it was a download.

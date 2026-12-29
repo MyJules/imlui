@@ -283,7 +283,7 @@ constexpr std::string_view hostName = "__uitest_host";
 /// filedialogs feature) wait for the test's answer, so nothing in a test opens the OS's settings or a dialog; the
 /// clipboard is the test's own, not the user's; sounds (with the audio feature) play unheard, on the app's clock; no
 /// microphone and no camera is turned on (there are none, with the microphone and the camera feature); what is saved to
-/// the user's gallery (with the gallery feature) goes nowhere and is only noted;
+/// the user's gallery (with the gallery feature) goes to a temporary folder (runTest() names it);
 /// os.time() and os.date() are pinned to a date that moves with the app's clock (docs/ui-tests.md, "How it runs").
 constexpr std::string_view testDefaults = "native.injectOpenAppSettings(true); "
                                           "if native.injectFileDialogs then native.injectFileDialogs(true) end; "
@@ -291,7 +291,6 @@ constexpr std::string_view testDefaults = "native.injectOpenAppSettings(true); "
                                           "if native.audioFollowClock then native.audioFollowClock() end; "
                                           "if native.microphoneNone then native.microphoneNone() end; "
                                           "if native.cameraNone then native.cameraNone() end; "
-                                          "if native.injectGallery then native.injectGallery(true) end; "
                                           "require('uitest.clock').install()";
 
 /// The designs as a new process has them, before an app loads: the ones registered in C++, none from Lua, as the
@@ -517,7 +516,8 @@ void mountPackages(Resources& resources, const std::vector<ResourcePackage>& pac
     }
 }
 
-/// A new, empty folder under `root` (the system's temporary folder when empty); removed by the destructor.
+/// A new folder under `root` (the system's temporary folder when empty), removed by the destructor, with an empty one in it
+/// for ui.storage, path(), and a name for the gallery's, gallery(), which is made when something is saved.
 class StorageFolder {
 public:
     explicit StorageFolder(const fs::path& root) {
@@ -526,7 +526,7 @@ public:
         std::random_device random;
         for (int attempt = 0; attempt < 100 && m_path.empty(); ++attempt) {
             const fs::path candidate = base / std::format("imlui-uitest-{:08x}{:08x}", random(), random());
-            if (fs::create_directories(candidate, ec)) m_path = candidate;
+            if (fs::create_directories(candidate / "storage", ec)) m_path = candidate;
         }
     }
     ~StorageFolder() {
@@ -538,7 +538,9 @@ public:
     StorageFolder(StorageFolder&&) = delete;
     StorageFolder& operator=(StorageFolder&&) = delete;
 
-    [[nodiscard]] const fs::path& path() const { return m_path; }
+    /// Empty when no folder could be made.
+    [[nodiscard]] fs::path path() const { return m_path.empty() ? fs::path{} : m_path / "storage"; }
+    [[nodiscard]] fs::path gallery() const { return m_path / "gallery"; }
 
 private:
     fs::path m_path;
@@ -856,6 +858,13 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     // (native.injectOpenAppSettings), and the wall clock pinned (imlui:/uitest/clock.lua).
     if (std::string error = h.run(std::string{testDefaults}); !error.empty())
         return fail("setting the test up: " + error);
+    if (linkedFeature("gallery")) {
+        const std::u8string folder = storage.gallery().u8string();
+        if (std::string error =
+                h.run(std::format("native.injectGallery({})", quote(std::string{folder.begin(), folder.end()})));
+            !error.empty())
+            return fail("setting the gallery up: " + error);
+    }
     // The platform asked for, before the app builds its UI; then the app as the Engine loads it, the test file and
     // the test.
     if (!m_config.platform.empty())
@@ -1058,6 +1067,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .platform = m_config.platform,
                              .language = m_config.language,
                              .storage = storage.path(),
+                             .gallery = storage.gallery(),
                              .activate = m_config.pauseOnFailure,
                              .characters = characters,
                          },

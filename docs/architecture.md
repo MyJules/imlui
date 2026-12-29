@@ -4632,7 +4632,7 @@ a userdata with `encode()`, and a recording a table with a `path`.
 - **Not built**: a recording written straight into a MediaStore item. The NDK's muxer takes a file descriptor, so it could be; it
   would save the copy, but the recorder checks and renames its file when it is whole, and the two features would have to
   know each other.
-- **No test reaches the user's folders**: `IMLUI_GALLERY_DIR` moves them, and the UI test runner turns `injectGallery` on.
+- **No test reaches the user's folders**: `IMLUI_GALLERY_DIR` moves them, and the UI test runner gives `injectGallery` a temporary folder for each test (`NewItem::testFolder`).
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 
