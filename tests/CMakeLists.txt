@@ -436,7 +436,7 @@ target_sources(imlui_feature_microphone_tests PRIVATE FILE_SET CXX_MODULES BASE_
 # Camera:record() says to an app that asks for sound.
 imlui_add_feature_tests(imlui_feature_recording_tests FEATURE recording SKINS material
                         SOURCES features/recording/recorder_test.cpp features/recording/codec_input_test.cpp
-                                features/recording/platform_encoder_test.cpp
+                                features/recording/whole_mp4_test.cpp features/recording/platform_encoder_test.cpp
                                 features/recording/without_microphone_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_recording_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features

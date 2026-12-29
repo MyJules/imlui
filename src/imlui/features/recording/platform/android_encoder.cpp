@@ -15,7 +15,7 @@
 // follow each other without a gap, so their times are counted: the codec's own are those of its input buffers.
 //
 // The muxer writes through a file that is open already, on a thread of its own, and Android 10's doesn't say when a
-// write failed: at the end the file is as long as what was put into it, or it isn't whole.
+// write failed: whether the file is all there is looked at in the end (imlui.features.recording.whole_mp4).
 module;
 
 #include <errno.h>
@@ -35,6 +35,7 @@ import std;
 import imlui.features.audio.mix_format;
 import imlui.features.recording.codec_input;
 import imlui.features.recording.encoder;
+import imlui.features.recording.whole_mp4;
 import imlui.features.video.codec_picture;
 import imlui.features.video.frame;
 import imlui.log;
@@ -104,9 +105,13 @@ public:
         return m_number < 0 ? errno : 0;
     }
     [[nodiscard]] int number() const { return m_number; }
-    [[nodiscard]] std::int64_t size() const {
+    [[nodiscard]] bool whole() const {
         struct stat about{};
-        return fstat(m_number, &about) == 0 ? static_cast<std::int64_t>(about.st_size) : 0;
+        return fstat(m_number, &about) == 0 &&
+               isWholeMp4(static_cast<std::uint64_t>(about.st_size), [this](std::uint64_t offset,
+                                                                            std::span<std::uint8_t> out) {
+                   return pread64(m_number, out.data(), out.size(), static_cast<off64_t>(offset)) == std::ssize(out);
+               });
     }
     [[nodiscard]] bool diskFull() const {
         constexpr std::uint64_t next = 64 * 1024; // less than the muxer writes at once
@@ -492,7 +497,7 @@ Done AndroidEncoder::finish(double duration) {
     if (Done written = put(m_pictures, &nothing, last); !written) return written;
     if (const media_status_t status = AMediaMuxer_stop(m_muxer.get()); status != AMEDIA_OK)
         return notWritten("the file can't be finished", status);
-    if (m_file.size() < m_put) return notWritten("the file can't be finished", AMEDIA_ERROR_IO);
+    if (!m_file.whole()) return notWritten("the file can't be finished", AMEDIA_ERROR_IO);
     return {};
 }
 
