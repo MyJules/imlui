@@ -153,3 +153,54 @@ TEST(PhoneCamera, RefusesPlanesThatAreTooShort) {
     none.width = 0;
     EXPECT_FALSE(frameOf(none, sorted));
 }
+
+TEST(PhoneCamera, ZoomsIntoTheMiddleOfTheSensor) {
+    const SensorArea whole{.left = 8, .top = 4, .right = 4008, .bottom = 3004};
+    EXPECT_EQ(zoomedArea(whole, 1), whole);
+    EXPECT_EQ(zoomedArea(whole, 0.5), whole);
+    EXPECT_EQ(zoomedArea(whole, 4), (SensorArea{.left = 1508, .top = 1129, .right = 2508, .bottom = 1879}));
+}
+
+TEST(PhoneCamera, FocusesOnTheSensorsPartOfThePicture) {
+    const SensorArea whole{.left = 0, .top = 0, .right = 4000, .bottom = 3000};
+    // As wide as the sensor: a 16:9 picture leaves 375 rows out above and below. 0.15 of 2250 is the area's side.
+    const SensorArea middle = focusArea(whole, 1920, 1080, {.x = 0.5f, .y = 0.5f});
+    EXPECT_EQ(middle, (SensorArea{.left = 1831, .top = 1331, .right = 2168, .bottom = 1668}));
+    const SensorArea low = focusArea(whole, 1920, 1080, {.x = 0.25f, .y = 0.75f});
+    EXPECT_NEAR((low.left + low.right) / 2, 1000, 1);
+    EXPECT_NEAR((low.top + low.bottom) / 2, 375 + 1687, 1);
+    // At a corner it is whole, within what is seen.
+    const SensorArea corner = focusArea(whole, 1920, 1080, {.x = 0, .y = 0});
+    EXPECT_EQ(corner, (SensorArea{.left = 0, .top = 375, .right = 337, .bottom = 712}));
+    // Narrower than the sensor, of a part of it.
+    const SensorArea part = focusArea(zoomedArea(whole, 2), 1000, 1000, {.x = 1, .y = 0.5f});
+    EXPECT_NEAR(part.right, 2750, 1);
+    EXPECT_NEAR((part.top + part.bottom) / 2, 1500, 1);
+    EXPECT_EQ(focusArea(whole, 0, 0, {}), whole);
+}
+
+TEST(PhoneCamera, KnowsWhenALightIsSettled) {
+    LightWatch watch;
+    EXPECT_FALSE(watch.exposure().dark || watch.exposure().lit);
+    watch.picture(false, Metering::TooDark, 1.0);
+    EXPECT_TRUE(watch.exposure().dark);
+    watch.picture(true, Metering::Settled, 2.0); // of before
+    EXPECT_FALSE(watch.exposure().lit);
+    watch.picture(true, Metering::Searching, 2.5);
+    EXPECT_FALSE(watch.exposure().lit);
+    watch.picture(true, Metering::Settled, 2.7);
+    EXPECT_TRUE(watch.exposure().lit);
+    watch.picture(true, Metering::Searching, 2.8); // it stays: the picture isn't dark again
+    EXPECT_TRUE(watch.exposure().lit);
+    watch.picture(false, Metering::Settled, 3.0);
+    EXPECT_FALSE(watch.exposure().dark || watch.exposure().lit);
+    // A device that says nothing, or never settles.
+    for (const Metering metering : {Metering::Unknown, Metering::Searching}) {
+        watch.picture(false, metering, 4.0);
+        watch.picture(true, metering, 5.0);
+        watch.picture(true, metering, 6.0);
+        EXPECT_FALSE(watch.exposure().lit);
+        watch.picture(true, metering, 6.6);
+        EXPECT_TRUE(watch.exposure().lit);
+    }
+}

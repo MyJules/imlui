@@ -23,9 +23,9 @@ the in-app `Dialog`s and menus) is always there.
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
-| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 181 KB over `video` | Windows, Linux, Android, a browser | `video` |
+| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 212 KB over `video` | Windows, Linux, Android, a browser | `video` |
 | [`microphone`](#microphone) | The `Microphone` element, a microphone that is on and how loud it is, and the list of microphones | 99 KB over `audio` | Windows, Linux, Android, a browser | `audio` |
-| [`recording`](#recording) | `camera:record()`: a `Camera`'s picture, with a microphone's sound, to an MP4 file | 171 KB over `camera` | Windows, Linux with FFmpeg, Android, a browser | `camera` |
+| [`recording`](#recording) | `camera:record()`: a `Camera`'s picture, with a microphone's sound, to an MP4 file | 176 KB over `camera` | Windows, Linux with FFmpeg, Android, a browser | `camera` |
 | [`gallery`](#gallery) | `saveToGallery`: a picture or a video put where the user's others are | 74 KB | Windows, Linux, Android, a browser (a download) | — |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
@@ -63,10 +63,10 @@ picker; Windows' "all of them" is from before.
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
-browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 181 KB to what `video` does (the size probes), on
-Android 156 KB, on the web 84 KB. Nor is `microphone`: on Windows it adds 99 KB to what `audio` does (12 KB of it for a recording's sound), on
-Android 72 KB, on the web 46 KB. Nor is `recording`: on Windows it adds 171 KB to what `camera` does, on
-Linux 160 KB, on Android 140 KB, on the web 66 KB. `gallery`, over the core: on Windows 74 KB, on Android 76 KB, on the web
+browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 212 KB to what `video` does (the size probes), on
+Android 192 KB, on the web 106 KB. Nor is `microphone`: on Windows it adds 99 KB to what `audio` does (12 KB of it for a recording's sound), on
+Android 72 KB, on the web 46 KB. Nor is `recording`: on Windows it adds 176 KB to what `camera` does, on
+Linux 160 KB, on Android 144 KB, on the web 67 KB. `gallery`, over the core: on Windows 74 KB, on Android 76 KB, on the web
 43 KB.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
@@ -561,8 +561,11 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
 - **Recordings** are a feature of their own, [`recording`](#recording).
-- **Not there yet:** photos larger than the stream, zoom, flash and focus
-  ([roadmap](roadmap.md#video-and-camera)).
+- **Zoom, light and focus** ([how](elements.md#camera)): `zoom` works everywhere, in photos and recordings as in the preview. By
+  the camera itself on Android and in a browser that lets a page do it, elsewhere as the middle of the picture, up to 4 times. The light
+  (`torch`, and `flash` for a photo) and `focusAt()` are Android's, and a phone's browser's where it gives them; on Windows and
+  Linux SDL's drivers offer neither.
+- **Not there yet:** photos larger than the stream ([roadmap](roadmap.md#video-and-camera)).
 
 ## microphone
 

@@ -34,13 +34,20 @@ struct FakeCamera {
     bool marked = false;                      ///< every picture's top left quarter is `cornerLuma`
     std::optional<camera::Format> becomes{};  ///< its pictures' size changes to this one
     bool paced = false; ///< it gives them at its format's rate, timed on the steady clock; else one a millisecond
+    bool framed =
+        false; ///< every picture's outer quarters are `cornerLuma`: the middle half of each side has the halves
+    camera::Abilities abilities{};
+    bool dark = false; ///< its pictures are too dark without its light
+    int litAfter = 3;  ///< pictures it takes to get used to its light; before, and without it, they are as they are
     std::optional<double> flash{}; ///< paced: they are `cornerLuma` all over from then on (audio::captureNow())
 
     int opened = 0; ///< times it was turned on
     int on = 0;     ///< 1 while it is; more would be a mistake
     int most = 0;   ///< the most `on` was
     int pictures = 0;
-    camera::Format format{}; ///< the one it was opened with
+    std::vector<camera::Controls> told{}; ///< how it was to be, in order
+    int lit = 0;                          ///< pictures since its light went on
+    camera::Format format{};              ///< the one it was opened with
     std::thread::id openedOn{};
     std::thread::id closedOn{};
 };
@@ -88,7 +95,7 @@ private:
 
 /// A picture of that size in `layout`: rows without padding, or for a JPEG the file.
 [[nodiscard]] std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
-                                                std::uint8_t right, std::uint8_t corner);
+                                                std::uint8_t right, std::uint8_t corner, bool framed = false);
 
 } // namespace imlui::test
 
@@ -97,11 +104,14 @@ module :private;
 namespace imlui::test {
 
 std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int height, std::uint8_t left,
-                                  std::uint8_t right, std::uint8_t corner) {
+                                  std::uint8_t right, std::uint8_t corner, bool framed) {
     using camera::RawLayout;
     const auto w = static_cast<std::size_t>(width);
     const auto h = static_cast<std::size_t>(height);
-    const auto luma = [&](std::size_t x, std::size_t y) { return x >= w / 2 ? right : y < h / 2 ? corner : left; };
+    const auto luma = [&](std::size_t x, std::size_t y) {
+        if (framed && (x < w / 4 || x >= w - w / 4 || y < h / 4 || y >= h - h / 4)) return cornerLuma;
+        return x >= w / 2 ? right : y < h / 2 ? corner : left;
+    };
     std::vector<std::uint8_t> out;
     for (std::size_t y = 0; y < h; ++y) {
         for (std::size_t x = 0; x < w; ++x) {
@@ -186,6 +196,7 @@ public:
         std::uint8_t left = leftLuma;
         std::uint8_t right = rightLuma;
         std::uint8_t corner = leftLuma;
+        bool framed = false;
         {
             std::unique_lock lock{m_cameras->m_mutex};
             FakeCamera& own = m_cameras->m_all.at(m_id);
@@ -209,16 +220,30 @@ public:
             rotation = own.rotation;
             if (own.flat) right = leftLuma;
             if (own.marked) corner = cornerLuma;
+            framed = own.framed;
+            const bool light = !own.told.empty() && own.told.back().light;
+            own.lit = light ? own.lit + 1 : 0;
+            m_exposure = {.dark = own.dark && !light, .lit = own.lit > own.litAfter};
+            if (m_exposure.lit) left = right = corner = cornerLuma;
             if (own.paced) raw.time = audio::captureNow();
             if (own.flash && raw.time >= *own.flash) left = right = corner = cornerLuma;
         }
-        const std::vector<std::byte> pixels = fakePixels(raw.layout, raw.width, raw.height, left, right, corner);
+        const std::vector<std::byte> pixels =
+            fakePixels(raw.layout, raw.width, raw.height, left, right, corner, framed);
         raw.bytes = pixels;
         auto frame = camera::frameOf(raw);
         if (!frame) return std::unexpected{camera::Failure{.message = frame.error()}};
         frame->rotation = rotation;
         take(*frame);
         return {};
+    }
+
+    camera::Abilities abilities() const override {
+        return m_cameras->with(m_id, [](const FakeCamera& own) { return own.abilities; });
+    }
+    camera::Exposure exposure() const override { return m_exposure; }
+    void control(const camera::Controls& controls) override {
+        m_cameras->with(m_id, [&](FakeCamera& own) { own.told.push_back(controls); });
     }
 
     void cancel() override {
@@ -232,6 +257,7 @@ private:
     std::string m_id;
     bool m_cancelled = false; ///< under the cameras' mutex
     bool m_on = false;
+    camera::Exposure m_exposure;
     std::chrono::steady_clock::time_point m_due{}; ///< the next picture
 };
 

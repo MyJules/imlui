@@ -30,6 +30,8 @@ struct ShownPicture {
     int shownHeight = 0;
     Rotation rotation = Rotation::None;
     bool mirrored = false; ///< left and right swapped, once it is upright
+    /// Above 1 the middle of it alone, 1 / zoom of each side, in the size of the whole (a camera's digital zoom).
+    double zoom = 1;
     /// Makes `pixels`, which are empty then, on the thread that wants them: they aren't in RGBA yet.
     std::function<std::vector<std::uint8_t>()> convert{};
 };
@@ -49,8 +51,8 @@ enum class PictureFormat { Png, Jpeg };
 /// A frame as it is stored, its colors still to be converted where it has planes; shown at its own size.
 [[nodiscard]] ShownPicture shownFrame(StoredFrame frame);
 
-/// `shown` turned upright, mirrored if it says so, and stretched to the size it is shown at. Throws std::runtime_error when its sizes and its
-/// pixels don't fit each other.
+/// `shown` turned upright, zoomed and mirrored if it says so, and stretched to the size it is shown at. Throws
+/// std::runtime_error when its sizes and its pixels don't fit each other.
 [[nodiscard]] Picture makePicture(ShownPicture shown);
 
 /// The format a file's name asks for (.png, .jpg, .jpeg, in any case).
@@ -160,7 +162,8 @@ Picture makePicture(ShownPicture shown) {
     const bool sideways = shown.rotation == Rotation::Clockwise90 || shown.rotation == Rotation::Clockwise270;
     Picture made{.width = sideways ? shown.shownHeight : shown.shownWidth,
                  .height = sideways ? shown.shownWidth : shown.shownHeight};
-    if (shown.rotation == Rotation::None && !shown.mirrored && made.width == shown.width && made.height == shown.height) {
+    if (shown.rotation == Rotation::None && !shown.mirrored && shown.zoom <= 1 && made.width == shown.width &&
+        made.height == shown.height) {
         made.pixels = std::move(shown.pixels);
         for (std::size_t i = 3; i < made.pixels.size(); i += 4) made.pixels[i] = 255;
         return made;
@@ -168,10 +171,15 @@ Picture makePicture(ShownPicture shown) {
     made.pixels.resize(rgbaBytes(made.width, made.height));
     std::uint8_t* out = made.pixels.data();
     const std::size_t row = static_cast<std::size_t>(shown.width) * 4;
+    const auto part = static_cast<float>(1 / std::max(shown.zoom, 1.0));
+    const auto seen = [part](int at, int size) {
+        const float share = (static_cast<float>(at) + 0.5f) / static_cast<float>(size);
+        return part < 1.0f ? 0.5f + (share - 0.5f) * part : share;
+    };
     for (int y = 0; y < made.height; ++y) {
-        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(made.height);
+        const float v = seen(y, made.height);
         for (int x = 0; x < made.width; ++x, out += 4) {
-            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(made.width);
+            const float u = seen(x, made.width);
             const auto [su, sv] = storedPoint(shown.mirrored ? 1.0f - u : u, v, shown.rotation);
             const Between across = between(su, shown.width);
             const Between down = between(sv, shown.height);

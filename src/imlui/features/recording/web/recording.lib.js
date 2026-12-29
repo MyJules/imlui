@@ -14,12 +14,16 @@ addToLibrary({
                 `video/${container};codecs="${sound ? `${picture},${heard}` : picture}"`)
             .find((type) => MediaRecorder.isTypeSupported(type)),
 
-        start(camera, sound, name, mirrored, bits) {
+        start(camera, sound, name, { drawn, mirrored, zoom }, bits) {
             const { element, stream } = imluiCamera.all[camera];
             const recording = {
                 number: ++imluiRecording.count,
                 element,
+                width: element.videoWidth, // the file's, where a player doesn't find it in time
+                height: element.videoHeight,
                 name,
+                mirrored,
+                zoom,
                 gone: new AbortController(), // nothing more goes into it; takes the listeners with it
                 cancelled: false,
                 recorder: null,
@@ -30,7 +34,7 @@ addToLibrary({
             const { number, gone: { signal } } = recording;
             imluiRecording.all[number] = recording;
             element.addEventListener('resize', () => _imlui_web_recording_resized(number), { signal });
-            const picture = mirrored ? imluiRecording.mirrored(element, signal) : stream;
+            const picture = drawn ? imluiRecording.drawn(recording) : stream;
             imluiRecording.run(recording, [...picture.getVideoTracks(),
                                            ...(sound ? imluiSoundStreams[sound].getAudioTracks() : [])], bits)
                 .catch((error) => {
@@ -38,23 +42,26 @@ addToLibrary({
                 })
                 .finally(() => {
                     recording.gone.abort();
-                    if (mirrored) picture.getTracks().forEach((track) => track.stop());
+                    if (drawn) picture.getTracks().forEach((track) => track.stop());
                     delete imluiRecording.all[number];
                 });
             return number;
         },
 
-        // MediaRecorder writes what the lens sees. Swapped left and right it is a canvas's stream, which gets each of
-        // the camera's pictures as it comes.
-        mirrored(element, signal) {
+        // MediaRecorder writes what the lens sees. Swapped left and right, or its middle alone (zoomed), it is a
+        // canvas's stream, which gets each of the camera's pictures as it comes.
+        drawn(recording) {
+            const { element, mirrored, gone: { signal } } = recording;
             const canvas = document.createElement('canvas');
             canvas.width = element.videoWidth & ~1; // H.264 has even sides
             canvas.height = element.videoHeight & ~1;
             const context = canvas.getContext('2d', { alpha: false });
-            context.setTransform(-1, 0, 0, 1, canvas.width, 0);
+            if (mirrored) context.setTransform(-1, 0, 0, 1, canvas.width, 0);
             const draw = () => {
                 if (signal.aborted) return;
-                context.drawImage(element, 0, 0, canvas.width, canvas.height);
+                const { videoWidth: width, videoHeight: height } = element, part = 1 / recording.zoom;
+                context.drawImage(element, width * (1 - part) / 2, height * (1 - part) / 2, width * part, height * part,
+                                  0, 0, canvas.width, canvas.height);
                 if (element.requestVideoFrameCallback) element.requestVideoFrameCallback(draw);
                 else setTimeout(draw, 1000 / 30);
             };
@@ -105,7 +112,7 @@ addToLibrary({
             _imlui_web_recording_finished(recording.number, stringToNewUTF8(link.download), stringToNewUTF8(format),
                 // Not in the file where it was written in pieces as a WebM.
                 Number.isFinite(duration) ? duration : recording.lasted, file.size,
-                width || recording.element.videoWidth, height || recording.element.videoHeight);
+                width || recording.width, height || recording.height);
         },
 
         // What a player finds in the file.
@@ -145,8 +152,14 @@ addToLibrary({
         window.MediaRecorder && imluiRecording.type(true) ? '' : 'this browser records no video'),
 
     imlui_web_recording_start__deps: ['$imluiRecording', '$UTF8ToString'],
-    imlui_web_recording_start: (camera, sound, name, mirrored, video, heard) =>
-        imluiRecording.start(camera, sound, UTF8ToString(name), mirrored, { video, sound: heard }),
+    imlui_web_recording_start: (camera, sound, name, drawn, mirrored, zoom, video, heard) =>
+        imluiRecording.start(camera, sound, UTF8ToString(name), { drawn, mirrored, zoom }, { video, sound: heard }),
+
+    imlui_web_recording_zoom__deps: ['$imluiRecording'],
+    imlui_web_recording_zoom: (number, zoom) => {
+        const recording = imluiRecording.all[number];
+        if (recording) recording.zoom = zoom;
+    },
 
     imlui_web_recording_end__deps: ['$imluiRecording'],
     imlui_web_recording_end: (number) => imluiRecording.end(imluiRecording.all[number]),

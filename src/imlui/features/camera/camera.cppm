@@ -31,6 +31,7 @@ import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.log;
 import imlui.lua.errors;
+import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.text.text;
 import imlui.theme.scheme;
@@ -59,23 +60,31 @@ enum class Mirroring { Auto, On, Off };
 struct TrueOrFalse {
     bool value = false;
 };
+/// Whether a photo is taken with the camera's light.
+enum class Flash {
+    Off,
+    On,
+    Auto ///< where the camera says that it is dark
+};
 /// What capture() takes.
 struct CaptureOptions {
     std::optional<TrueOrFalse> mirrored{}; ///< none: as the picture is shown
+    Flash flash = Flash::Off;
 };
 
 /// A camera's live picture as an element.
 ///
 /// Props:   device = "default" (positional; "front", "back" or an id of cameras()), active = true, resolution = "auto"
 ///          ({ width, height }), frameRate = "auto" (a number), mirrored = "auto" (true, false), fillMode = "fit"
-///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text)
+///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text), zoom = 1, torch = false
 /// Read-only: status ("off", "asking", "denied", "missing", "starting", "running", "busy", "error"), currentDevice (an
-///          id), videoWidth, videoHeight, videoFrameRate
+///          id), videoWidth, videoHeight, videoFrameRate, minZoom, maxZoom, hasTorch, canFocus
 /// Raw:     width, height (dp), __terminal
-/// Methods: capture({ mirrored }) -> a future of a Picture
+/// Methods: capture({ mirrored, flash }) -> a future of a Picture, focusAt(x, y) -> whether it does
 /// Signals: onError(self, message)
 class Camera : public Element {
 public:
+    using Photo = Future<std::shared_ptr<const video::Picture>>;
     enum class Status {
         Off,      ///< not active, or not seen
         Asking,   ///< the user is being asked for the permission
@@ -115,15 +124,26 @@ public:
     void setRounding(float rounding) { m_rounding = rounding; }
     [[nodiscard]] const std::string& alt() const { return m_alt; }
     void setAlt(std::string alt) { m_alt = std::move(alt); }
+    [[nodiscard]] double zoom() const { return m_zoom; }
+    void setZoom(double zoom);
+    [[nodiscard]] bool torch() const { return m_torch; }
+    void setTorch(bool torch) { m_torch = torch; }
 
     [[nodiscard]] Status status() const { return m_status; }
     [[nodiscard]] const std::string& currentDevice() const { return m_currentDevice; }
     [[nodiscard]] int videoWidth() const { return m_videoWidth; }
     [[nodiscard]] int videoHeight() const { return m_videoHeight; }
     [[nodiscard]] double videoFrameRate() const { return m_videoFrameRate; }
+    [[nodiscard]] double minZoom() const { return m_minZoom; }
+    [[nodiscard]] double maxZoom() const { return m_maxZoom; }
+    [[nodiscard]] bool hasTorch() const { return m_hasTorch; }
+    [[nodiscard]] bool canFocus() const { return m_canFocus; }
 
     /// The camera's picture of this moment, whole and upright, to keep.
-    [[nodiscard]] Future<std::shared_ptr<const video::Picture>> capture(std::optional<CaptureOptions> options);
+    [[nodiscard]] Photo capture(std::optional<CaptureOptions> options);
+    /// Focuses on what is shown at a point of the element (dp, from its top left). False: it doesn't, as the camera
+    /// can't or isn't running, or the point is beside the picture.
+    bool focusAt(double x, double y);
 
 protected:
     /// The camera is about to go off, or be lost, or be another; also told while it is off. `message`: why, empty:
@@ -138,7 +158,22 @@ protected:
     [[nodiscard]] bool mirrors() const;
 
 private:
+    /// A photo that waits for the light.
+    struct LitPhoto {
+        Promise<std::shared_ptr<const video::Picture>> promise;
+        std::optional<TrueOrFalse> mirrored;
+        double by = 0; ///< app clock: it is taken then, however the light is
+    };
+
     [[nodiscard]] Wish wish() const;
+    /// leaving(), once the photos that wait were told.
+    void leave(EndedBy why, const std::string& message);
+    /// Tells the camera how far to zoom and whether its light is to be on.
+    void want();
+    /// What the camera can do, and how it is to be: in each tick that it runs.
+    void steer(const Stream::State& state);
+    void takeLitPhotos(bool lit);
+    [[nodiscard]] Photo takePhoto(std::optional<TrueOrFalse> mirrored);
     /// Turned off, and nothing remembered of why it wasn't on.
     void turnOff();
     /// Takes the camera, follows it, or says why there is none.
@@ -163,13 +198,22 @@ private:
     FillMode m_fillMode = FillMode::Fit;
     float m_rounding = 0.0f;
     std::string m_alt;
+    double m_zoom = 1;
+    bool m_torch = false;
     Status m_status = Status::Off;
     std::string m_problem; ///< what onError was told of the status, where it is one of its
     std::string m_currentDevice;
     int m_videoWidth = 0;
     int m_videoHeight = 0;
     double m_videoFrameRate = 0;
+    // Of the camera that runs, or ran last: a slider's range doesn't jump while one is turned on again.
+    double m_minZoom = 1;
+    double m_maxZoom = 1;
+    bool m_hasTorch = false;
+    bool m_canFocus = false;
 
+    std::vector<LitPhoto> m_litPhotos;
+    video::PicturePlace m_place{}; ///< the last render's, from the element's corner
     std::unique_ptr<CameraUse> m_use;
     Facing m_facing = Facing::Unknown; ///< of the camera used
     std::optional<ImVec2> m_natural;   ///< the last picture's size: the element keeps it while the camera is off
@@ -225,7 +269,21 @@ struct imlui::LuaFields<imlui::camera::CaptureOptions> {
     static constexpr std::tuple fields{
         field("mirrored", &T::mirrored)
             .doc("`false`: as the camera saw it, so that text in it reads right; `true`: "
-                 "left and right swapped. Left out: as the picture is shown.")};
+                 "left and right swapped. Left out: as the picture is shown."),
+        field("flash", &T::flash)
+            .doc("The camera's light for this photo: `\"off\"` (default), `\"on\"`, or `\"auto\"`: where the camera "
+                 "says that it is too dark (a browser's never does). The photo comes about a second later then, once "
+                 "the camera got used to the light. Without a light (`hasTorch`) it is taken as with `\"off\"`.")};
+};
+
+template <>
+struct imlui::EnumNames<imlui::camera::Flash> {
+    using Flash = imlui::camera::Flash;
+    static constexpr std::pair<Flash, std::string_view> values[] = {
+        {Flash::Off, "off"},
+        {Flash::On, "on"},
+        {Flash::Auto, "auto"},
+    };
 };
 
 template <>
@@ -292,6 +350,8 @@ constexpr double tryAgainAfter = 2.0;
 /// How long a camera that is on may go without a tick (seconds), so that one in a window minimized meanwhile is
 /// noticed.
 constexpr double lookAgainAfter = 0.25;
+/// How long a photo waits for the light at most (seconds).
+constexpr double lightWait = 3.0;
 /// Ticks without a render() before it counts as unseen: a tick comes before its frame's rendering.
 constexpr int unseenTicks = 2;
 
@@ -348,11 +408,41 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .doc("Read-only: the picture's height in pixels, upright; `0` without one.")
         .property("videoFrameRate", &Camera::videoFrameRate)
         .doc("Read-only: the pictures a second the camera says it gives; `0` without one, and when it doesn't say.")
+        .property("zoom", &Camera::zoom, &Camera::setZoom)
+        .doc(
+            "How far the picture is zoomed: `1` (default) is the whole of it, `2` half of its width and height. From "
+            "`minZoom` to `maxZoom`: a number outside is set to the nearest of them once the camera runs, and "
+            "`onZoomChanged` told. The camera zooms by itself where it can (a phone's), else imlui shows the middle of "
+            "the picture. Photos and recordings are zoomed the same, at the stream's size. It may change in each "
+            "frame, also while a recording goes on.")
+        .property("torch", &Camera::torch, &Camera::setTorch)
+        .doc("Whether the camera's light is on while the camera is (`false`). Without a light (`hasTorch`) it does "
+             "nothing.")
+        .property("minZoom", &Camera::minZoom)
+        .doc("Read-only: the least `zoom`: `1`, or below it on a phone whose camera has a wider lens. Of the camera "
+             "that "
+             "runs, or ran last; `1` before the first.")
+        .property("maxZoom", &Camera::maxZoom)
+        .doc("Read-only: the most `zoom`: the camera's own, or `4` where it doesn't zoom by itself. Of the camera that "
+             "runs, or ran last; `1` before the first.")
+        .property("hasTorch", &Camera::hasTorch)
+        .doc("Read-only: whether the camera has a light, for `torch` and a photo's `flash`: most phones' at the back, "
+             "no "
+             "desktop's. Of the camera that runs, or ran last.")
+        .property("canFocus", &Camera::canFocus)
+        .doc("Read-only: whether the camera focuses on a point, for `focusAt()`: most phones' at the back, no "
+             "desktop's. Of the camera that runs, or ran last.")
         .defaultProperty("device")
+        .method("focusAt", &Camera::focusAt, {"x", "y"})
+        .doc("Focuses on what is shown at a point of the element, in dp from its top left as `onClicked` has it, and "
+             "measures the light there: `onClicked = function(self, x, y) self:focusAt(x, y) end`. After 5 seconds the "
+             "camera focuses by itself again, as it does without this. Returns whether it does: `false` for a camera "
+             "that can't (`canFocus`) or isn't running, and for a point beside the picture.")
         .method("capture", &Camera::capture, {"options"})
         .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
-             "off, as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is "
-             "mirrored if the picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
+             "off, zoomed as it is shown and as large as the stream (`videoWidth` x `videoHeight`; ask for more with "
+             "`resolution`). With `capture { flash = \"on\" }` the camera's light is on for it. It is mirrored if the "
+             "picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
              "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
              "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
              "off while the element isn't seen.")
@@ -369,6 +459,7 @@ void Camera::dropped() {
 }
 
 void Camera::destroyed() {
+    m_litPhotos.clear();
     m_use.reset();
     m_awake.hold(false);
     setTicking(false);
@@ -387,7 +478,7 @@ void Camera::tick(double now) {
 }
 
 void Camera::turnOff() {
-    leaving(EndedBy::Off, {});
+    leave(EndedBy::Off, {});
     m_use.reset();
     m_failed = false;
     m_takeAsked = m_takeShown = false;
@@ -404,7 +495,7 @@ void Camera::clearPicture() {
 }
 
 void Camera::stand(Status status, const std::string& message) {
-    leaving(EndedBy::Lost, message);
+    leave(EndedBy::Lost, message);
     m_use.reset();
     clearPicture();
     m_problem = message;
@@ -464,7 +555,7 @@ void Camera::follow(double now) {
         }
         Device taken = *device;
         if (taken.facing == Facing::Unknown) taken.facing = wantedFacing(m_device);
-        if (m_use) leaving(EndedBy::Changed, "another camera was turned on");
+        if (m_use) leave(EndedBy::Changed, "another camera was turned on");
         m_use = std::make_unique<CameraUse>(taken, wish());
     }
     // In each tick: a browser tells which camera it is, and where it looks, once it is allowed.
@@ -485,6 +576,7 @@ void Camera::followStream(double now) {
     case Stream::Status::Running:
         m_failed = false;
         m_natural = ImVec2{static_cast<float>(state.width), static_cast<float>(state.height)};
+        steer(state);
         set(&Camera::m_videoWidth, state.width, "videoWidth");
         set(&Camera::m_videoHeight, state.height, "videoHeight");
         set(&Camera::m_videoFrameRate, state.frameRate, "videoFrameRate");
@@ -504,6 +596,22 @@ void Camera::followStream(double now) {
     }
     m_retryAt = now + tryAgainAfter;
     requestFrameAfter(tryAgainAfter);
+}
+
+void Camera::want() {
+    if (m_use) m_use->want(std::isnan(m_zoom) ? 1.0 : m_zoom, m_torch || !m_litPhotos.empty());
+}
+
+void Camera::steer(const Stream::State& state) {
+    const ZoomLimits limits = zoomLimits(state.abilities);
+    want();
+    takeLitPhotos(state.exposure.lit);
+    // From here on a script may be told, and do anything.
+    set(&Camera::m_minZoom, limits.min, "minZoom");
+    set(&Camera::m_maxZoom, limits.max, "maxZoom");
+    set(&Camera::m_hasTorch, state.abilities.light, "hasTorch");
+    set(&Camera::m_canFocus, state.abilities.focus, "canFocus");
+    set(&Camera::m_zoom, std::isnan(m_zoom) ? 1.0 : std::clamp(m_zoom, limits.min, limits.max), "zoom");
 }
 
 template <class T>
@@ -527,13 +635,17 @@ Wish Camera::wish() const {
 void Camera::setDevice(std::string device) {
     if (device == m_device) return;
     m_device = std::move(device);
-    leaving(EndedBy::Changed, "another camera was chosen");
+    leave(EndedBy::Changed, "another camera was chosen");
     m_use.reset();
     m_failed = false;
 }
 void Camera::setActive(bool active) {
     if (active && !m_active) permission().askAgain();
     m_active = active;
+}
+void Camera::setZoom(double zoom) {
+    m_zoom = zoom; // within the limits in the next tick
+    if (m_status == Status::Running) want();
 }
 void Camera::setResolution(ResolutionChoice resolution) {
     m_resolution = resolution;
@@ -576,16 +688,67 @@ std::expected<video::ShownPicture, std::string> Camera::shownPicture() const {
     return m_use->capture();
 }
 
-Future<std::shared_ptr<const video::Picture>> Camera::capture(std::optional<CaptureOptions> options) {
+void Camera::leave(EndedBy why, const std::string& message) {
+    if (!m_litPhotos.empty()) {
+        const std::string reason = "Camera:capture: " + (message.empty() ? whyOff() : message);
+        for (const LitPhoto& photo : std::exchange(m_litPhotos, {}))
+            photo.promise.reject(reason);
+    }
+    leaving(why, message);
+}
+
+Camera::Photo Camera::capture(std::optional<CaptureOptions> options) {
+    const CaptureOptions wanted = options.value_or(CaptureOptions{});
+    if (wanted.flash == Flash::Off || !whyNotRunning().empty()) return takePhoto(wanted.mirrored);
+    const Stream::State state = m_use->state();
+    const bool lit = state.abilities.light && (wanted.flash == Flash::On || state.exposure.dark);
+    if (!lit || (m_torch && state.exposure.lit)) return takePhoto(wanted.mirrored);
+    auto [promise, future] = makePromise<std::shared_ptr<const video::Picture>>();
+    m_litPhotos.push_back({.promise = std::move(promise), .mirrored = wanted.mirrored, .by = clockTime() + lightWait});
+    want();
+    requestFrame();
+    return future;
+}
+
+/// There is no still of the camera's own to flash for: the light is on, the stream's exposure gets used to it, and the
+/// picture shown then is the photo.
+void Camera::takeLitPhotos(bool lit) {
+    if (m_litPhotos.empty() || m_status != Status::Running) return;
+    std::erase_if(m_litPhotos, [](const LitPhoto& photo) { return photo.promise.stopToken().stop_requested(); });
+    std::erase_if(m_litPhotos, [&](const LitPhoto& photo) {
+        if (!lit && clockTime() < photo.by) return false;
+        takePhoto(photo.mirrored).onSettled([promise = photo.promise](const Photo& taken) {
+            if (const auto* const picture = taken.value())
+                promise.resolve(*picture);
+            else if (taken.status() == FutureStatus::Failed)
+                promise.reject(taken.error());
+        });
+        return true;
+    });
+    want();
+    requestFrame();
+}
+
+Camera::Photo Camera::takePhoto(std::optional<TrueOrFalse> mirrored) {
     std::expected<video::ShownPicture, std::string> shown = shownPicture();
     if (!shown) {
         auto [promise, future] = makePromise<std::shared_ptr<const video::Picture>>();
         promise.reject("Camera:capture: " + shown.error());
         return future;
     }
-    shown->mirrored = options && options->mirrored ? options->mirrored->value : mirrors();
+    shown->mirrored = mirrored ? mirrored->value : mirrors();
+    shown->zoom = m_use->crop();
     return runAsync(
         [shown = std::move(*shown)] mutable { return video::holdPicture(video::makePicture(std::move(shown))); });
+}
+
+bool Camera::focusAt(double x, double y) {
+    if (!whyNotRunning().empty() || !m_canFocus) return false;
+    const auto at =
+        video::pointInPicture({static_cast<float>(x) * m_place.scale, static_cast<float>(y) * m_place.scale}, m_place);
+    if (!at) return false;
+    m_use->focusAt({.x = at->x, .y = at->y});
+    return true;
 }
 
 // ---- drawing
@@ -634,15 +797,16 @@ void Camera::render(imlui::Frame& frame) {
         dl->AddRectFilled(pos, {pos.x + size.x, pos.y + size.y}, box.u32(), frame.dp(m_rounding));
         return;
     }
-    video::drawMovingPicture(*dl, picture,
-                             {.pos = pos,
-                              .size = size,
-                              .natural = {static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)},
-                              .scale = frame.dp(1.0f),
-                              .fillMode = m_fillMode,
-                              .rounding = frame.dp(m_rounding),
-                              .mirrored = mirrors()},
-                             Color{1.0f, 1.0f, 1.0f, alpha}.u32());
+    m_place = {.size = size,
+               .natural = {static_cast<float>(m_videoWidth), static_cast<float>(m_videoHeight)},
+               .scale = frame.dp(1.0f),
+               .fillMode = m_fillMode,
+               .rounding = frame.dp(m_rounding),
+               .mirrored = mirrors(),
+               .zoom = static_cast<float>(m_use->crop())};
+    video::PicturePlace place = m_place;
+    place.pos = pos;
+    video::drawMovingPicture(*dl, picture, place, Color{1.0f, 1.0f, 1.0f, alpha}.u32());
 }
 
 void Camera::renderAlt(const imlui::Frame& frame) {

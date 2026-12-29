@@ -537,6 +537,48 @@ TEST(EncoderPictureTest, EachLayoutAndColorIsTheSamePicture) {
         }
 }
 
+TEST(EncoderPictureTest, ZoomedItIsItsMiddle) {
+    // Brighter to the right and down, U to the right, V down: what is seen at a place tells where it is from.
+    constexpr int width = 96;
+    constexpr int height = 64;
+    std::vector<std::uint8_t> luma;
+    std::vector<std::uint8_t> chroma;
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            luma.push_back(static_cast<std::uint8_t>(20 + x + y));
+    for (int y = 0; y < height / 2; ++y)
+        for (int x = 0; x < width / 2; ++x)
+            chroma.insert(chroma.end(), {static_cast<std::uint8_t>(60 + 2 * x), static_cast<std::uint8_t>(60 + 2 * y)});
+    const video::Frame frame{.time = 5,
+                             .width = width,
+                             .height = height,
+                             .planes = {{{luma.data(), width}, {chroma.data(), width}}},
+                             .color = {.matrix = video::ColorMatrix::Bt601},
+                             .rotation = video::Rotation::Clockwise90};
+    const auto whole = toNv12(frame, false);
+    ASSERT_TRUE(whole);
+    EXPECT_EQ(zoomedNv12(*whole, 1).pixels, whole->pixels);
+    for (const double zoom : {1.01, 1.5, 2.0, 4.0}) {
+        SCOPED_TRACE(zoom);
+        const video::StoredFrame made = zoomedNv12(*whole, zoom);
+        EXPECT_EQ(made.time, 5);
+        EXPECT_EQ(made.rotation, video::Rotation::Clockwise90);
+        EXPECT_EQ(made.color, whole->color);
+        ASSERT_EQ(made.pixels.size(), whole->pixels.size());
+        const auto from = [zoom](int at, int size) { return size / 2.0 + (at + 0.5 - size / 2.0) / zoom - 0.5; };
+        for (int y = 0; y < height; y += 7)
+            for (int x = 0; x < width; x += 5)
+                EXPECT_NEAR(made.pixels[static_cast<std::size_t>(y * width + x)], 20 + from(x, width) + from(y, height),
+                            1.01);
+        for (int y = 0; y < height / 2; y += 3)
+            for (int x = 0; x < width / 2; x += 3) {
+                const auto at = static_cast<std::size_t>((height + y) * width + x * 2);
+                EXPECT_NEAR(made.pixels[at], 60 + 2 * from(x, width / 2), 1.01);
+                EXPECT_NEAR(made.pixels[at + 1], 60 + 2 * from(y, height / 2), 1.01);
+            }
+    }
+}
+
 TEST(EncoderPictureTest, AnOddSideLosesItsLast) {
     std::vector<std::uint8_t> luma(35);
     std::iota(luma.begin(), luma.end(), std::uint8_t{20});

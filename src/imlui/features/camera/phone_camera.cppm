@@ -46,6 +46,45 @@ struct RateRange {
 /// "Front camera", "Back camera", "Camera"; from the second of a kind on with its number. Android has no names.
 void nameByFacing(std::span<Device> devices);
 
+// ---- zoom and focus, on the sensor
+
+/// Of its pixels; `right` and `bottom` are the first beyond it.
+struct SensorArea {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+
+    bool operator==(const SensorArea&) const = default;
+};
+/// The middle of `whole`, 1 / zoom of each side.
+[[nodiscard]] SensorArea zoomedArea(const SensorArea& whole, double zoom);
+/// Where to focus for a point of a picture of `width` x `height`, not turned. `seen`: the area the camera makes its
+/// pictures of, of which one with other proportions shows the middle.
+[[nodiscard]] SensorArea focusArea(const SensorArea& seen, int width, int height, PicturePoint point);
+
+// ---- its light
+
+/// What the camera says of its exposure (Android's AE_STATE).
+enum class Metering {
+    Unknown,   ///< nothing: an old device
+    Searching, ///< it changes still
+    Settled,
+    TooDark, ///< settled, and too dark without a light
+};
+/// Whether a picture is lit well by the camera's light. The pictures right after it went on still say "settled", of
+/// before.
+class LightWatch {
+public:
+    /// A picture taken at `time` (seconds), whether the light was on for it.
+    void picture(bool light, Metering metering, double time);
+    [[nodiscard]] Exposure exposure() const { return m_exposure; }
+
+private:
+    Exposure m_exposure;
+    std::optional<double> m_litSince;
+};
+
 // ---- pictures
 
 /// A plane of a picture: `step` bytes from a sample to the next in a row, `stride` from a row to the next.
@@ -75,6 +114,13 @@ module :private;
 namespace imlui::camera {
 
 namespace {
+
+/// The side of what is focused on, of the picture's shorter one: about a fingertip's.
+constexpr double focusSize = 0.15;
+/// How long the light is on (seconds) before the camera's word for the exposure counts, and before it is taken for
+/// settled whatever is said.
+constexpr double lightNoticed = 0.4;
+constexpr double lightSettles = 1.5;
 
 /// A rate counts as reached a little below it: 30 a second is said as 33.334 ms too.
 constexpr double nearly = 0.99;
@@ -117,6 +163,48 @@ std::optional<RateRange> rangeFor(std::span<const RateRange> ranges, double rate
         bestScore = score;
     }
     return best;
+}
+
+SensorArea zoomedArea(const SensorArea& whole, double zoom) {
+    const int width = whole.right - whole.left;
+    const int height = whole.bottom - whole.top;
+    const int seenWidth = static_cast<int>(width / std::max(zoom, 1.0));
+    const int seenHeight = static_cast<int>(height / std::max(zoom, 1.0));
+    const int left = whole.left + (width - seenWidth) / 2;
+    const int top = whole.top + (height - seenHeight) / 2;
+    return {.left = left, .top = top, .right = left + seenWidth, .bottom = top + seenHeight};
+}
+
+SensorArea focusArea(const SensorArea& seen, int width, int height, PicturePoint point) {
+    const double across = seen.right - seen.left;
+    const double down = seen.bottom - seen.top;
+    if (width <= 0 || height <= 0 || across <= 0 || down <= 0) return seen;
+    // Sensor pixels for one of the picture: it is as large as fits.
+    const double scale = std::min(across / width, down / height);
+    const double shownWidth = width * scale;
+    const double shownHeight = height * scale;
+    const double half = std::min(shownWidth, shownHeight) * focusSize / 2;
+    const double left = seen.left + (across - shownWidth) / 2;
+    const double top = seen.top + (down - shownHeight) / 2;
+    // Whole, also at the picture's edge.
+    const double x = std::clamp(left + double{point.x} * shownWidth, left + half, left + shownWidth - half);
+    const double y = std::clamp(top + double{point.y} * shownHeight, top + half, top + shownHeight - half);
+    return {.left = static_cast<int>(x - half),
+            .top = static_cast<int>(y - half),
+            .right = static_cast<int>(x + half),
+            .bottom = static_cast<int>(y + half)};
+}
+
+void LightWatch::picture(bool light, Metering metering, double time) {
+    if (!light) {
+        m_litSince.reset();
+        m_exposure = {.dark = metering == Metering::TooDark};
+        return;
+    }
+    if (!m_litSince) m_litSince = time;
+    const double on = time - *m_litSince;
+    const bool settled = metering == Metering::Settled || metering == Metering::TooDark;
+    if ((settled && on >= lightNoticed) || on >= lightSettles) m_exposure.lit = true;
 }
 
 void nameByFacing(std::span<Device> devices) {

@@ -10,8 +10,11 @@ extern "C" {
 /// Why this browser records nothing; "": it does.
 char* imlui_web_recording_unsupported();
 /// The recording's number, from 1. `camera`: imlui_web_camera_open()'s; `sound`: SoundCapture::State::stream, 0: none.
-/// What becomes of it comes by the calls below, not before this returns.
-int imlui_web_recording_start(int camera, int sound, const char* name, bool mirrored, int videoBits, int soundBits);
+/// What becomes of it comes by the calls below, not before this returns. `drawn`: through a canvas, which alone can
+/// mirror the pictures or zoom them; else it is the camera's own stream.
+int imlui_web_recording_start(int camera, int sound, const char* name, bool drawn, bool mirrored, double zoom,
+                              int videoBits, int soundBits);
+void imlui_web_recording_zoom(int recording, double zoom);
 /// Nothing more goes into it; its file is finished.
 void imlui_web_recording_end(int recording);
 /// The same, and nothing is left of it, nor told.
@@ -97,6 +100,9 @@ public:
     explicit WebRecording(std::shared_ptr<Started> recording) : m_recording{std::move(recording)} {}
     ~WebRecording() override { m_recording->end(EndedBy::Off, "nobody records any more"); }
     void end(EndedBy why, std::string message) override { m_recording->end(why, std::move(message)); }
+    void setZoom(double zoom) override {
+        if (!m_recording->over) imlui_web_recording_zoom(m_recording->number, zoom);
+    }
     /// Asked in each tick: a microphone that is gone is noticed here, with its own reason.
     [[nodiscard]] bool going() const override {
         if (!m_recording->over && m_recording->plan.sound) {
@@ -124,7 +130,9 @@ std::expected<std::shared_ptr<camera::Recording>, std::string> record(const came
         bitRates(plan.quality, stream.width, stream.height, stream.frameRate > 0 ? stream.frameRate : guessedRate);
     const std::string name = plan.path.substr(plan.path.find_last_of("/\\") + 1);
     const int number =
-        imlui_web_recording_start(stream.number, sound, name.c_str(), plan.mirrored, bits.video, bits.sound);
+        // Drawn also where it isn't zoomed yet: what the browser records can't be changed for another later.
+        imlui_web_recording_start(stream.number, sound, name.c_str(), plan.mirrored || !stream.zooms, plan.mirrored,
+                                  plan.zoom, bits.video, bits.sound);
     auto recording = std::make_shared<Started>();
     recording->number = number;
     recording->plan = std::move(plan);

@@ -30,6 +30,16 @@ public:
     [[nodiscard]] virtual std::expected<void, Failure> read(const std::function<void(const video::Frame&)>& take) = 0;
     /// From another thread, at any time: a read() returns as soon as it can.
     virtual void cancel() = 0;
+
+    // ---- for a camera with Abilities
+
+    /// Once open() did it.
+    [[nodiscard]] virtual Abilities abilities() const { return {}; }
+    /// Of the picture that read() hands over.
+    [[nodiscard]] virtual Exposure exposure() const { return {}; }
+    /// From another thread, at any time: how it is to be from now on, the pictures going on. The point is of the
+    /// picture as read() gives it, not turned.
+    virtual void control(const Controls& /*controls*/) {}
 };
 
 class Driver {
@@ -197,6 +207,10 @@ struct ReaderSlot {
         const std::scoped_lock lock{mutex};
         if (!gone) reader->cancel();
     }
+    void control(const Controls& controls) {
+        const std::scoped_lock lock{mutex};
+        if (!gone) reader->control(controls);
+    }
     void destroy() {
         {
             const std::scoped_lock lock{mutex};
@@ -213,8 +227,11 @@ void readCamera(Reader& reader, const Wish& wish, const ThreadState& state, Fram
         sink.failed(rate.error());
         return;
     }
-    sink.opened(*rate);
-    const std::function<void(const video::Frame&)> take = [&](const video::Frame& frame) { sink.frame(frame); };
+    sink.opened(*rate, reader.abilities());
+    const std::function<void(const video::Frame&)> take = [&](const video::Frame& frame) {
+        sink.exposure(reader.exposure(), frame.time);
+        sink.frame(frame);
+    };
     while (!state.stopped) {
         if (const auto read = reader.read(take); !read) {
             sink.failed(read.error());
@@ -243,7 +260,9 @@ std::unique_ptr<Stream> DriverBackend::open(const Device& device, const Wish& wi
         slot->destroy(); // turns it off
         if (taken) open->giveBack(id);
     });
-    return std::make_unique<FrameStream>(std::move(sink), [state] { stopCameraThread(*state); });
+    return std::make_unique<FrameStream>(
+        std::move(sink), [state] { stopCameraThread(*state); },
+        [slot](const Controls& controls) { slot->control(controls); });
 }
 
 void DriverBackend::stopWatching() {

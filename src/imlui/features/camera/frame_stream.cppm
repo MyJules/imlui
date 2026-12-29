@@ -7,6 +7,7 @@ export module imlui.features.camera.frame_stream;
 
 import std;
 
+import imgui;
 import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
 import imlui.features.camera.recording;
@@ -26,7 +27,9 @@ public:
     FrameSink();
 
     /// The camera is on, its pictures are to come; `frameRate` as it says, 0: it doesn't.
-    void opened(double frameRate);
+    void opened(double frameRate, const Abilities& abilities = {});
+    /// Of the next frame().
+    void exposure(Exposure exposure, double time);
     /// A picture, copied or converted before this returns. Its `rotation` turns it upright; its `time` is the camera's
     /// clock, in seconds.
     void frame(const video::Frame& frame);
@@ -45,23 +48,28 @@ private:
     mutable std::mutex m_mutex;
     Stream::State m_state;                         ///< under the mutex
     std::vector<std::shared_ptr<FrameTap>> m_taps; ///< the same
+    std::optional<double> m_litFrom;               ///< the same: the time of the first picture that is lit
 };
 
 class FrameStream final : public Stream {
 public:
     /// `stop` is called once, on the main thread, when the camera is to be turned off, after the sink is closed.
-    FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> stop);
+    /// `control` gets the Controls, the point turned to the picture as the camera gives it.
+    FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> stop,
+                std::function<void(const Controls&)> control = {});
     ~FrameStream() override;
 
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
+    void control(const Controls& controls) override;
     [[nodiscard]] bool tappable() const override { return true; }
     void tap(std::shared_ptr<FrameTap> tap) override { m_sink->add(std::move(tap)); }
 
 private:
     std::shared_ptr<FrameSink> m_sink;
     std::function<void()> m_stop;
+    std::function<void(const Controls&)> m_control;
     video::FramePresenter m_presenter;
 };
 
@@ -85,9 +93,19 @@ FrameSink::FrameSink()
     : m_queue{std::make_shared<video::FrameQueue>(
           video::FrameQueue::Options{.capacity = framesWaiting, .dropOldest = true})} {}
 
-void FrameSink::opened(double frameRate) {
+void FrameSink::opened(double frameRate, const Abilities& abilities) {
     const std::scoped_lock lock{m_mutex};
     m_state.frameRate = frameRate;
+    m_state.abilities = abilities;
+}
+
+void FrameSink::exposure(Exposure exposure, double time) {
+    const std::scoped_lock lock{m_mutex};
+    m_state.exposure = exposure;
+    if (!exposure.lit)
+        m_litFrom.reset();
+    else if (!m_litFrom)
+        m_litFrom = time;
 }
 
 void FrameSink::frame(const video::Frame& frame) {
@@ -133,8 +151,9 @@ void FrameSink::add(std::shared_ptr<FrameTap> tap) {
     m_taps.push_back(std::move(tap));
 }
 
-FrameStream::FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> stop)
-    : m_sink{std::move(sink)}, m_stop{std::move(stop)}, m_presenter{m_sink->m_queue} {}
+FrameStream::FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> stop,
+                         std::function<void(const Controls&)> control)
+    : m_sink{std::move(sink)}, m_stop{std::move(stop)}, m_control{std::move(control)}, m_presenter{m_sink->m_queue} {}
 
 FrameStream::~FrameStream() {
     m_sink->m_queue->close();
@@ -146,6 +165,8 @@ Stream::State FrameStream::state() const {
     {
         const std::scoped_lock lock{m_sink->m_mutex};
         state = m_sink->m_state;
+        // The picture shown is a little older than what the camera says.
+        state.exposure.lit = m_sink->m_litFrom && m_presenter.shownTime() >= m_sink->m_litFrom;
     }
     if (state.status == Status::Running && !m_presenter.error().empty()) {
         state.status = Status::Failed;
@@ -164,6 +185,16 @@ video::MovingPicture FrameStream::present(int maxTextureSize) {
             .shown = m_presenter.shown(),
             .shader = m_presenter.shader(),
             .constants = m_presenter.constants()};
+}
+
+void FrameStream::control(const Controls& controls) {
+    if (!m_control) return;
+    Controls stored = controls;
+    if (stored.focus) {
+        const ImVec2 at = video::inStored({stored.focus->x, stored.focus->y}, m_presenter.rotation());
+        stored.focus = {.x = at.x, .y = at.y};
+    }
+    m_control(stored);
 }
 
 std::expected<video::ShownPicture, std::string> FrameStream::capture() const {

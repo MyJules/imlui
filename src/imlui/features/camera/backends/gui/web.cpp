@@ -22,6 +22,8 @@ int imlui_web_camera_open(const char* id, const char* facing, int width, int hei
 void imlui_web_camera_close(int camera);
 /// Fills `numbers` (Numbers) and returns a Stream::Status.
 int imlui_web_camera_state(int camera, double* numbers);
+/// Controls: `focusing` 0: it focuses by itself, else on that point.
+void imlui_web_camera_control(int camera, double zoom, bool light, int focusing, double x, double y);
 /// The id of the one it turned out to be.
 char* imlui_web_camera_device(int camera);
 char* imlui_web_camera_error(int camera);
@@ -59,6 +61,11 @@ struct Numbers {
     double frameRate = 0;
     double problem = 0; ///< camera.lib.js's fail(): 1 Failed, 2 Busy, 3 Unplugged, 4 Denied
     double known = 0;   ///< 1: imlui_web_camera_device() tells
+    double minZoom = 1; ///< Abilities
+    double maxZoom = 1;
+    double light = 0;
+    double focus = 0;
+    double lit = 0; ///< Exposure's
 };
 
 /// How often its next picture is looked for, in a browser that doesn't tell of it.
@@ -77,15 +84,23 @@ public:
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
+    void control(const Controls& controls) override {
+        const PicturePoint at = controls.focus.value_or(PicturePoint{});
+        imlui_web_camera_control(m_camera, controls.zoom, controls.light, controls.focus ? controls.focusing : 0,
+                                 double{at.x}, double{at.y});
+    }
     [[nodiscard]] std::string cannotRecord() const override {
         return streamRecorder() ? streamRecorder()->cannotRecord() : Stream::cannotRecord();
     }
     [[nodiscard]] std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan plan) override {
         if (!streamRecorder()) return std::unexpected{cannotRecord()};
         const State now = state();
-        return streamRecorder()->record(
-            {.number = m_camera, .width = now.width, .height = now.height, .frameRate = now.frameRate},
-            std::move(plan));
+        return streamRecorder()->record({.number = m_camera,
+                                         .width = now.width,
+                                         .height = now.height,
+                                         .frameRate = now.frameRate,
+                                         .zooms = now.abilities.maxZoom > 1},
+                                        std::move(plan));
     }
 
 private:
@@ -117,6 +132,11 @@ Stream::State WebStream::state() const {
         state.width = static_cast<int>(numbers.width);
         state.height = static_cast<int>(numbers.height);
         state.frameRate = numbers.frameRate;
+        state.abilities = {.minZoom = numbers.minZoom,
+                           .maxZoom = numbers.maxZoom,
+                           .light = numbers.light != 0,
+                           .focus = numbers.focus != 0};
+        state.exposure.lit = numbers.lit != 0; // how dark it is a browser doesn't say
     }
     return state;
 }

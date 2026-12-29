@@ -29,7 +29,8 @@ public:
     RecordingSession(const RecordingSession&) = delete;
     RecordingSession& operator=(const RecordingSession&) = delete;
 
-    /// In each tick. `running`: the camera, null while it isn't running, for the reason `why`.
+    /// In each tick: also zooms the recording as the camera is shown. `running`: the camera, null while it isn't
+    /// running, for the reason `why`.
     void follow(camera::CameraUse* running, const std::string& why);
     /// Recording::end(). Before it began: no file, and the future says so. But while the user is asked for the
     /// microphone, and a moment after, a camera that is Off is waited for: a phone's app isn't in the foreground then.
@@ -123,6 +124,7 @@ void RecordingSession::fail(const std::string& why) {
 }
 
 void RecordingSession::follow(CameraUse* running, const std::string& why) {
+    if (m_recording && running) m_recording->setZoom(running->crop());
     if (!m_waiting) return;
     if (m_plan.cancelled.stop_requested()) return fail("cancelled");
     if (m_sound) {
@@ -145,6 +147,7 @@ void RecordingSession::follow(CameraUse* running, const std::string& why) {
     }
     m_waiting = false;
     m_plan.sound = std::move(m_sound);
+    m_plan.zoom = running->crop();
     auto started = recordCamera(*running, std::move(m_plan));
     m_plan = {};
     if (!started) return fail(started.error());

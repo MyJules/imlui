@@ -60,6 +60,37 @@ struct Failure {
     std::string message{};
 };
 
+/// What a camera can do besides giving pictures. A camera that says nothing of it can do nothing of it.
+struct Abilities {
+    double minZoom = 1; ///< by itself; both 1: it doesn't zoom. Below 1: it sees more than at 1, by a wider lens
+    double maxZoom = 1;
+    bool light = false; ///< it has one, for the picture
+    bool focus = false; ///< on a point of the picture
+
+    bool operator==(const Abilities&) const = default;
+};
+/// A point of a picture, in shares of its sides.
+struct PicturePoint {
+    float x = 0;
+    float y = 0;
+
+    bool operator==(const PicturePoint&) const = default;
+};
+/// How a camera that is on is to be from now on: nothing here turns it off and on again.
+struct Controls {
+    double zoom = 1; ///< within its Abilities
+    bool light = false;
+    std::optional<PicturePoint> focus{}; ///< and measure the light there; none: it does both by itself
+    int focusing = 0;                    ///< another number: focus again, though the point is the same
+
+    bool operator==(const Controls&) const = default;
+};
+/// What a camera says of the light in a picture.
+struct Exposure {
+    bool dark = false; ///< too little without its own light
+    bool lit = false;  ///< its own is on, and it has got used to that
+};
+
 /// A camera that is on, or about to be. Its destructor turns it off, without waiting for that. Main thread.
 class Stream {
 public:
@@ -78,6 +109,8 @@ public:
         /// The camera's Device::id where it turned out to be another than the one opened (a browser tells the ids only
         /// once its user allowed a camera): from when watch()'s list has it. Empty: the one opened.
         std::string device{};
+        Abilities abilities{}; ///< from Running on
+        Exposure exposure{};   ///< of the picture capture() gives
     };
 
     Stream() = default;
@@ -93,6 +126,9 @@ public:
     /// A copy of the picture shown, whole and as the camera saw it (not mirrored); once Running there is one, though
     /// none was shown yet. Else why there is none.
     [[nodiscard]] virtual std::expected<video::ShownPicture, std::string> capture() const = 0;
+    /// From Running on, whenever they change, and only what its Abilities have. The point is of the picture shown,
+    /// upright and not mirrored.
+    virtual void control(const Controls& /*controls*/) {}
 
     // ---- for the recording feature (imlui.features.recording), which takes the one way or the other. A recording
     // doesn't keep the camera on: who turns it off ends the recording first (imlui.features.camera.cameras).

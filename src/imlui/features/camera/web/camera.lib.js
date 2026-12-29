@@ -77,6 +77,10 @@ addToLibrary({
                 device: '',     // the one it turned out to be
                 id: '',         // the same, once the list has it
                 frameRate: 0,
+                can: { minZoom: 1, maxZoom: 1 }, // able()'s
+                wished: null,   // steer()'s, until the browser was told
+                steering: false,
+                litAt: Infinity, // when it got used to its light
                 problem: 0,     // Problem's, and why: `error`
                 error: '',
                 fresh: false,   // for imluiVideo.picture(), as the next three
@@ -127,6 +131,7 @@ addToLibrary({
             camera.asks = false;
             camera.device = settings.deviceId ?? '';
             camera.frameRate = settings.frameRate ?? 0;
+            camera.can = imluiCamera.able(track);
             track.addEventListener('ended', () => imluiCamera.ended(camera), { signal });
             const picture = () => {
                 camera.fresh = camera.shows = true;
@@ -148,6 +153,43 @@ addToLibrary({
             element.play().catch(() => {}); // turned off before it did
             imluiCamera.changed();
             imluiCamera.list();
+        },
+
+        // What the track can do: Chrome on a phone has most of it, on a desktop next to nothing, Firefox nothing.
+        able(track) {
+            const { zoom, torch, focusMode = [] } = track.getCapabilities?.() ?? {};
+            const unit = zoom?.min >= 1 ? zoom.min : 1; // some webcams count from 100
+            return {
+                unit,
+                minZoom: zoom?.max > zoom?.min ? zoom.min / unit : 1,
+                maxZoom: zoom?.max > zoom?.min ? zoom.max / unit : 1,
+                light: !!torch,
+                focus: !!navigator.mediaDevices.getSupportedConstraints().pointsOfInterest
+                    && focusMode.includes('single-shot') && focusMode.includes('continuous'),
+            };
+        },
+
+        // Tells the browser what is wished of the track, the last of it alone while it is busy with one before. It is one
+        // set of all, as each call takes the place of the one before.
+        async steer(camera, wished) {
+            const { gone, can, stream } = camera;
+            camera.wished = wished;
+            if (!wished.light) camera.litAt = Infinity;
+            if (camera.steering) return;
+            camera.steering = true;
+            while (camera.wished && !gone.signal.aborted) {
+                const { zoom, light, focusing, x, y } = camera.wished;
+                camera.wished = null;
+                await stream.getVideoTracks()[0].applyConstraints({ advanced: [{
+                    ...can.maxZoom > 1 && { zoom: zoom * can.unit },
+                    ...can.light && { torch: light },
+                    ...can.focus && (focusing ? { focusMode: 'single-shot', pointsOfInterest: [{ x, y }] }
+                                              : { focusMode: 'continuous', pointsOfInterest: [] }),
+                }] }).catch(({ message }) => console.warn(`imlui: camera: ${message}`));
+                // Nothing says when the picture is right again.
+                if (light && !Number.isFinite(camera.litAt)) camera.litAt = performance.now() + 1000;
+            }
+            camera.steering = false;
         },
 
         // The browser ended it: unplugged, or not allowed any more, which only the list and the permission tell apart.
@@ -216,9 +258,15 @@ addToLibrary({
 
     imlui_web_camera_state__deps: ['$imluiCamera'],
     imlui_web_camera_state: (number, numbers) => {
-        const { element, asks, shows, id, frameRate, problem } = imluiCamera.all[number];
-        HEAPF64.set([element.videoWidth, element.videoHeight, frameRate, problem, id ? 1 : 0], numbers / 8);
+        const { element, asks, shows, id, frameRate, problem, can, litAt } = imluiCamera.all[number];
+        HEAPF64.set([element.videoWidth, element.videoHeight, frameRate, problem, id ? 1 : 0, can.minZoom, can.maxZoom,
+                     can.light ? 1 : 0, can.focus ? 1 : 0, performance.now() >= litAt ? 1 : 0], numbers / 8);
         return problem ? 3 : shows ? 2 : asks ? 0 : 1; // Stream::Status's
+    },
+
+    imlui_web_camera_control__deps: ['$imluiCamera'],
+    imlui_web_camera_control: (number, zoom, light, focusing, x, y) => {
+        imluiCamera.steer(imluiCamera.all[number], { zoom, light: !!light, focusing, x, y });
     },
 
     imlui_web_camera_device__deps: ['$imluiCamera', '$stringToNewUTF8'],

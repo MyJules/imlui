@@ -2,7 +2,8 @@
 -- it finds and what the camera does is logged as `camera_host:` lines. With `photo <path>` it takes one, too, with
 -- `record <path>` it records for those seconds; the path `gallery` is the user's own pictures or videos. On a phone it
 -- stays open, with a button for each camera, one for a photo and two for a recording, with and without sound, and saves
--- to the phone's gallery; what it saved last is shown again from there.
+-- to the phone's gallery; what it saved last is shown again from there. Everywhere it has a slider for the zoom, which a
+-- pinch on the picture moves too, the camera's light and a photo's flash where there is one, and a tap focuses.
 local phone = ui.platform == "android"
 local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
@@ -33,7 +34,7 @@ if on and not phone then setTimeout(quit, (seconds + recordSpare) * 1000) end
 
 local photoPath = args[4] == "photo" and args[5] or nil
 local photoAfter = 1500 -- ms after the first picture: a webcam's first ones are dark
-local shared = state { photo = "", video = "" } -- shown: a picture's `source`, a video's address
+local shared = state { photo = "", video = "", flash = "off" } -- shown: a picture's `source`, a video's address
 local lastPhoto
 local recordings = 0
 
@@ -54,7 +55,7 @@ end)
 local takePhoto = async(function(camera, path)
     local taken, problem = pcall(function()
         if path == "gallery" then
-            local photo = await(camera:capture())
+            local photo = await(camera:capture { flash = shared.flash })
             return await(toGallery(photo))
         end
         local shown, seen = camera:capture(), camera:capture { mirrored = false }
@@ -89,6 +90,10 @@ local camera = Camera {
     height = "fill",
     onStatusChanged = function(self, status)
         log.info("camera_host: %s, %d x %d, %g a second", status, self.videoWidth, self.videoHeight, self.videoFrameRate)
+        if status == "running" then
+            log.info("camera_host: zoom %g to %g, a light: %s, focuses on a point: %s", self.minZoom, self.maxZoom,
+                self.hasTorch, self.canFocus)
+        end
         if status == "running" and photoPath then
             local path = photoPath
             photoPath = nil -- one
@@ -103,6 +108,26 @@ local camera = Camera {
     end,
     onError = function(_, message) log.info("camera_host: %s", message) end,
 }
+
+--- The camera, and over it what takes the fingers: two zoom, a tap focuses.
+local function Viewfinder()
+    local pinched = false
+    return Box { width = "fill", height = "fill",
+        camera,
+        Canvas { width = "fill", height = "fill",
+            onPointerPressed = function(_, e) if e.id == 1 then pinched = false end end,
+            onGesture = function(_, g)
+                pinched = true
+                camera.zoom = camera.zoom * g.scale
+            end,
+            onClicked = function(_, x, y)
+                if not pinched then
+                    log.info("camera_host: focus at %.0f, %.0f: %s", x, y, camera:focusAt(x, y))
+                end
+                pinched = false
+            end },
+    }
+end
 
 --- A phone's button that starts a recording for the gallery, and ends it.
 local function RecordButton(text, sound)
@@ -150,6 +175,19 @@ return ApplicationWindow {
                     onEnded = function(self) log.info("camera_host: played %s, %.2f seconds", shared.video, self.duration) end,
                     onError = function(_, message) log.info("camera_host: not played: %s", message) end },
         } or nil,
-        on and camera or nil,
+        on and Row {
+            spacing = 8,
+            Slider { min = function() return camera.minZoom end, max = function() return camera.maxZoom end,
+                     value = function() return camera.zoom end, format = "%.1f x", width = 130,
+                     onValueChanged = function(_, zoom) camera.zoom = zoom end },
+            Switch { "Light", enabled = function() return camera.hasTorch end,
+                     onCheckedChanged = function(_, on) camera.torch = on end },
+            phone and Button { text = function() return "Flash: " .. shared.flash end,
+                     enabled = function() return camera.hasTorch end,
+                     onClicked = function()
+                         shared.flash = ({ off = "on", on = "auto", auto = "off" })[shared.flash]
+                     end } or nil,
+        } or nil,
+        on and Viewfinder() or nil,
     },
 }

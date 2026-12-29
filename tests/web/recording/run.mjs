@@ -44,8 +44,8 @@ const before = `
         const { download: name } = this;
         downloads.push(fetch(this.href).then((answer) => answer.blob()).then((blob) => ({ name, blob })));
     };
-    // The newest file as a player has it: its size and length, the colors of a picture in the middle, its sound.
-    window.look = async () => {
+    // The newest file as a player has it: its size and length, the colors of a picture (in the middle), its sound.
+    window.look = async (part = 0.5) => {
         const { name, blob } = await downloads.at(-1);
         const player = document.createElement('video');
         const comes = (event) => new Promise((done, failed) => {
@@ -61,7 +61,7 @@ const before = `
             await comes('seeked');
         }
         const duration = Number.isFinite(player.duration) ? player.duration : player.currentTime;
-        player.currentTime = duration / 2;
+        player.currentTime = duration * part;
         await comes('seeked');
         const { videoWidth: width, videoHeight: height } = player;
         const context = new OffscreenCanvas(width, height).getContext('2d');
@@ -71,11 +71,13 @@ const before = `
         for (let y = 30; y < 64; ++y)
             for (let x = 90; x < width - 90; ++x) if (data[(y * width + x) * 4 + 1] > 200) bright.push(x);
         const clock = bright.reduce((sum, x) => sum + x, 0) / bright.length;
+        // Right and left of the middle, where its circle is only when it is twice as large.
+        const beside = Math.max(...[-270, 270].map((x) => data[((height / 2 + 5) * width + width / 2 + x) * 4 + 1]));
         const sound = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await blob.arrayBuffer())
             .catch(() => null);
         const peak = sound && sound.getChannelData(0).reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
         return { name, type: blob.type, bytes: blob.size, width, height, duration, headed: Number.isFinite(inHeader),
-                 corner: [...data.slice(0, 3)], clock, sound: sound?.duration ?? 0, peak };
+                 corner: [...data.slice(0, 3)], beside, clock, sound: sound?.duration ?? 0, peak };
     };`;
 
 let page;
@@ -209,6 +211,22 @@ const checks = {
         const plain = await count();
         console.log(`        ${mirrored.toFixed(1)} pictures a second, not mirrored ${plain.toFixed(1)}`);
         assert.ok(mirrored > plain * 0.7);
+    },
+
+    async 'zoomed on the way it goes on, with its middle from there'() {
+        for (const mirrored of [false, true]) {
+            const count = await downloads();
+            await recordFor(2, `{ mirrored = ${mirrored} }`);
+            await lua('c.zoom = 2');
+            await until('c.recordedTime >= 5');
+            const { told } = await stopped();
+            await lua('c.zoom = 1');
+            assert.equal(await downloads(), count + 1);
+            assert.deepEqual([told.ended, told.width, told.height], ['stopped', 1280, 720]);
+            const early = await page.run('look(0.1)'), late = await page.run('look(0.9)');
+            console.log(`        beside its circle ${early.beside}, then ${late.beside}`);
+            assert.ok(early.beside < 200 && late.beside > 200);
+        }
     },
 
     async 'the camera is on while the browser asks for the microphone, and then it begins'() {
