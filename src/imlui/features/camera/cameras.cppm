@@ -54,11 +54,11 @@ public:
     [[nodiscard]] video::MovingPicture present(int maxTextureSize);
     /// Stream::capture().
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const;
-    /// Stream::cannotRecord().
-    [[nodiscard]] std::string cannotRecord() const;
-    /// Stream::record(). It ends with the camera's stream: when the camera goes off, fails, or is turned on again for
-    /// another format.
-    [[nodiscard]] std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan plan);
+    /// What gives its pictures now, for who records them; null while nothing does.
+    [[nodiscard]] Stream* stream() const;
+    /// `recording`, of stream(), is ended with it: when the camera goes off, fails, or is turned on again for another
+    /// format.
+    void endWithStream(std::weak_ptr<Recording> recording);
     /// The camera's id: another one than it was taken with, once that is known (Stream::State::device).
     [[nodiscard]] const std::string& id() const;
 
@@ -236,18 +236,11 @@ std::expected<video::ShownPicture, std::string> CameraUse::capture() const {
     return m_camera->stream->capture();
 }
 
-std::string CameraUse::cannotRecord() const {
-    return m_camera->stream ? m_camera->stream->cannotRecord() : std::string{video::noPictureYet};
-}
+Stream* CameraUse::stream() const { return m_camera->stream.get(); }
 
-std::expected<std::shared_ptr<Recording>, std::string> CameraUse::record(RecordingPlan plan) {
-    if (!m_camera->stream) return std::unexpected{std::string{video::noPictureYet}};
-    auto started = m_camera->stream->record(std::move(plan));
-    if (started) {
-        std::erase_if(m_camera->recordings, [](const auto& weak) { return weak.expired(); });
-        m_camera->recordings.push_back(*started);
-    }
-    return started;
+void CameraUse::endWithStream(std::weak_ptr<Recording> recording) {
+    std::erase_if(m_camera->recordings, [](const auto& weak) { return weak.expired(); });
+    m_camera->recordings.push_back(std::move(recording));
 }
 
 const std::string& CameraUse::id() const {
@@ -301,7 +294,6 @@ void setForeground(bool foreground) {
             camera->closeStream(EndedBy::Off, "the app left the foreground");
         }
     }
-    if (all.backend) all.backend->setForeground(foreground);
 }
 
 bool foreground() { return cameras().foreground; }

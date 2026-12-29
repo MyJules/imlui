@@ -9,7 +9,6 @@ import std;
 import imlui.diag.cache_registry;
 import imlui.features.camera.backend;
 import imlui.features.camera.frame_stream;
-import imlui.features.camera.recorder;
 import imlui.features.video.frame;
 import imlui.log;
 import imlui.platform.leak_report;
@@ -71,9 +70,6 @@ namespace {
 /// shutdown() waits this long at most: a camera's picture comes sooner, and one that hangs in a call of the
 /// OS is left to the process's end.
 constexpr std::chrono::seconds cameraCloseWait{1};
-/// How long the app's way to the background is held up for its recordings: Android asks its user whether to close an
-/// app that takes five.
-constexpr std::chrono::seconds backgroundWait{2};
 
 /// What a thread and the main thread share.
 struct ThreadState {
@@ -161,9 +157,6 @@ public:
 
     void watch(std::function<void(std::vector<Device>)> found) override;
     std::unique_ptr<Stream> open(const Device& device, const Wish& wish) override;
-    void setForeground(bool foreground) override {
-        if (!foreground) waitForRecordings(backgroundWait);
-    }
     void shutdown() override;
 
 private:
@@ -261,7 +254,6 @@ void DriverBackend::stopWatching() {
 
 void DriverBackend::shutdown() {
     stopWatching();
-    shutdownRecordings();
     for (const CameraThread& t : threads())
         stopCameraThread(*t.state);
     const auto until = std::chrono::steady_clock::now() + cameraCloseWait;

@@ -1,11 +1,11 @@
-// imlui.features.camera.platform_encoder on Windows: Media Foundation's sink writer, which has the system's H.264 and
-// AAC encoders and its MP4 file. It takes pictures as NV12 from memory; sound as 16 bits.
+// imlui.features.recording.platform_encoder on Windows: Media Foundation's sink writer, which has the system's H.264
+// and AAC encoders and its MP4 file. It takes pictures as NV12 from memory; sound as 16 bits.
 //
 // The GPU's encoder where the system has one (MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS: Media Foundation chooses among
 // those of the drivers), Windows' own in software where it has none or none that takes the size.
 //
 // The writer keeps its own queue, and holds a call up when its encoder is behind: that is what the recorder goes by
-// (imlui.features.camera.recorder). It also holds one up when a stream is far ahead of the other, which the recorder
+// (imlui.features.recording.recorder). It also holds one up when a stream is far ahead of the other, which the recorder
 // doesn't let happen.
 module;
 
@@ -19,17 +19,17 @@ module;
 #include <mfreadwrite.h>
 #include <wrl/client.h> // Microsoft::WRL::ComPtr only
 
-module imlui.features.camera.platform_encoder;
+module imlui.features.recording.platform_encoder;
 
 import std;
 
 import imlui.features.audio.mix_format;
-import imlui.features.camera.encoder;
+import imlui.features.recording.encoder;
 import imlui.features.video.frame;
 import imlui.features.video.windows_media;
 import imlui.log;
 
-namespace imlui::camera {
+namespace imlui::recording {
 
 namespace {
 
@@ -267,12 +267,12 @@ std::expected<void, std::string> WindowsEncoder::open(const EncoderPlan& plan) {
         const HRESULT gpu = hr;
         hr = openWith(false);
         if (SUCCEEDED(hr))
-            log::info("camera: the GPU doesn't encode a recording of {} x {} (0x{:08X})", plan.width, plan.height,
+            log::info("recording: the GPU doesn't encode a recording of {} x {} (0x{:08X})", plan.width, plan.height,
                       static_cast<unsigned long>(gpu));
     }
     if (FAILED(hr)) return cannot("the file can't be written", hr);
     m_picture.resize(static_cast<std::size_t>(plan.width) * static_cast<std::size_t>(plan.height) * 3 / 2);
-    log::info("camera: recording {} x {}, {} kbit/s, encoded by {}", plan.width, plan.height, plan.videoBits / 1000,
+    log::info("recording: {} x {}, {} kbit/s, encoded by {}", plan.width, plan.height, plan.videoBits / 1000,
               encoderName());
     return {};
 }
@@ -339,4 +339,4 @@ std::expected<std::unique_ptr<Encoder>, std::string> platformEncoder(PlatformEnc
     return std::make_unique<WindowsEncoder>(options);
 }
 
-} // namespace imlui::camera
+} // namespace imlui::recording

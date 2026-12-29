@@ -12,7 +12,6 @@ import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
 import imlui.features.camera.driver_backend;
 import imlui.features.camera.raw_picture;
-import imlui.features.camera.recorder;
 import imlui.features.video.awake;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
@@ -542,20 +541,24 @@ TEST_F(CameraTest, AWrongPhotoOptionIsNamed) {
         << problem("false");
 }
 
-// ---- a recording (recording_test.cpp has the rest, in a program with the microphone feature)
+// ---- a recording, without the feature that makes them (its own tests: features/recording)
 
-TEST_F(CameraTest, ARecordingWithSoundNeedsTheMicrophoneFeature) {
+TEST_F(CameraTest, RecordingWithoutItsFeatureSaysSo) {
     fake->plug(small("a"));
     run("c = Camera { width = 160 }; root = Column { c }");
     ASSERT_TRUE(until("c.status == 'running'"));
-    setEncoderMaker([]() -> MadeEncoder { return nullptr; }); // there is one; it isn't come to
-    run("c:record('C:/a.mp4', { microphone = 'default' }):next(nil, function(e) failed = tostring(e) end)");
-    setEncoderMaker({});
-    ASSERT_TRUE(until("failed"));
-    check(
-        "failed == 'Camera:record: a recording with sound needs the microphone feature: add it to the app\\'s FEATURES "
-        "(imlui_add_app), or leave `microphone` out'");
-    check("not c.recording");
+    for (const std::string_view call : {"record", "stopRecording"}) {
+        SCOPED_TRACE(call);
+        run(std::format("ok, failed = pcall(function() c:{}('C:/a.mp4') end)", call));
+        // At the caller's line, as the error of any name of a feature that isn't linked.
+        check(
+            std::format("not ok and failed:match('^[^:]+:%d+: Camera:{}: the recording feature isn\\'t linked in this "
+                        "program: add it to the program\\'s FEATURES')",
+                        call));
+        check("failed:find('FEATURES recording', 1, true) and not failed:find('camera.lua', 1, true)");
+    }
+    check("c.recording == nil and c.recordedTime == nil"); // what isn't there isn't false
+    check("c.status == 'running'");
 }
 
 // ---- which camera, which format

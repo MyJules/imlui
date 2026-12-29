@@ -1,13 +1,13 @@
-// What writes a recording's file: a platform's encoders and its muxer (imlui.features.camera.platform_encoder), or a
-// test's. The recorder (imlui.features.camera.recorder) runs one on a thread of its own and does the rest: the clock,
-// what is left out when the encoder is slow, silence where sound is missing, the file's name.
-export module imlui.features.camera.encoder;
+// What writes a recording's file: a platform's encoders and its muxer (imlui.features.recording.platform_encoder), or a
+// test's. The recorder (imlui.features.recording.recorder) runs one on a thread of its own and does the rest: the
+// clock, what is left out when the encoder is slow, silence where sound is missing, the file's name.
+export module imlui.features.recording.encoder;
 
 import std;
 
 import imlui.features.video.frame;
 
-export namespace imlui::camera {
+export namespace imlui::recording {
 
 /// The file to write: MP4, H.264 and AAC.
 struct EncoderPlan {
@@ -44,4 +44,4 @@ public:
     [[nodiscard]] virtual std::expected<void, std::string> finish(double duration) = 0;
 };
 
-} // namespace imlui::camera
+} // namespace imlui::recording

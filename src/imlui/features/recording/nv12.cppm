@@ -4,7 +4,7 @@
 //
 // A picture that has those colors already is copied; one of another YUV goes from the one to the other without RGB in
 // between: U and V by a 2 x 2 matrix, Y by its share and theirs.
-export module imlui.features.video.nv12;
+export module imlui.features.recording.nv12;
 
 import std;
 
@@ -12,25 +12,27 @@ import imlui.features.video.color;
 import imlui.features.video.frame;
 import imlui.features.video.planes;
 
-export namespace imlui::video {
+export namespace imlui::recording {
 
 /// The size it gets: the odd column and row are left out.
 [[nodiscard]] constexpr int evenSide(int side) { return side - side % 2; }
 /// The colors of a picture of `height` rows as an encoder gets it.
-[[nodiscard]] constexpr ColorSpec encodedColor(int height) {
-    return {.matrix = height >= 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601};
+[[nodiscard]] constexpr video::ColorSpec encodedColor(int height) {
+    return {.matrix = height >= 720 ? video::ColorMatrix::Bt709 : video::ColorMatrix::Bt601};
 }
 
 /// `frame` as NV12, its time and rotation kept, `mirrored` as it is seen upright. `pixels` is used again for the
 /// result's. nullopt for a frame without its planes, one of more than 8 bits, or one smaller than 2 x 2.
-[[nodiscard]] std::optional<StoredFrame> toNv12(const Frame& frame, bool mirrored,
-                                                std::vector<std::uint8_t> pixels = {});
+[[nodiscard]] std::optional<video::StoredFrame> toNv12(const video::Frame& frame, bool mirrored,
+                                                       std::vector<std::uint8_t> pixels = {});
 
-} // namespace imlui::video
+} // namespace imlui::recording
 
 module :private;
 
-namespace imlui::video {
+namespace imlui::recording {
+
+using namespace video;
 
 namespace {
 
@@ -246,4 +248,4 @@ std::optional<StoredFrame> toNv12(const Frame& frame, bool mirrored, std::vector
     return made;
 }
 
-} // namespace imlui::video
+} // namespace imlui::recording

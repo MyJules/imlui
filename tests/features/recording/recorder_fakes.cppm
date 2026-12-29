@@ -6,8 +6,8 @@ import std;
 
 import imlui.features.audio.capture;
 import imlui.features.audio.mix_format;
-import imlui.features.camera.encoder;
-import imlui.features.camera.recorder;
+import imlui.features.recording.encoder;
+import imlui.features.recording.recorder;
 import imlui.features.video.frame;
 
 export namespace imlui::test {
@@ -16,7 +16,7 @@ export namespace imlui::test {
 class FakeEncoders {
 public:
     struct Got {
-        camera::EncoderPlan plan{};
+        recording::EncoderPlan plan{};
         std::vector<double> times{};       ///< the pictures'
         std::vector<int> grays{};          ///< the luma at their top left
         std::vector<int> graysRight{};     ///< and at their top right
@@ -84,7 +84,7 @@ module :private;
 
 namespace imlui::test {
 
-class FakeEncoder final : public camera::Encoder {
+class FakeEncoder final : public recording::Encoder {
 public:
     explicit FakeEncoder(std::shared_ptr<FakeEncoders> all) : m_all{std::move(all)} {}
     ~FakeEncoder() override {
@@ -92,7 +92,7 @@ public:
         if (m_opened) own([](FakeEncoders::Got& g) { g.closed = true; });
     }
 
-    std::expected<void, std::string> open(const camera::EncoderPlan& plan) override {
+    std::expected<void, std::string> open(const recording::EncoderPlan& plan) override {
         const FakeEncoders::Manner how = manner();
         std::this_thread::sleep_for(how.opens);
         m_index = m_all->with([&](FakeEncoders& e) {
@@ -169,7 +169,7 @@ private:
 };
 
 void FakeEncoders::use(const std::shared_ptr<FakeEncoders>& encoders) {
-    camera::setEncoderMaker([encoders]() -> camera::MadeEncoder {
+    recording::setEncoderMaker([encoders]() -> recording::MadeEncoder {
         if (const std::string none = encoders->with([](const FakeEncoders& e) { return e.manner.none; }); !none.empty())
             return std::unexpected{none};
         return std::make_unique<FakeEncoder>(encoders);

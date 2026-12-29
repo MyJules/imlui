@@ -11,17 +11,18 @@ import imlui.app.permissions;
 import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
-import imlui.features.camera.platform_encoder;
-import imlui.features.camera.recorder;
 import imlui.features.camera.recording;
+import imlui.features.linked;
 import imlui.features.microphone.backend;
 import imlui.features.microphone.microphones;
 import imlui.features.microphone.sound_sink;
+import imlui.features.recording.platform_encoder;
+import imlui.features.recording.recorder;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
-import imlui.features.video.platform;
 import imlui.features.video.picture_draw;
+import imlui.features.video.platform;
 import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
@@ -34,6 +35,7 @@ import imlui.testing.headless_frame;
 
 using namespace imlui;
 using namespace imlui::camera;
+using namespace imlui::recording;
 using imlui::test::FakeCamera;
 using imlui::test::FakeCameras;
 using imlui::test::FakeEncoders;
@@ -376,9 +378,9 @@ TEST_F(RecordingTest, ItEndsWithACameraThatGoesOff) {
 TEST_F(RecordingTest, InTheBackgroundTheFileIsWholeBeforeTheAppStops) {
     show();
     recordSome("{ microphone = 'default' }");
-    setForeground(false); // a phone may give no more time than this
+    for (const LinkedFeature& f : linkedFeatures()) // as the engine does: a phone may give no more time than this
+        if (f.foreground) f.foreground(false);
     EXPECT_TRUE(there());
-    microphone::setMicrophonesForeground(false);
     expectEnded("off", "the app left the foreground");
 }
 
@@ -441,7 +443,8 @@ TEST_F(RecordingTest, ACancelledOneLeavesNoFile) {
 TEST_F(RecordingTest, TheProgramsEndLeavesAWholeFile) {
     show();
     recordSome("{ microphone = 'default' }");
-    setBackend({});
+    for (const LinkedFeature& f : linkedFeatures()) // as the engine does
+        if (f.shutdown) f.shutdown();
     EXPECT_TRUE(there());
     EXPECT_GE(encoders->last().duration, 0);
 }

@@ -1,20 +1,11 @@
 # The camera feature, an add-on (cmake/ImluiFeatures.cmake, imlui_feature()): its modules (the Camera element, the list
 # of cameras, what runs a camera that blocks), its files (resources.lua: its Lua part and editor definitions) and
 # linked.cpp, linked by a program that names `camera` in its FEATURES. DEPENDS video: a camera's picture is shown and
-# converted as a video's frames are; audio: a recording's sound comes through what it has for that
-# (imlui.features.audio.capture), from the microphone feature when the program links that too.
+# converted as a video's frames are; audio, which that brings: how a recording gets its sound is part of what a
+# Stream says (backend.cppm). What records is the recording feature.
 imlui_feature(camera DEPENDS audio video
-              DESCRIPTION "the Camera element (a live preview, photos, recordings) and the list of cameras (Windows, Linux, Android, a browser's)"
+              DESCRIPTION "the Camera element (a live preview, photos) and the list of cameras (Windows, Linux, Android, a browser's)"
               NAMES Camera cameras onCamerasChanged)
-
-# What writes a recording's file (platform_encoder.cppm). Media Foundation's DLLs are loaded, as the video feature's
-# decoder does it: linked are its GUIDs and COM.
-if(WIN32)
-    target_sources(imlui_feature_camera_core PRIVATE platform/windows_encoder.cpp)
-    target_link_libraries(imlui_feature_camera_core PRIVATE mfuuid ole32)
-else()
-    target_sources(imlui_feature_camera_core PRIVATE platform/other_encoder.cpp)
-endif()
 
 # The system's cameras (backends/gui.cppm), only in a program with a window: a terminal shows none, and a test harness
 # has none. SDL's camera drivers, with what they take of SDL (external/CMakeLists.txt, ext::sdl_camera); on Android the

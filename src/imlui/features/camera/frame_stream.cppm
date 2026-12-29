@@ -9,7 +9,6 @@ import std;
 
 import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
-import imlui.features.camera.recorder;
 import imlui.features.camera.recording;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
@@ -57,8 +56,8 @@ public:
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
-    [[nodiscard]] std::string cannotRecord() const override { return recorderUnsupported(); }
-    [[nodiscard]] std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan plan) override;
+    [[nodiscard]] bool tappable() const override { return true; }
+    void tap(std::shared_ptr<FrameTap> tap) override { m_sink->add(std::move(tap)); }
 
 private:
     std::shared_ptr<FrameSink> m_sink;
@@ -173,13 +172,6 @@ std::expected<video::ShownPicture, std::string> FrameStream::capture() const {
     if (std::optional<video::StoredFrame> first = m_sink->m_queue->newest())
         return video::shownFrame(std::move(*first));
     return std::unexpected{std::string{video::noPictureYet}};
-}
-
-std::expected<std::shared_ptr<Recording>, std::string> FrameStream::record(RecordingPlan plan) {
-    auto started = startRecording(std::move(plan), state().frameRate);
-    if (!started) return std::unexpected{std::move(started.error())};
-    m_sink->add(std::move(started->tap));
-    return std::move(started->recording);
 }
 
 } // namespace imlui::camera

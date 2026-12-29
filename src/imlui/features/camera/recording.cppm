@@ -1,15 +1,15 @@
-// A recording of a camera, whoever makes it: what the Camera element asks for (RecordingPlan), what goes on
-// (Recording) and what comes of it (RecordedVideo). Two shapes are behind it (imlui.features.camera.backend,
-// Stream::record()):
-//  * a camera whose frames are in the app's memory: imlui.features.camera.recorder takes them and the microphone's
-//  sound
-//    to the platform's Encoder (imlui.features.camera.encoder);
-//  * one whose frames never are (a browser's): its Stream makes a Recording of its own, of the system's streams.
+// A recording of a camera as the camera sees it: what is asked for (RecordingPlan), what goes on (Recording), what
+// comes of it (RecordedVideo), and what takes a camera's frames for it (FrameTap). Declarations alone, which cost a
+// preview nothing: what records is the recording feature (imlui.features.recording), which an app names in its
+// FEATURES. It goes by a Stream's two shapes (imlui.features.camera.backend):
+//  * a camera whose frames are in the app's memory gives them to a FrameTap, the feature's recorder;
+//  * one whose frames never are (a browser's) makes a Recording of its own, of the system's streams.
 export module imlui.features.camera.recording;
 
 import std;
 
 import imlui.features.audio.capture;
+import imlui.features.video.frame;
 
 export namespace imlui::camera {
 
@@ -25,13 +25,6 @@ enum class EndedBy {
 enum class Quality { Low, Medium, High };
 /// Or in bits a second, of the pictures.
 using QualityChoice = std::variant<Quality, double>;
-
-/// Bits a second.
-struct BitRates {
-    int video = 0;
-    int sound = 0;
-};
-[[nodiscard]] BitRates bitRates(const QualityChoice& quality, int width, int height, double frameRate);
 
 /// A finished recording.
 struct RecordedVideo {
@@ -75,55 +68,16 @@ public:
     [[nodiscard]] virtual double time() const = 0;
 };
 
-/// Whether `path` can be a recording's: it ends in .mp4, in any case.
-[[nodiscard]] bool isRecordingPath(std::string_view path);
+/// What wants a camera's frames besides the screen. Called on the camera's thread.
+class FrameTap {
+public:
+    FrameTap() = default;
+    virtual ~FrameTap() = default;
+    FrameTap(const FrameTap&) = delete;
+    FrameTap& operator=(const FrameTap&) = delete;
 
-} // namespace imlui::camera
-
-module :private;
-
-namespace imlui::camera {
-
-namespace {
-
-/// Bits for a pixel of a picture, in H.264: medium is about what phones and webcams' own apps write (1280 x 720 at 30
-/// a second: 4 million a second).
-constexpr double bitsOfPixel(Quality quality) {
-    switch (quality) {
-    case Quality::Low: return 0.07;
-    case Quality::Medium: break;
-    case Quality::High: return 0.28;
-    }
-    return 0.14;
-}
-constexpr double fewestBits = 100'000;
-constexpr double mostBits = 100'000'000;
-
-/// AAC's, of those every encoder has.
-constexpr int soundBits(Quality quality) {
-    switch (quality) {
-    case Quality::Low: return 96'000;
-    case Quality::Medium: break;
-    case Quality::High: return 192'000;
-    }
-    return 128'000;
-}
-
-} // namespace
-
-BitRates bitRates(const QualityChoice& quality, int width, int height, double frameRate) {
-    const auto held = [](double bits) { return static_cast<int>(std::clamp(bits, fewestBits, mostBits)); };
-    if (const double* const bits = std::get_if<double>(&quality))
-        return {.video = held(*bits), .sound = soundBits(Quality::Medium)};
-    const Quality word = std::get<Quality>(quality);
-    return {.video = held(bitsOfPixel(word) * width * height * frameRate), .sound = soundBits(word)};
-}
-
-bool isRecordingPath(std::string_view path) {
-    constexpr std::string_view extension = ".mp4";
-    if (path.size() <= extension.size() || path.contains('\0')) return false;
-    return std::ranges::equal(path.substr(path.size() - extension.size()), extension, {},
-                              [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-}
+    /// A frame that came at `now` (audio::captureNow()); copied before this returns. False: it wants no more.
+    [[nodiscard]] virtual bool frame(const video::Frame& frame, double now) = 0;
+};
 
 } // namespace imlui::camera

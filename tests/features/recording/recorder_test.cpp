@@ -1,19 +1,20 @@
-// Tests for the recorder (imlui.features.camera.recorder) without a camera, a microphone or an encoder: the test hands
-// it pictures and sound with their times, and sees what an encoder gets of them (imlui.test.recorder_fakes): the clock,
-// what is left out, silence, each end, and what is left on the disk. And its parts: the sound track, the pictures made
-// ready for an encoder, the bit rates.
+// Tests for the recorder (imlui.features.recording.recorder) without a camera, a microphone or an encoder: the test
+// hands it pictures and sound with their times, and sees what an encoder gets of them (imlui.test.recorder_fakes): the
+// clock, what is left out, silence, each end, and what is left on the disk. And its parts: the sound track, the
+// pictures made ready for an encoder, the bit rates.
 #include <gtest/gtest.h>
 
 import std;
 
 import imlui.features.audio.capture;
-import imlui.features.camera.recorder;
-import imlui.features.camera.recording;
 import imlui.features.camera.raw_picture;
-import imlui.features.camera.sound_track;
+import imlui.features.camera.recording;
+import imlui.features.recording.bit_rates;
+import imlui.features.recording.nv12;
+import imlui.features.recording.recorder;
+import imlui.features.recording.sound_track;
 import imlui.features.video.convert;
 import imlui.features.video.frame;
-import imlui.features.video.nv12;
 import imlui.features.video.planes;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
@@ -23,6 +24,7 @@ import imlui.test.temp_dir;
 
 using namespace imlui;
 using namespace imlui::camera;
+using namespace imlui::recording;
 using imlui::test::FakeEncoders;
 using imlui::test::FakeSound;
 
@@ -506,15 +508,15 @@ TEST(EncoderPictureTest, EachLayoutAndColorIsTheSamePicture) {
                                         .stride = p.stride,
                                         .color = {.matrix = ColorMatrix::Bt601, .fullRange = true}});
             ASSERT_TRUE(frame) << frame.error();
-            const auto made = video::toNv12(*frame, false);
+            const auto made = toNv12(*frame, false);
             ASSERT_TRUE(made);
             EXPECT_EQ(made->time, 3);
             EXPECT_EQ(made->layout, video::PixelLayout::Nv12);
             EXPECT_EQ(made->color.matrix, height == 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601);
             EXPECT_FALSE(made->color.fullRange);
             EXPECT_EQ(test::unlikeTwoColors(video::planesOf(*made), 5), "");
-            const auto swapped = video::toNv12(*frame, true);
-            const auto back = video::toNv12(video::planesOf(*swapped), true);
+            const auto swapped = toNv12(*frame, true);
+            const auto back = toNv12(video::planesOf(*swapped), true);
             EXPECT_NE(test::unlikeTwoColors(video::planesOf(*swapped), 5), "");
             EXPECT_EQ(back->pixels, made->pixels);
         }
@@ -528,7 +530,7 @@ TEST(EncoderPictureTest, AnOddSideLosesItsLast) {
                        .height = 5,
                        .planes = {{{luma.data(), 7}, {chroma.data(), 8}}},
                        .color = {.matrix = video::ColorMatrix::Bt601}};
-    const auto made = video::toNv12(frame, false);
+    const auto made = toNv12(frame, false);
     ASSERT_TRUE(made);
     EXPECT_EQ(made->width, 6);
     EXPECT_EQ(made->height, 4);
@@ -536,11 +538,11 @@ TEST(EncoderPictureTest, AnOddSideLosesItsLast) {
     EXPECT_EQ(made->pixels[6], 27); // the second row's first
     // Seen upright it is turned by a quarter: left and right are its top and bottom.
     frame.rotation = video::Rotation::Clockwise90;
-    const auto turned = video::toNv12(frame, true);
+    const auto turned = toNv12(frame, true);
     EXPECT_EQ(turned->pixels[0], 41);
     EXPECT_EQ(turned->pixels[18], 20);
-    EXPECT_FALSE(video::toNv12({.width = 1, .height = 5, .planes = {{{luma.data(), 7}, {chroma.data(), 8}}}}, false));
-    EXPECT_FALSE(video::toNv12({.width = 4, .height = 4}, false));
+    EXPECT_FALSE(toNv12({.width = 1, .height = 5, .planes = {{{luma.data(), 7}, {chroma.data(), 8}}}}, false));
+    EXPECT_FALSE(toNv12({.width = 4, .height = 4}, false));
 }
 
 TEST(BitRatesTest, FollowTheSizeAndTheRate) {

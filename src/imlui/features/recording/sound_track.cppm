@@ -1,13 +1,13 @@
 // The sound of a recording as its file has it: one sample after the other from the recording's start, made of blocks
 // that each have a time and may be missing, late, or come from a sound card whose clock is a little off.
-export module imlui.features.camera.sound_track;
+export module imlui.features.recording.sound_track;
 
 import std;
 
 import imlui.features.audio.capture;
 import imlui.features.audio.mix_format;
 
-export namespace imlui::camera {
+export namespace imlui::recording {
 
 /// 16 bits a sample, interleaved, 48000 frames a second. One thread at a time.
 class SoundTrack {
@@ -32,11 +32,11 @@ private:
     std::int64_t m_frames = 0; ///< given
 };
 
-} // namespace imlui::camera
+} // namespace imlui::recording
 
 module :private;
 
-namespace imlui::camera {
+namespace imlui::recording {
 
 namespace {
 
@@ -83,4 +83,4 @@ void SoundTrack::add(const audio::SoundBlock& block, std::vector<std::int16_t>& 
     m_frames += static_cast<std::int64_t>(frames);
 }
 
-} // namespace imlui::camera
+} // namespace imlui::recording

@@ -63,7 +63,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
-                   keyhints twemoji textshaping video camera microphone)
+                   keyhints twemoji textshaping video camera microphone recording)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -431,22 +431,32 @@ imlui_add_feature_tests(imlui_feature_microphone_tests FEATURE microphone SKINS 
                         SOURCES features/microphone/microphone_test.cpp LINKS imlui_test_support)
 target_sources(imlui_feature_microphone_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                       FILES features/microphone/fake_microphone.cppm)
-# Recordings, which take both: the recorder and the element with an encoder that notes what it gets
-# (recorder_fakes.cppm), and the platform's own encoders with what the test makes, read again by the video decoder.
-add_executable(imlui_recording_tests features/camera/recorder_test.cpp features/camera/recording_test.cpp
-                                     features/camera/platform_encoder_test.cpp)
-target_link_libraries(imlui_recording_tests PRIVATE imlui imlui_testing imlui_test_support ext::gtest_main)
-target_sources(imlui_recording_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
-                                             FILES features/camera/camera_pictures.cppm
-                                                   features/camera/fake_camera.cppm
-                                                   features/camera/recorder_fakes.cppm
-                                                   features/microphone/fake_microphone.cppm
-                                                   features/video/log_capture.cppm)
-imlui_set_features(imlui_recording_tests camera microphone)
-imlui_set_skins(imlui_recording_tests material)
-imlui_set_warnings(imlui_recording_tests)
-imlui_set_hardening(imlui_recording_tests)
-gtest_discover_tests(imlui_recording_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 PROPERTIES LABELS feature)
+# Recording, without the microphone feature, which it doesn't bring: the recorder with an encoder that notes what it gets
+# (recorder_fakes.cppm), the platform's own encoders with what the test makes, read again by the video decoder, and what
+# Camera:record() says to an app that asks for sound.
+imlui_add_feature_tests(imlui_feature_recording_tests FEATURE recording SKINS material
+                        SOURCES features/recording/recorder_test.cpp features/recording/platform_encoder_test.cpp
+                                features/recording/without_microphone_test.cpp
+                        LINKS imlui_test_support)
+target_sources(imlui_feature_recording_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
+                                                     FILES features/camera/camera_pictures.cppm
+                                                           features/camera/fake_camera.cppm
+                                                           features/recording/recorder_fakes.cppm
+                                                           features/video/log_capture.cppm)
+# And with it, as an app that records sound has the two: Camera:record() in scripts, with made-up cameras and
+# microphones.
+add_executable(imlui_recording_sound_tests features/recording/recording_test.cpp)
+target_link_libraries(imlui_recording_sound_tests PRIVATE imlui imlui_testing imlui_test_support ext::gtest_main)
+target_sources(imlui_recording_sound_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
+                                                   FILES features/camera/camera_pictures.cppm
+                                                         features/camera/fake_camera.cppm
+                                                         features/recording/recorder_fakes.cppm
+                                                         features/microphone/fake_microphone.cppm)
+imlui_set_features(imlui_recording_sound_tests recording microphone)
+imlui_set_skins(imlui_recording_sound_tests material)
+imlui_set_warnings(imlui_recording_sound_tests)
+imlui_set_hardening(imlui_recording_sound_tests)
+gtest_discover_tests(imlui_recording_sound_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 PROPERTIES LABELS feature)
 if(TARGET ext::sdl_camera)
     # SDL's driver and what imlui has around it, on a made-up device: made_up_device.c includes imlui_sdl_camera.c, so
     # it is compiled as ext::sdl_camera is, in its place.
@@ -595,10 +605,11 @@ if(NOT EMSCRIPTEN)
     set(feature_patterns_camera "@camera@imlui@" "5imlui6camera" "imlui::camera::" "MEDIAFOUNDATION_bootstrap"
                                 "V4L2_bootstrap" "SDL_CameraInit")
     set(feature_patterns_microphone "@microphone@imlui@" "5imlui10microphone" "imlui::microphone::")
+    set(feature_patterns_recording "@recording@imlui@" "5imlui9recording" "imlui::recording::")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
     foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji
-                    textshaping video camera microphone)
+                    textshaping video camera microphone recording)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -608,6 +619,13 @@ if(NOT EMSCRIPTEN)
                          "-DPATTERNS=${patterns}" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
         set_tests_properties(feature_isolation.link_map.${feature} PROPERTIES LABELS feature)
     endforeach()
+    # Recording's in a program that shows a camera alone, which it extends: the camera feature's knows nothing of it.
+    list(JOIN feature_patterns_recording "," patterns)
+    add_test(NAME feature_isolation.camera_without_recording
+             COMMAND ${CMAKE_COMMAND} -DABSENT=${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_feature_camera_tests.map
+                     -DPRESENT=${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_feature_recording_tests.map
+                     "-DPATTERNS=${patterns}" -P ${CMAKE_CURRENT_SOURCE_DIR}/link_map_check.cmake)
+    set_tests_properties(feature_isolation.camera_without_recording PROPERTIES LABELS feature)
     # The file picker's code, the feature's part for tui: not in the file dialogs' program for gui alone.
     set(dialogs_gui_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_filedialogs_gui_tests.map)
     target_link_options(imlui_filedialogs_gui_tests PRIVATE "LINKER:${map_option}${dialogs_gui_map}")
@@ -667,14 +685,14 @@ imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 # turn a real camera on, and for a recording's sound a microphone.
 add_executable(imlui_camera_host camera_host/main.cpp)
 target_link_libraries(imlui_camera_host PRIVATE imlui)
-imlui_set_features(imlui_camera_host camera microphone) # for a recording's sound
+imlui_set_features(imlui_camera_host recording microphone)
 imlui_set_skins(imlui_camera_host material)
 imlui_set_warnings(imlui_camera_host)
 imlui_set_hardening(imlui_camera_host)
 imlui_add_resources(imlui_camera_host camera_host/resources.lua EMBED ON)
 if(ANDROID) # the phone's, as an app: its _apk
     imlui_add_app(imlui_camera_host_app camera_host/main.cpp BACKENDS gui SKINS material
-                  FEATURES camera microphone PERMISSIONS camera microphone PACKAGE org.imlui.camerahost LABEL "imlui camera")
+                  FEATURES recording microphone PERMISSIONS camera microphone PACKAGE org.imlui.camerahost LABEL "imlui camera")
     imlui_set_warnings(imlui_camera_host_app)
     imlui_set_hardening(imlui_camera_host_app)
     imlui_add_resources(imlui_camera_host_app camera_host/resources.lua EMBED ON)
@@ -708,7 +726,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
                    imlui_feature_video_tests imlui_feature_camera_tests imlui_camera_host
                    imlui_feature_microphone_tests imlui_microphone_host
-                   imlui_recording_tests
+                   imlui_feature_recording_tests imlui_recording_sound_tests
                    imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
@@ -916,7 +934,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(imlui_editor_host editor_host/main.cpp)
     target_link_libraries(imlui_editor_host PRIVATE imlui)
     imlui_set_features(imlui_editor_host notifications charts audio filedialogs markdown calendar colorpicker table
-                       docking keyhints twemoji textshaping video camera microphone)
+                       docking keyhints twemoji textshaping video camera microphone recording)
     set(editor_skins material fluent)
     if(TARGET imlui_feature_tui)
         imlui_set_backends(imlui_editor_host gui tui)

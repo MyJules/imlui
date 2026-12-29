@@ -94,11 +94,17 @@ public:
     /// none was shown yet. Else why there is none.
     [[nodiscard]] virtual std::expected<video::ShownPicture, std::string> capture() const = 0;
 
-    /// Why nothing can be recorded of it; empty: it can. Asked before the user is asked for the microphone.
+    // ---- for the recording feature (imlui.features.recording), which takes the one way or the other. A recording
+    // doesn't keep the camera on: who turns it off ends the recording first (imlui.features.camera.cameras).
+
+    /// Whether its frames come in the app's memory: a FrameStream's do, for the feature's recorder to take.
+    [[nodiscard]] virtual bool tappable() const { return false; }
+    /// Where they do: also gives each picture from now on to `tap`, on the camera's thread, until it wants no more.
+    virtual void tap(std::shared_ptr<FrameTap> /*tap*/) {}
+    /// Where they don't (a browser's), the system records. Why it can't; empty: it can. Asked before the user is asked
+    /// for the microphone.
     [[nodiscard]] virtual std::string cannotRecord() const { return "recording isn't supported on this platform yet"; }
-    /// Starts to record its pictures, once it is Running. A FrameStream does it for every camera whose frames come in
-    /// memory; a Stream of its own (a browser's) has the system record. The recording doesn't keep the camera on: who
-    /// turns it off ends the recording first (imlui.features.camera.cameras).
+    /// Starts to, once the stream is Running.
     [[nodiscard]] virtual std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan /*plan*/) {
         return std::unexpected{cannotRecord()};
     }
@@ -120,9 +126,6 @@ public:
     virtual void watch(std::function<void(std::vector<Device>)> found) = 0;
     /// Turns `device` on, without waiting for it. Its `facing` is the one wanted where the list doesn't tell it.
     [[nodiscard]] virtual std::unique_ptr<Stream> open(const Device& device, const Wish& wish) = 0;
-    /// The app came to the foreground, or left it: every Stream is gone then. Called last before a phone may stop the
-    /// app, so it waits a moment for what was recorded to be a whole file.
-    virtual void setForeground(bool /*foreground*/) {}
     /// The program ends, every Stream is gone: waits a moment for the cameras to be off, and `found` isn't called any
     /// more.
     virtual void shutdown() = 0;

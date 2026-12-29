@@ -1,4 +1,4 @@
-// Tests for the platform's own encoders (imlui.features.camera.platform_encoder) through the recorder: pictures and
+// Tests for the platform's own encoders (imlui.features.recording.platform_encoder) through the recorder: pictures and
 // sound the test makes go into a file, which imlui's own decoder reads again, without a camera, a microphone or a
 // loudspeaker: how long it is, its size, its rate, its colors, its tone, whether a click is heard as it is seen, which
 // way it is turned. Skipped, saying why, where there is no encoder. Twice: on the GPU where it can, and in software.
@@ -7,10 +7,10 @@
 import std;
 
 import imlui.features.audio.mix_format;
-import imlui.features.camera.platform_encoder;
 import imlui.features.camera.raw_picture;
-import imlui.features.camera.recorder;
 import imlui.features.camera.recording;
+import imlui.features.recording.platform_encoder;
+import imlui.features.recording.recorder;
 import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
@@ -24,6 +24,7 @@ import imlui.test.temp_dir;
 
 using namespace imlui;
 using namespace imlui::camera;
+using namespace imlui::recording;
 using imlui::test::FakeSound;
 
 namespace {

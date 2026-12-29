@@ -13,7 +13,7 @@
 //
 // The file is written next to its place, as `<path>.partial`, and gets its name once it is whole: there is a file that
 // plays, or none. A program that crashes leaves the partial one.
-export module imlui.features.camera.recorder;
+export module imlui.features.recording.recorder;
 
 import std;
 
@@ -21,31 +21,23 @@ import imlui.diag.cache_registry;
 import imlui.features.audio.capture;
 import imlui.features.audio.capture_clock;
 import imlui.features.audio.mix_format;
-import imlui.features.camera.encoder;
-import imlui.features.camera.platform_encoder;
 import imlui.features.camera.recording;
-import imlui.features.camera.sound_track;
+import imlui.features.recording.bit_rates;
+import imlui.features.recording.encoder;
+import imlui.features.recording.nv12;
+import imlui.features.recording.platform_encoder;
+import imlui.features.recording.sound_track;
 import imlui.features.video.frame;
-import imlui.features.video.nv12;
 import imlui.features.video.planes;
 import imlui.log;
 import imlui.platform.leak_report;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 
-export namespace imlui::camera {
+export namespace imlui::recording {
 
-/// What wants a camera's frames besides the screen. Called on the camera's thread.
-class FrameTap {
-public:
-    FrameTap() = default;
-    virtual ~FrameTap() = default;
-    FrameTap(const FrameTap&) = delete;
-    FrameTap& operator=(const FrameTap&) = delete;
-
-    /// A frame that came at `now` (audio::captureNow()); copied before this returns. False: it wants no more.
-    [[nodiscard]] virtual bool frame(const video::Frame& frame, double now) = 0;
-};
+/// Whether `path` can be a recording's: it ends in .mp4, in any case.
+[[nodiscard]] bool isRecordingPath(std::string_view path);
 
 using MadeEncoder = std::expected<std::unique_ptr<Encoder>, std::string>;
 
@@ -55,10 +47,10 @@ using MadeEncoder = std::expected<std::unique_ptr<Encoder>, std::string>;
 /// Starts a recording of the frames its tap gets. `frameRate` as the camera says it, 0: it doesn't. The message when
 /// there is no encoder. Main thread.
 struct StartedRecording {
-    std::shared_ptr<Recording> recording;
-    std::shared_ptr<FrameTap> tap;
+    std::shared_ptr<camera::Recording> recording;
+    std::shared_ptr<camera::FrameTap> tap;
 };
-[[nodiscard]] std::expected<StartedRecording, std::string> startRecording(RecordingPlan plan, double frameRate);
+[[nodiscard]] std::expected<StartedRecording, std::string> startRecording(camera::RecordingPlan plan, double frameRate);
 
 /// Waits until the files of the recordings that ended are finished, `most` at most: the app is about to stop for a
 /// while (a phone's, in the background). Main thread.
@@ -71,11 +63,15 @@ void shutdownRecordings();
 /// Tests: makes the encoders from now on; null: the platform's.
 void setEncoderMaker(std::function<MadeEncoder()> make);
 
-} // namespace imlui::camera
+} // namespace imlui::recording
 
 module :private;
 
-namespace imlui::camera {
+namespace imlui::recording {
+
+using camera::EndedBy;
+using camera::RecordedVideo;
+using camera::RecordingPlan;
 
 namespace {
 
@@ -115,7 +111,7 @@ std::filesystem::path fromUtf8(std::string_view text) { return std::u8string{tex
 void askFrameForRecording() { requestFrame(); }
 
 /// What the camera's thread, the recording's and the main one share.
-class RecorderState final : public FrameTap {
+class RecorderState final : public camera::FrameTap {
 public:
     RecorderState(RecordingPlan plan, double frameRate, std::unique_ptr<Encoder> encoder,
                   std::shared_ptr<audio::SoundFeed> feed, int channels)
@@ -228,7 +224,7 @@ bool RecorderState::frame(const video::Frame& frame, double now) {
     // The file has one turn, the first picture's: a phone turned since is seen turned, and mirrored the same way.
     video::Frame asFirst = frame;
     asFirst.rotation = m_kind->rotation;
-    std::optional<video::StoredFrame> picture = video::toNv12(asFirst, m_plan.mirrored, std::move(pixels));
+    std::optional<video::StoredFrame> picture = toNv12(asFirst, m_plan.mirrored, std::move(pixels));
     if (!picture) return true; // a damaged one
     picture->time = time;
     {
@@ -324,14 +320,14 @@ std::expected<void, std::string> RecorderState::record(const std::filesystem::pa
         if (m_kind) kind = *m_kind;
     }
     if (kind.width > 0 && !m_over && wanted()) {
-        const int width = video::evenSide(kind.width);
-        const int height = video::evenSide(kind.height);
+        const int width = evenSide(kind.width);
+        const int height = evenSide(kind.height);
         const BitRates bits = bitRates(m_plan.quality, width, height, m_frameRate);
         if (Done opened = m_encoder->open({.path = partial,
                                            .width = width,
                                            .height = height,
                                            .frameRate = m_frameRate,
-                                           .color = video::encodedColor(height),
+                                           .color = encodedColor(height),
                                            .rotation = kind.rotation,
                                            .videoBits = bits.video,
                                            .channels = m_channels,
@@ -384,8 +380,8 @@ std::expected<RecordedVideo, std::string> RecorderState::place(const std::filesy
     const std::scoped_lock lock{m_mutex};
     const bool sideways =
         m_kind->rotation == video::Rotation::Clockwise90 || m_kind->rotation == video::Rotation::Clockwise270;
-    const int width = video::evenSide(m_kind->width);
-    const int height = video::evenSide(m_kind->height);
+    const int width = evenSide(m_kind->width);
+    const int height = evenSide(m_kind->height);
     return RecordedVideo{.path = m_plan.path,
                          .format = "mp4",
                          .duration = m_time,
@@ -422,8 +418,8 @@ void RecorderState::run() {
     m_feed.reset();
     end(EndedBy::Lost, result ? std::string{} : result.error()); // where the encoder failed
     if (const int count = m_leftOut; count > 0)
-        log::info("camera: {} pictures left out of the recording '{}': the encoder was slower than the camera", count,
-                  m_plan.path);
+        log::info("recording: {} pictures left out of the recording '{}': the encoder was slower than the camera",
+                  count, m_plan.path);
     if (wanted() && m_plan.finished) m_plan.finished(std::move(result));
     m_plan.finished = nullptr;
 }
@@ -442,7 +438,7 @@ std::vector<RecordingThread>& recorders() {
 }
 
 const bool recordersRegistered =
-    diag::registerCache("camera.recordings", diag::Bound::ownedByElement(),
+    diag::registerCache("recording.threads", diag::Bound::ownedByElement(),
                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = recorders().size()}; });
 
 void joinFinishedRecordings() {
@@ -463,7 +459,7 @@ void waitForEnded(std::chrono::milliseconds most) {
         std::this_thread::sleep_for(std::chrono::milliseconds{2});
 }
 
-class FrameRecording final : public Recording {
+class FrameRecording final : public camera::Recording {
 public:
     explicit FrameRecording(std::shared_ptr<RecorderState> state) : m_state{std::move(state)} {}
     ~FrameRecording() override { m_state->end(EndedBy::Off, "nobody records any more"); }
@@ -476,6 +472,13 @@ private:
 };
 
 } // namespace
+
+bool isRecordingPath(std::string_view path) {
+    constexpr std::string_view extension = ".mp4";
+    if (path.size() <= extension.size() || path.contains('\0')) return false;
+    return std::ranges::equal(path.substr(path.size() - extension.size()), extension, {},
+                              [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+}
 
 std::string recorderUnsupported() {
     const MadeEncoder made = makeEncoder();
@@ -512,7 +515,7 @@ void shutdownRecordings() {
         r.state->end(EndedBy::Off, "the app ended");
     waitForEnded(shutdownWait);
     for (RecordingThread& r : recorders()) {
-        log::warn("camera: the recording '{}' isn't finished: its encoder doesn't end", r.state->path());
+        log::warn("recording: '{}' isn't finished: its encoder doesn't end", r.state->path());
         r.thread.detach();
     }
     recorders().clear();
@@ -522,4 +525,4 @@ std::size_t recordingThreads() { return recorders().size(); }
 
 void setEncoderMaker(std::function<MadeEncoder()> make) { encoderMaker() = std::move(make); }
 
-} // namespace imlui::camera
+} // namespace imlui::recording
