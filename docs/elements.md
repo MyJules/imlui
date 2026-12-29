@@ -3731,8 +3731,8 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 ### Microphone
 
 A microphone that is on, and how loud it is: a non-visual element, to put anywhere in the tree, whose `level` a meter
-binds to. Part of the `audio` [feature](features.md#audio) (`FEATURES audio`); elsewhere `Microphone` raises "the audio
-feature isn't linked". It works on Windows, Linux, Android and in a browser. It records nothing and plays nothing:
+binds to. Part of the `microphone` [feature](features.md#microphone) (`FEATURES microphone`); elsewhere `Microphone` raises
+"the microphone feature isn't linked". It works on Windows, Linux, Android and in a browser. It records nothing and plays nothing:
 recordings are [planned](roadmap.md#video-and-camera).
 
 ```lua

@@ -1202,7 +1202,8 @@ Column {
 ```
 
 A [`Camera`](elements.md#camera) (`FEATURES camera`) asks for `camera` by itself when it is first shown, so an app needs
-`requestPermission("camera")` only to ask again after a refusal.
+`requestPermission("camera")` only to ask again after a refusal. So does a [`Microphone`](elements.md#microphone)
+(`FEATURES microphone`) for `microphone`.
 
 UI tests set a status with [`native.injectPermission`](#native), and record `openAppSettings()` instead of opening
 the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner does it for every test).
@@ -1236,7 +1237,7 @@ end)
 ## Microphones
 
 The computer's or phone's microphones, for a choice of one ([`Microphone { id }`](elements.md#microphone)). Part of the
-[`audio` feature](features.md#audio). Listing them turns none on and needs no permission. A browser tells of them only
+[`microphone` feature](features.md#microphone). Listing them turns none on and needs no permission. A browser tells of them only
 once its user allowed a microphone, which a [`Microphone`](elements.md#microphone) asks for: until then the list is one
 "Microphone 1" with the id `"default"`, or empty where there is none, and then it changes.
 
@@ -1260,14 +1261,14 @@ end)
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
 `imlui_add_app`; [Optional features](features.md) lists them with what each gives). Today:
-`notifications` ([Notifications](#notifications)), `charts` ([`Plot`](elements.md#plot)), `audio` ([Audio](#audio),
-[`Microphone`](elements.md#microphone)),
+`notifications` ([Notifications](#notifications)), `charts` ([`Plot`](elements.md#plot)), `audio` ([Audio](#audio)),
 `filedialogs` ([File dialogs](#file-dialogs-and-the-users-files)), `markdown` (a `Text`'s [`format =
 "markdown"`](elements.md#markdown)), `calendar` ([`DatePicker`](elements.md#datepicker),
 [`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)), `colorpicker`
 ([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`), `docking` (`DockSpace`, and
-`ApplicationWindow { docking = true }`), `video` ([`Video`](elements.md#video), with `audio`) and `camera`
-([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`).
+`ApplicationWindow { docking = true }`), `video` ([`Video`](elements.md#video), with `audio`), `camera`
+([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`) and `microphone`
+([`Microphone`](elements.md#microphone), [`microphones()`](#microphones), with `audio`).
 
 | Function | Description |
 |---|---|

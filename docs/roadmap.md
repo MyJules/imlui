@@ -70,8 +70,8 @@ tests per feature and core-only. A program that names no feature is a third smal
 ([Binary size](architecture.md#binary-size)). The size budget weighs it, and each feature, on Windows, Linux, Android
 and the web ([Size budget](development.md#size-budget)). Left:
 
-- **Audio**: visualisation (the output devices, `playSound`, `AudioPlayer` and [`Microphone`](elements.md#microphone)
-  are done: [audio](features.md#audio)).
+- **Audio**: visualisation (the output devices, `playSound` and `AudioPlayer` are done: [audio](features.md#audio); a
+  microphone too: [microphone](features.md#microphone)).
 - **Decisions on what was measured but not applied** ([Binary size](architecture.md#binary-size)): `-Oz` for the web
   (the `.wasm` -22%, the download -149 KB; slower code by an amount not measured yet: a frame-time comparison would
   decide), lld for `clang-linux-ship` (-179 KB, once the LLVM archive's `ld.lld` runs where `libxml2.so.2` is gone),
@@ -82,9 +82,10 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 8 built: two optional features, `video` (a [`Video`](elements.md#video) element that
-plays files and URLs, on Windows, Linux, Android and the web) and `camera` (a `Camera` element: preview, photos,
-recording), the camera on top of the video feature.
+Planned (2026-12-24), steps 1 to 8 built: three optional features, `video` (a [`Video`](elements.md#video) element that
+plays files and URLs, on Windows, Linux, Android and the web), `camera` (a `Camera` element: preview, photos,
+recording), on top of the video feature, and `microphone` (a [`Microphone`](elements.md#microphone) element, and the
+sound for a recording), on top of `audio`.
 *Decided*:
 
 - **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
@@ -210,8 +211,8 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **Photos in the sensor's full resolution on Android** (12 megapixels and more, where the stream has one or two), to
      be looked at after recording (step 9): a second `AImageReader` for JPEGs in the capture session and a still capture
      request, with the turn in the file's EXIF or done by imlui.
-8. **Microphone capture** in the audio feature: done on Windows, Linux, Android and the web ([changelog](changelog.md),
-   [Architecture](architecture.md#microphones)): [`Microphone`](elements.md#microphone), `microphones()`, and timed samples
+8. **Microphone capture**, a feature of its own (`microphone`, on `audio`): done on Windows, Linux, Android and the web
+   ([changelog](changelog.md), [Architecture](architecture.md#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone)): [`Microphone`](elements.md#microphone), `microphones()`, and timed samples
    in C++ for step 9. Tried with made-up microphones, miniaudio's null device and Chrome's. Not tried: a real
    microphone on any system, one that is busy or unplugged there, Bluetooth, Windows' privacy switch, PulseAudio and ALSA with
    a device, a real phone, Firefox, Safari. Left:

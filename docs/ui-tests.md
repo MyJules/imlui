@@ -113,7 +113,7 @@ default, for itself alone (the next test starts silent again):
 - `native.audioOffline(false)`: the real device, heard, in real time (wait with `t:waitUntil`). Call it at the top of
   the file or of the test, before the sound starts. A computer without a sound device plays nothing.
 
-**Microphones.** With the [audio feature](features.md#audio) linked, a test never reaches a real one either:
+**Microphones.** With the [microphone feature](features.md#microphone) linked, a test never reaches a real one either:
 `microphones()` is empty and a `Microphone`'s `status` is `"missing"`.
 
 **Cameras.** With the [camera feature](features.md#camera) linked, a test never reaches a real one, headless or in

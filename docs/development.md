@@ -729,7 +729,10 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     `imlui_feature_camera_tests` (`tests/features/camera/`: which format a wish takes, each raw layout and Motion JPEG to
     its colors, what a phone says of its cameras and how its planes lie (on every machine), SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
     `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
-    busy, unplugged, stalled, refused, turned, their photos; [no real one](#a-real-camera)). A feature
+    busy, unplugged, stalled, refused, turned, their photos; [no real one](#a-real-camera)),
+    `imlui_feature_microphone_tests` (`tests/features/microphone/`: the `Microphone` element and `microphones()` with
+    made-up microphones (`fake_microphone.cppm`), the sound a recorder gets, whole and with its times, the clock, and
+    miniaudio's null device; [no real one](#a-real-microphone)). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
     skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the
@@ -738,7 +741,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   - **No feature.** `imlui_core_only_tests` (`tests/core_only/core_only_test.cpp`) links none: empty
     `linkedFeatures()` and `linkedLooks()`, `features()` empty, no feature functions in `imlui.native` and no feature
     files, no `Plot`, `DatePicker`, `Calendar`, `TimePicker`, `ColorPicker`, `Table`, `TreeNode`, `DockSpace`,
-    `KeyHints`, `Video` or `Camera` type
+    `KeyHints`, `Video`, `Camera` or `Microphone` type
     (but `dateLocale()` works), a `Window` with `dock` floating, each known feature's Lua name raising the "isn't
     linked in this program" error at the
     caller's line, naming the feature and the `FEATURES` line to add, and a theme setting `charts.lineWidth` applied
@@ -749,7 +752,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
     `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`,
-    `twemoji`, `textshaping`, `video`, `camera`; for the camera also SDL's camera drivers, for audio miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
+    `twemoji`, `textshaping`, `video`, `camera`, `microphone`; for the camera also SDL's camera drivers, for audio miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
     appear in its own test program's map (so the check can't pass by matching nothing). The calendar's namespace is
     the core date model's (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each
     ABI spells them.
@@ -1012,7 +1015,7 @@ adb shell am start -S -n org.imlui.videotests/org.imlui.ImluiActivity
 adb shell cat /sdcard/Android/data/org.imlui.videotests/files/tests.txt     # "exit 0" is its last line
 ```
 
-The tests that run Lua read the library's own files from the source tree as well: the audio feature's tests need
+The tests that run Lua read the library's own files from the source tree as well: the microphone feature's tests need
 `src/`'s next to theirs, or their Lua tests end in `module 'imlui' not found`:
 
 ```sh
@@ -1070,11 +1073,11 @@ gives the computer's microphone only when it is told to (`-allow-host-audio`), a
 
 `tests/web/` has apps built for the web, each driven in a real Chrome by a Node.js script (22 or later, no packages).
 They aren't part of the native presets or of `tools/check.ps1` (a build of the library for the web, minutes long): run
-them after a change to the video or camera feature or their JavaScript.
+them after a change to the video, camera or microphone feature or their JavaScript.
 
 ```sh
 cmake --preset web-tests                                          # EMSDK set, as for `web`
-cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page imlui_web_audio_page
+cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page imlui_web_microphone_page
 ctest --preset web-tests -L web -V
 ```
 
@@ -1098,7 +1101,7 @@ ctest --preset web-tests -L web -V
   app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the
   errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
   file name after the app's folder saves a screenshot.
-- **`web.audio`** (`tests/web/audio/run.mjs`): the [`Microphone`](elements.md#microphone) element with Chrome's made-up
+- **`web.microphone`** (`tests/web/microphone/run.mjs`): the [`Microphone`](elements.md#microphone) element with Chrome's made-up
   microphones, which beep twice a second: the list, the permission and the question as the camera's,
   the level, a recorder in C++ that gets every sample in time, the page and the element hidden, the errors, an insecure
   page, an app that quits, and that the page plays nothing but silence.
@@ -1718,7 +1721,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
 | `IMLUI_VIDEO_DECODING=software` | Every [`Video`](features.md#video) as if its `decoder` were `"software"`, whatever it says: none is decoded on the GPU (Windows, Linux; on Android as far as Android has a software decoder for it; nothing in a browser). To tell whether a problem is the GPU's. The log says what decodes each one. |
 | `IMLUI_CAMERA=none` | The app finds no cameras ([camera](features.md#camera)): for a run that mustn't turn one on (a screenshot of an app that shows a `Camera`). |
-| `IMLUI_MICROPHONE=none` | The app finds no microphones ([audio](features.md#audio)). A run with `--screenshot` finds none anyway. |
+| `IMLUI_MICROPHONE=none` | The app finds no microphones ([microphone](features.md#microphone)). A run with `--screenshot` finds none anyway. |
 | `IMLUI_STARTUP_TIMES=1` | Log the [startup timeline](#startup-timeline): each phase from the process's start to the first frame on screen, with its time and the private bytes after it, then the memory before the window opened and 3 s after it did (`imlui.platform.startup`). Any build. |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
