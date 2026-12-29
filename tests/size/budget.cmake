@@ -6,27 +6,27 @@
 
 # Windows, clang-ship, with Visual Studio 2026's standard library (December 2026).
 imlui_size_budget(TOOLCHAIN "Windows Clang 22.1.7 MSVC 19.51"
-                  CORE 7009280 ALL 10372096
-                  FEATURES notifications 178688 charts 64512 audio 504832 filedialogs 106496 markdown 12800 calendar 303616 colorpicker 49152 table 101888 docking 245248 keyhints 87040 twemoji 652288 textshaping 456704 video 994816 camera 1203712)
+                  CORE 7009280 ALL 10488832
+                  FEATURES notifications 178688 charts 64512 audio 504832 filedialogs 106496 markdown 12800 calendar 303616 colorpicker 49152 table 101888 docking 245248 keyhints 87040 twemoji 652288 textshaping 456704 video 994816 camera 1203712 microphone 593920)
 
 # Android arm64-v8a (devices), android-arm64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 arm64-v8a"
-                  CORE 6525569 ALL 9388675
-                  FEATURES notifications 81920 charts 57344 audio 483329 filedialogs 86017 markdown 12291 calendar 208899 colorpicker 40963 table 90115 docking 180224 keyhints 65539 twemoji 651267 textshaping 442371 video 892929 camera 1081345)
+                  CORE 6525569 ALL 9548419
+                  FEATURES notifications 81920 charts 57344 audio 483329 filedialogs 86017 markdown 12291 calendar 208899 colorpicker 40963 table 90115 docking 180224 keyhints 65539 twemoji 651267 textshaping 442371 video 892929 camera 1081345 microphone 557058)
 
 # Android x86_64 (the emulator), android-x86_64-size: the APK, signed with the debug key (December 2026).
 imlui_size_budget(TOOLCHAIN "Android Clang 22.1.7 x86_64"
-                  CORE 6799998 ALL 9818752
-                  FEATURES notifications 81920 charts 61440 audio 540673 filedialogs 90113 markdown 16387 calendar 229379 colorpicker 45059 table 90115 docking 196608 keyhints 73731 twemoji 655363 textshaping 458755 video 974849 camera 1167361)
+                  CORE 6799998 ALL 9982592
+                  FEATURES notifications 81920 charts 61440 audio 540673 filedialogs 90113 markdown 16387 calendar 229379 colorpicker 45059 table 90115 docking 196608 keyhints 73731 twemoji 655363 textshaping 458755 video 974849 camera 1167361 microphone 618498)
 
 # The web, web-size: index.wasm and index.js, uncompressed (December 2026).
 imlui_size_budget(TOOLCHAIN "Emscripten Clang 24.0.0 Emscripten 7.0.3"
-                  CORE 5155698 ALL 7491851
-                  FEATURES notifications 44142 charts 44199 audio 369856 filedialogs 65222 markdown 10742 calendar 181409 colorpicker 33471 table 71472 docking 163846 keyhints 59307 twemoji 652807 textshaping 421338 video 564900 camera 657673)
+                  CORE 5155698 ALL 7564909
+                  FEATURES notifications 44142 charts 44199 audio 369856 filedialogs 65222 markdown 10742 calendar 181409 colorpicker 33471 table 71472 docking 163846 keyhints 59307 twemoji 652807 textshaping 421338 video 564900 camera 657673 microphone 417161)
 
 # Linux, clang-linux-ship (stripped, libc++ linked in), GNU ld 2.46, SDL with X11 only: WSL2 (Ubuntu 26.04) with the X11
 # dev files unpacked by hand (docs/development.md, "Building on Linux"), December 2026. CI's runner builds SDL with X11,
 # Wayland and KMSDRM: another toolchain, with no entry yet.
 imlui_size_budget(TOOLCHAIN "Linux Clang 22.1.7 static libc++ SDL X11"
-                  CORE 7135664 ALL 10304736
-                  FEATURES notifications 94224 charts 61800 audio 533232 filedialogs 90144 markdown 12288 calendar 225352 colorpicker 45080 table 86016 docking 200744 keyhints 69864 twemoji 651264 textshaping 472240 video 987920 camera 1192896)
+                  CORE 7135664 ALL 10407256
+                  FEATURES notifications 94224 charts 61800 audio 533232 filedialogs 90144 markdown 12288 calendar 225352 colorpicker 45080 table 86016 docking 200744 keyhints 69864 twemoji 651264 textshaping 472240 video 987920 camera 1192896 microphone 619352)
