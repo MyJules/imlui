@@ -1304,7 +1304,7 @@ stays passes. What it samples:
 The scenarios: every built-in element type built and dropped under every registered design (`skinNames()`: the
 built-ins and the test skin `"flat"`, which the fixture registers)
 and both modes, `Repeater`, `ListView`,
-`TabBar` and `Loader` models rebuilt, dialogs, drawers, menus, tooltips and snackbars opened and closed, windows
+`TabBar` and `Loader` models rebuilt, a user's picture resized, read again and replaced, dialogs, drawers, menus, tooltips and snackbars opened and closed, windows
 created, docked, reset and dropped, hover, press and focus on elements that then die, zoom, `fontScale` and theme
 switches, window resizes, wheel scrolling, touch flings and pinches, hot reloads (failed ones too) with a singleton,
 and futures, timers, watchers, connections and `ui.storage` in bulk; then a minimal test per leak the audit found.
