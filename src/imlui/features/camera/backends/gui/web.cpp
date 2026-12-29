@@ -43,6 +43,7 @@ import imgui;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
 import imlui.features.camera.formats;
+import imlui.features.camera.recording;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
@@ -76,6 +77,16 @@ public:
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
+    [[nodiscard]] std::string cannotRecord() const override {
+        return streamRecorder() ? streamRecorder()->cannotRecord() : Stream::cannotRecord();
+    }
+    [[nodiscard]] std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan plan) override {
+        if (!streamRecorder()) return std::unexpected{cannotRecord()};
+        const State now = state();
+        return streamRecorder()->record(
+            {.number = m_camera, .width = now.width, .height = now.height, .frameRate = now.frameRate},
+            std::move(plan));
+    }
 
 private:
     int m_camera;

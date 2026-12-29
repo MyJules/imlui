@@ -46,6 +46,7 @@ public:
     struct State {
         Status status = Status::Starting;
         int channels = 0; ///< the device's, once Running
+        int stream = 0;   ///< a browser's, once Running: its MediaStream's in $imluiSoundStreams (web/streams.lib.js)
         std::string message{};
     };
 

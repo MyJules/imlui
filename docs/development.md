@@ -1094,7 +1094,7 @@ them after a change to the video, camera or microphone feature or their JavaScri
 
 ```sh
 cmake --preset web-tests                                          # EMSDK set, as for `web`
-cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page imlui_web_microphone_page
+cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page imlui_web_microphone_page imlui_web_recording_page imlui_web_silent_recording_page
 ctest --preset web-tests -L web -V
 ```
 
@@ -1122,6 +1122,11 @@ ctest --preset web-tests -L web -V
   microphones, which beep twice a second: the list, the permission and the question as the camera's,
   the level, a recorder in C++ that gets every sample in time, the page and the element hidden, the errors, an insecure
   page, an app that quits, and that the page plays nothing but silence.
+- **`web.recording`** (`tests/web/recording/run.mjs`): [`Camera:record()`](elements.md#camera) with both made up, in a program with the
+  `microphone` feature and in one without. The page keeps what it would download, and each file is looked at in a muted `<video>`: its name and type,
+  size, length, color, the clock at the left or mirrored at the right, its sound and none. It covers the pictures a second mirrored and not, `recordedTime`, the
+  question for the microphone and a refusal, `cancel()`, each way it ends (the window really minimized too), a browser without H.264 or without any type, an encoder that fails,
+  no room, and an app that quits. A file name after the two folders saves a recording.
 
 ### The skin test kit
 

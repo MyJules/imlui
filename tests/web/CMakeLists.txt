@@ -9,12 +9,21 @@ if(NOT IMLUI_NODE)
     message(FATAL_ERROR "imlui: IMLUI_WEB_TESTS needs Node.js 22 or later (node on PATH, or IMLUI_NODE)")
 endif()
 
-# One test's app: <name>/main.cpp with the feature of that name, its Lua in <name>/resources.
+# One test's app: <name>/main.cpp with the feature of that name, or FEATURES, its Lua in <name>/resources. TARGET: another
+# name, for a second app of the same files.
 function(imlui_add_web_page name label)
-    set(target imlui_web_${name}_page)
-    imlui_add_app(${target} ${name}/main.cpp BACKENDS gui SKINS material FEATURES ${name} LABEL "${label}")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "TARGET" "FEATURES")
+    set(page imlui_web_${name}_page)
+    set(target ${page})
+    if(arg_TARGET)
+        set(target ${arg_TARGET})
+    endif()
+    if(NOT arg_FEATURES)
+        set(arg_FEATURES ${name})
+    endif()
+    imlui_add_app(${target} ${name}/main.cpp BACKENDS gui SKINS material FEATURES ${arg_FEATURES} LABEL "${label}")
     target_sources(${target} PRIVATE FILE_SET CXX_MODULES FILES lua_runner.cppm)
-    imlui_add_resources(${target} ${name}/resources/resources.lua NAME ${target})
+    imlui_add_resources(${target} ${name}/resources/resources.lua NAME ${page})
     imlui_set_warnings(${target})
     imlui_set_hardening(${target})
 endfunction()
@@ -34,4 +43,11 @@ add_test(NAME web.camera
 imlui_add_web_page(microphone "Microphone test")
 add_test(NAME web.microphone
          COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/microphone/run.mjs $<TARGET_FILE_DIR:imlui_web_microphone_page>)
-set_tests_properties(web.video web.camera web.microphone PROPERTIES LABELS web TIMEOUT 300 SKIP_RETURN_CODE 77)
+
+# Camera:record(): tests/web/recording/run.mjs, with both, and an app without the microphone feature.
+imlui_add_web_page(recording "Recording test" FEATURES recording microphone)
+imlui_add_web_page(recording "Recording test" FEATURES recording TARGET imlui_web_silent_recording_page)
+add_test(NAME web.recording
+         COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/recording/run.mjs
+                 $<TARGET_FILE_DIR:imlui_web_recording_page> $<TARGET_FILE_DIR:imlui_web_silent_recording_page>)
+set_tests_properties(web.video web.camera web.microphone web.recording PROPERTIES LABELS web TIMEOUT 300 SKIP_RETURN_CODE 77)

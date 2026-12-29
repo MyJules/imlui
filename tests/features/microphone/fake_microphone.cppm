@@ -27,6 +27,7 @@ struct FakeMicrophone {
     bool asks = false;     ///< the system asks its user first, until this is false again
     bool silent = false;   ///< it gives nothing
     std::string becomes{}; ///< the id of the one it turns out to be
+    int stream = 0;        ///< a browser's: SoundSink::State::stream
 
     int opened = 0; ///< times it was turned on
     int on = 0;     ///< 1 while it is; more would be a mistake
@@ -158,7 +159,7 @@ void FakeMicrophones::run(const std::stop_token& stop, const std::string& id, mi
     const FakeMicrophone own = look([](const FakeMicrophone& m) { return m; });
     if (own.refuses) return sink.failed(failureOf(*own.refuses));
     look([](FakeMicrophone& m) { m.most = std::max(m.most, ++m.on); });
-    sink.opened(own.format, own.channels, own.rate, own.becomes);
+    sink.opened(own.format, own.channels, own.rate, own.becomes, own.stream);
     std::uint64_t frame = 0;
     auto due = std::chrono::steady_clock::now();
     while (!stop.stop_requested()) {

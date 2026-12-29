@@ -75,19 +75,18 @@ std::string recordError(std::string_view why) { return std::format("Camera:recor
 std::expected<std::shared_ptr<Recording>, std::string> recordCamera(CameraUse& use, RecordingPlan plan) {
     camera::Stream* const stream = use.stream();
     if (!stream) return std::unexpected{std::string{video::noPictureYet}};
-    std::shared_ptr<Recording> recording;
+#if !defined(__EMSCRIPTEN__) // a browser's never are in memory: its programs go without the recorder
     if (stream->tappable()) {
         auto started = startRecording(std::move(plan), stream->state().frameRate);
         if (!started) return std::unexpected{std::move(started.error())};
         stream->tap(std::move(started->tap));
-        recording = std::move(started->recording);
-    } else {
-        auto started = stream->record(std::move(plan));
-        if (!started) return started;
-        recording = std::move(*started);
+        use.endWithStream(started->recording);
+        return std::move(started->recording);
     }
-    use.endWithStream(recording);
-    return recording;
+#endif
+    auto started = stream->record(std::move(plan));
+    if (started) use.endWithStream(*started);
+    return started;
 }
 
 } // namespace

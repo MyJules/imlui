@@ -88,6 +88,7 @@ public:
         /// The id of the microphone where it turned out to be another than the one opened (a browser tells the ids only
         /// once its user allowed one). Empty: the one opened.
         std::string device{};
+        int stream = 0; ///< audio::SoundCapture::State::stream
         MicrophoneFailure failure{};
     };
 
@@ -97,7 +98,7 @@ public:
     void asking();
     void starting();
     /// It is on, and what samples() brings is in this format.
-    void opened(SampleFormat format, int channels, int rate, std::string device = {});
+    void opened(SampleFormat format, int channels, int rate, std::string device = {}, int stream = 0);
     /// Whole frames, the last of them heard at `now` (audio::captureNow()) or a little before. Copied before this
     /// returns.
     void samples(std::span<const std::byte> samples, double now);
@@ -231,7 +232,7 @@ void SoundSink::become(Status status) {
 void SoundSink::asking() { become(Status::Asking); }
 void SoundSink::starting() { become(Status::Starting); }
 
-void SoundSink::opened(SampleFormat format, int channels, int rate, std::string device) {
+void SoundSink::opened(SampleFormat format, int channels, int rate, std::string device, int stream) {
     m_converter = audio::makeStreamConverter(format, channels, rate);
     if (!m_converter)
         return failed({.message = std::format("its sound can't be used ({} channels, {} Hz)", channels, rate)});
@@ -239,6 +240,7 @@ void SoundSink::opened(SampleFormat format, int channels, int rate, std::string 
     m_state.channels = channels;
     m_state.rate = rate;
     m_state.device = std::move(device);
+    m_state.stream = stream;
 }
 
 void SoundSink::samples(std::span<const std::byte> samples, double now) {

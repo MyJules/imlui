@@ -1,9 +1,9 @@
 // A recording of a camera as the camera sees it: what is asked for (RecordingPlan), what goes on (Recording), what
-// comes of it (RecordedVideo), and what takes a camera's frames for it (FrameTap). Declarations alone, which cost a
-// preview nothing: what records is the recording feature (imlui.features.recording), which an app names in its
+// comes of it (RecordedVideo), and what takes a camera's frames for it (FrameTap). Declarations, which cost a
+// preview next to nothing: what records is the recording feature (imlui.features.recording), which an app names in its
 // FEATURES. It goes by a Stream's two shapes (imlui.features.camera.backend):
 //  * a camera whose frames are in the app's memory gives them to a FrameTap, the feature's recorder;
-//  * one whose frames never are (a browser's) makes a Recording of its own, of the system's streams.
+//  * one whose frames never are (a browser's) has the system record its stream, by the feature's StreamRecorder.
 export module imlui.features.camera.recording;
 
 import std;
@@ -79,5 +79,40 @@ public:
     /// A frame that came at `now` (audio::captureNow()); copied before this returns. False: it wants no more.
     [[nodiscard]] virtual bool frame(const video::Frame& frame, double now) = 0;
 };
+
+/// A stream the system keeps to itself, and what its pictures are when a recording begins.
+struct RecordedStream {
+    int number = 0; ///< a browser's: the camera's in $imluiCamera (web/camera.lib.js)
+    int width = 0;
+    int height = 0;
+    double frameRate = 0; ///< 0: the camera doesn't say
+};
+/// What has the system record such a stream.
+struct StreamRecorder {
+    std::string (*cannotRecord)(); ///< Stream::cannotRecord()
+    std::expected<std::shared_ptr<Recording>, std::string> (*record)(const RecordedStream& stream, RecordingPlan plan);
+};
+
+/// The recording feature's, set when the app gets its window, so that a camera whose stream records itself doesn't know
+/// that feature. Main thread.
+void setStreamRecorder(const StreamRecorder* recorder);
+/// Null: the program links nothing that records.
+[[nodiscard]] const StreamRecorder* streamRecorder();
+
+} // namespace imlui::camera
+
+module :private;
+
+namespace imlui::camera {
+
+namespace {
+
+constinit const StreamRecorder* linkedRecorder = nullptr;
+
+} // namespace
+
+void setStreamRecorder(const StreamRecorder* recorder) { linkedRecorder = recorder; }
+
+const StreamRecorder* streamRecorder() { return linkedRecorder; }
 
 } // namespace imlui::camera
