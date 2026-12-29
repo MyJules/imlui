@@ -14,6 +14,7 @@ import imgui;
 import imlui.diag.cache_registry;
 import imlui.features.camera.backend;
 import imlui.features.camera.formats;
+import imlui.features.camera.recording;
 import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
 import imlui.runtime.clock;
@@ -53,6 +54,11 @@ public:
     [[nodiscard]] video::MovingPicture present(int maxTextureSize);
     /// Stream::capture().
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const;
+    /// Stream::cannotRecord().
+    [[nodiscard]] std::string cannotRecord() const;
+    /// Stream::record(). It ends with the camera's stream: when the camera goes off, fails, or is turned on again for
+    /// another format.
+    [[nodiscard]] std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan plan);
     /// The camera's id: another one than it was taken with, once that is known (Stream::State::device).
     [[nodiscard]] const std::string& id() const;
 
@@ -84,12 +90,17 @@ struct SharedCamera {
     Device device;
     std::vector<CameraUse*> users;  ///< the longest first
     std::unique_ptr<Stream> stream; ///< none in the background, and once `failure` is there
+    std::vector<std::weak_ptr<Recording>> recordings; ///< of the stream
     std::optional<Failure> failure;
     Wish opened;
     double openedAt = 0;
     int presentedIn = -1; ///< ImGui's frame that `picture` is of
     video::MovingPicture picture;
 
+    ~SharedCamera() { closeStream(EndedBy::Off, "the camera was turned off"); }
+
+    /// Turns it off, its recordings ended before.
+    void closeStream(EndedBy why, const std::string& message);
     /// Turns it on, or on again when its first user wants another format than it was opened for.
     void follow();
     void open();
@@ -123,9 +134,15 @@ const bool inUseRegistered =
 
 } // namespace
 
-void SharedCamera::fail(Failure why) {
+void SharedCamera::closeStream(EndedBy why, const std::string& message) {
+    for (const auto& weak : std::exchange(recordings, {}))
+        if (const auto recording = weak.lock()) recording->end(why, message);
     stream.reset();
     picture = {};
+}
+
+void SharedCamera::fail(Failure why) {
+    closeStream(EndedBy::Lost, why.message);
     if (!failure) failure = std::move(why);
 }
 
@@ -140,8 +157,8 @@ bool SharedCamera::differ(const Wish& a, const Wish& b) const {
 }
 
 void SharedCamera::open() {
-    stream.reset(); // off first: a device is open once
-    picture = {};
+    // Off first: a device is open once.
+    closeStream(EndedBy::Changed, "the camera was turned on again for another size or rate");
     opened = wishOf(*users.front());
     openedAt = clockTime();
     stream = cameras().backend->open(device, opened);
@@ -219,6 +236,20 @@ std::expected<video::ShownPicture, std::string> CameraUse::capture() const {
     return m_camera->stream->capture();
 }
 
+std::string CameraUse::cannotRecord() const {
+    return m_camera->stream ? m_camera->stream->cannotRecord() : std::string{video::noPictureYet};
+}
+
+std::expected<std::shared_ptr<Recording>, std::string> CameraUse::record(RecordingPlan plan) {
+    if (!m_camera->stream) return std::unexpected{std::string{video::noPictureYet}};
+    auto started = m_camera->stream->record(std::move(plan));
+    if (started) {
+        std::erase_if(m_camera->recordings, [](const auto& weak) { return weak.expired(); });
+        m_camera->recordings.push_back(*started);
+    }
+    return started;
+}
+
 const std::string& CameraUse::id() const {
     m_camera->identify();
     return m_camera->device.id;
@@ -267,10 +298,10 @@ void setForeground(bool foreground) {
         if (foreground) {
             camera->follow();
         } else {
-            camera->stream.reset();
-            camera->picture = {};
+            camera->closeStream(EndedBy::Off, "the app left the foreground");
         }
     }
+    if (all.backend) all.backend->setForeground(foreground);
 }
 
 bool foreground() { return cameras().foreground; }

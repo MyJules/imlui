@@ -7,7 +7,10 @@ export module imlui.features.camera.frame_stream;
 
 import std;
 
+import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
+import imlui.features.camera.recorder;
+import imlui.features.camera.recording;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
@@ -30,6 +33,8 @@ public:
     void frame(const video::Frame& frame);
     /// There won't be any more.
     void failed(Failure failure);
+    /// Also gives each picture from now on to `tap`, on the camera's thread, until it wants no more. Main thread.
+    void add(std::shared_ptr<FrameTap> tap);
 
     /// The stream is gone: the camera is to be turned off.
     [[nodiscard]] bool closed() const { return m_queue->closed(); }
@@ -40,6 +45,7 @@ private:
     std::shared_ptr<video::FrameQueue> m_queue;
     mutable std::mutex m_mutex;
     Stream::State m_state; ///< under the mutex
+    std::vector<std::shared_ptr<FrameTap>> m_taps; ///< the same
 };
 
 class FrameStream final : public Stream {
@@ -51,6 +57,8 @@ public:
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
+    [[nodiscard]] std::string cannotRecord() const override { return recorderUnsupported(); }
+    [[nodiscard]] std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan plan) override;
 
 private:
     std::shared_ptr<FrameSink> m_sink;
@@ -84,7 +92,18 @@ void FrameSink::opened(double frameRate) {
 }
 
 void FrameSink::frame(const video::Frame& frame) {
+    const double now = audio::captureNow();
     if (m_queue->pushConverted(frame, m_queue->generation(), true) != video::FrameQueue::Push::Queued) return;
+    std::vector<std::shared_ptr<FrameTap>> taps;
+    {
+        const std::scoped_lock lock{m_mutex};
+        taps = m_taps;
+    }
+    for (const auto& tap : taps) {
+        if (tap->frame(frame, now)) continue;
+        const std::scoped_lock lock{m_mutex};
+        std::erase(m_taps, tap);
+    }
     const bool sideways =
         frame.rotation == video::Rotation::Clockwise90 || frame.rotation == video::Rotation::Clockwise270;
     const int width = sideways ? frame.height : frame.width;
@@ -108,6 +127,11 @@ void FrameSink::failed(Failure failure) {
         m_state.failure = std::move(failure);
     }
     if (!closed()) post(&askFrameForCamera);
+}
+
+void FrameSink::add(std::shared_ptr<FrameTap> tap) {
+    const std::scoped_lock lock{m_mutex};
+    m_taps.push_back(std::move(tap));
 }
 
 FrameStream::FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> stop)
@@ -149,6 +173,13 @@ std::expected<video::ShownPicture, std::string> FrameStream::capture() const {
     if (std::optional<video::StoredFrame> first = m_sink->m_queue->newest())
         return video::shownFrame(std::move(*first));
     return std::unexpected{std::string{video::noPictureYet}};
+}
+
+std::expected<std::shared_ptr<Recording>, std::string> FrameStream::record(RecordingPlan plan) {
+    auto started = startRecording(std::move(plan), state().frameRate);
+    if (!started) return std::unexpected{std::move(started.error())};
+    m_sink->add(std::move(started->tap));
+    return std::move(started->recording);
 }
 
 } // namespace imlui::camera

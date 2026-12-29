@@ -1,0 +1,517 @@
+// The recorder of a camera whose frames come in memory (imlui.features.camera.recording): it takes them on the camera's
+// thread (FrameTap) and has a thread of its own, one for a recording, that gives them and the microphone's sound to an
+// Encoder.
+//
+// One clock: a picture's time is the camera's own, which a CaptureClock of the recording puts on the steady clock that
+// captured sound is timed on. The first picture after the encoder is ready is the recording's 0; sound before it is
+// left out.
+//
+// Whatever is slow, the camera isn't held up and nothing piles up: a few pictures wait for the encoder, and those that
+// come while they do are left out, which a player shows as the one before standing longer. Sound is never left out for
+// that. Where it is missing (a microphone that says nothing for a moment) there is silence, so that a player has the
+// two together.
+//
+// The file is written next to its place, as `<path>.partial`, and gets its name once it is whole: there is a file that
+// plays, or none. A program that crashes leaves the partial one.
+export module imlui.features.camera.recorder;
+
+import std;
+
+import imlui.diag.cache_registry;
+import imlui.features.audio.capture;
+import imlui.features.audio.capture_clock;
+import imlui.features.audio.mix_format;
+import imlui.features.camera.encoder;
+import imlui.features.camera.platform_encoder;
+import imlui.features.camera.recording;
+import imlui.features.camera.sound_track;
+import imlui.features.video.frame;
+import imlui.features.video.nv12;
+import imlui.features.video.planes;
+import imlui.log;
+import imlui.platform.leak_report;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
+
+export namespace imlui::camera {
+
+/// What wants a camera's frames besides the screen. Called on the camera's thread.
+class FrameTap {
+public:
+    FrameTap() = default;
+    virtual ~FrameTap() = default;
+    FrameTap(const FrameTap&) = delete;
+    FrameTap& operator=(const FrameTap&) = delete;
+
+    /// A frame that came at `now` (audio::captureNow()); copied before this returns. False: it wants no more.
+    [[nodiscard]] virtual bool frame(const video::Frame& frame, double now) = 0;
+};
+
+using MadeEncoder = std::expected<std::unique_ptr<Encoder>, std::string>;
+
+/// Why nothing can be recorded here; empty: it can.
+[[nodiscard]] std::string recorderUnsupported();
+
+/// Starts a recording of the frames its tap gets. `frameRate` as the camera says it, 0: it doesn't. The message when
+/// there is no encoder. Main thread.
+struct StartedRecording {
+    std::shared_ptr<Recording> recording;
+    std::shared_ptr<FrameTap> tap;
+};
+[[nodiscard]] std::expected<StartedRecording, std::string> startRecording(RecordingPlan plan, double frameRate);
+
+/// Waits until the files of the recordings that ended are finished, `most` at most: the app is about to stop for a while
+/// (a phone's, in the background). Main thread.
+void waitForRecordings(std::chrono::milliseconds most);
+/// The program ends: the same, after which a recording whose encoder hangs is left as it is.
+void shutdownRecordings();
+/// The recordings whose thread isn't done (tests).
+[[nodiscard]] std::size_t recordingThreads();
+
+/// Tests: makes the encoders from now on; null: the platform's.
+void setEncoderMaker(std::function<MadeEncoder()> make);
+
+} // namespace imlui::camera
+
+module :private;
+
+namespace imlui::camera {
+
+namespace {
+
+/// Pictures that wait for the encoder; at 1920 x 1080 each is 3 MB.
+constexpr std::size_t picturesWaiting = 6;
+/// The least from a picture to the next (seconds); one that comes sooner is left out.
+constexpr double leastStep = 0.001;
+/// Sound that is further behind the pictures than this won't come (seconds): silence is put in its place, but for the
+/// last of it.
+constexpr double soundLate = 0.5;
+constexpr double soundLateLeft = 0.25;
+/// How much of the sound before the first picture is kept, which came later than it was taken (seconds).
+constexpr double soundEarly = 0.5;
+/// How long after the sound's end the camera's may come for the same reason.
+constexpr std::chrono::milliseconds togetherWait{100};
+/// How long the last of the sound is waited for once a recording ends.
+constexpr std::chrono::milliseconds lastSoundWait{200};
+/// How often the recording's thread looks for sound.
+constexpr std::chrono::milliseconds soundLook{10};
+/// For a camera that doesn't say its rate.
+constexpr double guessedRate = 30;
+/// shutdownRecordings() waits this long at most.
+constexpr std::chrono::seconds shutdownWait{5};
+
+std::function<MadeEncoder()>& encoderMaker() {
+    static std::function<MadeEncoder()> maker;
+    return maker;
+}
+
+MadeEncoder makeEncoder() { return encoderMaker() ? encoderMaker()() : platformEncoder(); }
+
+std::filesystem::path fromUtf8(std::string_view text) { return std::u8string{text.begin(), text.end()}; }
+
+/// Posted from the recording's thread: a wake alone renders no frame.
+void askFrameForRecording() { requestFrame(); }
+
+/// What the camera's thread, the recording's and the main one share.
+class RecorderState final : public FrameTap {
+public:
+    RecorderState(RecordingPlan plan, double frameRate, std::unique_ptr<Encoder> encoder,
+                  std::shared_ptr<audio::SoundFeed> feed, int channels)
+        : m_plan{std::move(plan)}, m_frameRate{frameRate > 0 ? frameRate : guessedRate}, m_encoder{std::move(encoder)},
+          m_feed{std::move(feed)}, m_channels{channels} {}
+
+    // ---- any thread
+    void end(EndedBy why, std::string message);
+    [[nodiscard]] bool going() const { return !m_over; }
+    [[nodiscard]] double time() const { return m_time; }
+    [[nodiscard]] const std::string& path() const { return m_plan.path; }
+
+    // ---- the camera's
+    bool frame(const video::Frame& frame, double now) override;
+
+    // ---- the recording's
+    void run();
+
+private:
+    struct Kind {
+        int width = 0;
+        int height = 0;
+        video::Rotation rotation = video::Rotation::None;
+    };
+    using Done = std::expected<void, std::string>;
+
+    /// Records until the end, whatever it is, and has the file finished. The message: there is none.
+    [[nodiscard]] Done record(const std::filesystem::path& partial);
+    [[nodiscard]] Done write(video::StoredFrame picture);
+    /// Gives the sound that is there, waiting for the first of it.
+    [[nodiscard]] Done writeSound(std::chrono::milliseconds wait);
+    void soundLost(const std::string& why);
+    [[nodiscard]] Done giveSound();
+    [[nodiscard]] Done finishSound();
+    [[nodiscard]] std::expected<RecordedVideo, std::string> place(const std::filesystem::path& partial) const;
+    [[nodiscard]] bool wanted() const { return !m_plan.cancelled.stop_requested(); }
+
+    RecordingPlan m_plan;
+    double m_frameRate;
+
+    mutable std::mutex m_mutex;
+    std::condition_variable m_wake;
+    // Under the mutex.
+    std::optional<Kind> m_kind; ///< the first frame's
+    bool m_ready = false;       ///< the encoder is open
+    std::deque<video::StoredFrame> m_pictures;
+    std::vector<std::vector<std::uint8_t>> m_spare; ///< the pixels of pictures that were written
+    EndedBy m_endedBy = EndedBy::Stopped;
+    std::string m_message;
+
+    std::atomic<bool> m_over = false; ///< set under it
+    std::atomic<double> m_time = 0;
+
+    // The camera's thread alone.
+    audio::CaptureClock m_clock;
+    double m_missing = 0; ///< what the camera's clock left out so far
+
+    // The recording's.
+    std::unique_ptr<Encoder> m_encoder;
+    std::shared_ptr<audio::SoundFeed> m_feed; ///< none: no sound, or no more
+    int m_channels;                           ///< 0: no sound
+    std::optional<SoundTrack> m_track;
+    std::vector<std::int16_t> m_samples;    ///< for the encoder
+    std::deque<audio::SoundBlock> m_early; ///< what came before the first picture did: it may be of its time
+    std::optional<double> m_start;       ///< the first picture's time
+    double m_last = 0;                   ///< the last one's, from the start
+    double m_step = 0;                   ///< from the one before to it
+    std::atomic<int> m_leftOut = 0;
+};
+
+void RecorderState::end(EndedBy why, std::string message) {
+    {
+        const std::scoped_lock lock{m_mutex};
+        if (m_over) return;
+        m_endedBy = why;
+        m_message = std::move(message);
+        m_over = true;
+    }
+    m_wake.notify_all();
+    if (why == EndedBy::Changed || why == EndedBy::Lost) post(&askFrameForRecording); // nobody else knows yet
+}
+
+bool RecorderState::frame(const video::Frame& frame, double now) {
+    if (m_over) return false;
+    const double time = m_clock.at(frame.time + m_missing, now);
+    m_missing += m_clock.takeMissing();
+    std::vector<std::uint8_t> pixels;
+    {
+        const std::scoped_lock lock{m_mutex};
+        if (!m_kind) {
+            m_kind = {.width = frame.width, .height = frame.height, .rotation = frame.rotation};
+            m_wake.notify_all();
+        }
+        if (!m_ready) return true;
+        if (m_kind->width == frame.width && m_kind->height == frame.height) {
+            if (m_pictures.size() >= picturesWaiting) {
+                ++m_leftOut;
+                return true;
+            }
+            if (!m_spare.empty()) {
+                pixels = std::move(m_spare.back());
+                m_spare.pop_back();
+            }
+        }
+    }
+    if (m_kind->width != frame.width || m_kind->height != frame.height) { // written once, by this thread
+        end(EndedBy::Changed, "the camera's pictures have another size now");
+        return false;
+    }
+    std::optional<video::StoredFrame> picture = video::toNv12(frame, m_plan.mirrored, std::move(pixels));
+    if (!picture) return true; // a damaged one
+    picture->time = time;
+    {
+        const std::scoped_lock lock{m_mutex};
+        if (m_over) return false;
+        m_pictures.push_back(std::move(*picture));
+    }
+    m_wake.notify_all();
+    return true;
+}
+
+std::expected<void, std::string> RecorderState::giveSound() {
+    if (m_samples.empty()) return {};
+    Done given = m_encoder->sound(m_samples);
+    m_samples.clear();
+    return given;
+}
+
+std::expected<void, std::string> RecorderState::writeSound(std::chrono::milliseconds wait) {
+    if (!m_feed) return {};
+    // Far ahead of pictures that don't come, it waits in the feed.
+    while (!m_track || m_track->until() < *m_start + m_last + soundLate) {
+        auto block = m_feed->read(wait);
+        if (!block) {
+            soundLost(block.error());
+            break;
+        }
+        if (!*block) break;
+        wait = std::chrono::milliseconds{0};
+        if (m_track) {
+            m_track->add(**block, m_samples);
+        } else {
+            m_early.push_back(std::move(**block));
+            while (m_early.front().time < m_early.back().time - soundEarly)
+                m_early.pop_front();
+        }
+    }
+    return giveSound();
+}
+
+void RecorderState::soundLost(const std::string& why) {
+    m_feed.reset();
+    {
+        // The microphone goes off with the camera, as the app leaves the foreground: then that is why.
+        std::unique_lock lock{m_mutex};
+        if (m_wake.wait_for(lock, togetherWait, [this] { return m_over.load(); })) return;
+    }
+    end(EndedBy::Lost, "the sound ended: " + why);
+}
+
+std::expected<void, std::string> RecorderState::write(video::StoredFrame picture) {
+    if (!m_start) {
+        m_start = picture.time;
+        if (m_channels > 0) m_track.emplace(picture.time, m_channels);
+        for (const audio::SoundBlock& block : std::exchange(m_early, {}))
+            m_track->add(block, m_samples);
+    }
+    const double time = picture.time - *m_start;
+    if (time > 0 && time < m_last + leastStep) return {};
+    picture.time = time;
+    m_step = time - m_last;
+    m_last = time;
+    if (Done written = m_encoder->picture(video::planesOf(picture)); !written) return written;
+    m_time = time;
+    {
+        const std::scoped_lock lock{m_mutex};
+        m_spare.push_back(std::move(picture.pixels));
+    }
+    if (!m_track || m_track->until() > *m_start + time - soundLate) return {};
+    m_track->silenceUntil(*m_start + time - soundLateLeft, m_samples);
+    return giveSound();
+}
+
+/// The sound up to where the last picture ends, at least.
+std::expected<void, std::string> RecorderState::finishSound() {
+    if (!m_track) return {};
+    const double end = *m_start + m_last + m_step;
+    const auto until = std::chrono::steady_clock::now() + lastSoundWait;
+    while (m_feed && m_track->until() < end && std::chrono::steady_clock::now() < until)
+        if (Done given = writeSound(soundLook); !given) return given;
+    m_track->silenceUntil(end, m_samples);
+    return giveSound();
+}
+
+std::expected<void, std::string> RecorderState::record(const std::filesystem::path& partial) {
+    Kind kind;
+    {
+        std::unique_lock lock{m_mutex};
+        m_wake.wait(lock, [this] { return m_kind || m_over || !wanted(); });
+        if (m_kind) kind = *m_kind;
+    }
+    if (kind.width > 0 && !m_over && wanted()) {
+        const int width = video::evenSide(kind.width);
+        const int height = video::evenSide(kind.height);
+        const BitRates bits = bitRates(m_plan.quality, width, height, m_frameRate);
+        if (Done opened = m_encoder->open({.path = partial,
+                                           .width = width,
+                                           .height = height,
+                                           .frameRate = m_frameRate,
+                                           .color = video::encodedColor(height),
+                                           .rotation = kind.rotation,
+                                           .videoBits = bits.video,
+                                           .channels = m_channels,
+                                           .soundBits = bits.sound});
+            !opened)
+            return opened;
+        const std::scoped_lock lock{m_mutex};
+        m_ready = true;
+    }
+    for (;;) {
+        std::optional<video::StoredFrame> picture;
+        bool over = false;
+        {
+            std::unique_lock lock{m_mutex};
+            const std::chrono::milliseconds look = m_feed ? soundLook : std::chrono::milliseconds{1000};
+            (void)m_wake.wait_for(lock, look, [this] { return !m_pictures.empty() || m_over || !wanted(); });
+            if (!wanted()) return {};
+            over = m_over;
+            if (!m_pictures.empty()) {
+                picture = std::move(m_pictures.front());
+                m_pictures.pop_front();
+            }
+        }
+        if (picture) {
+            if (Done written = write(std::move(*picture)); !written) return written;
+        } else if (over) {
+            break;
+        }
+        if (Done given = writeSound(std::chrono::milliseconds{0}); !given) return given;
+    }
+    if (!m_start) {
+        const std::scoped_lock lock{m_mutex};
+        return std::unexpected{m_message.empty() ? std::string{"it was stopped before its first picture"}
+                                                 : "it ended before its first picture: " + m_message};
+    }
+    if (m_step <= 0) m_step = 1 / m_frameRate; // one picture
+    if (Done given = finishSound(); !given) return given;
+    m_time = std::max(m_last + m_step, m_track ? m_track->until() - *m_start : 0.0);
+    return m_encoder->finish(m_time);
+}
+
+/// The whole file gets its name.
+std::expected<RecordedVideo, std::string> RecorderState::place(const std::filesystem::path& partial) const {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(partial, ec);
+    if (!ec) std::filesystem::rename(partial, fromUtf8(m_plan.path), ec);
+    if (ec)
+        return std::unexpected{std::format("it can't be put at '{}' ({}); it is '{}.partial'", m_plan.path,
+                                           ec.message(), m_plan.path)};
+    const std::scoped_lock lock{m_mutex};
+    const bool sideways =
+        m_kind->rotation == video::Rotation::Clockwise90 || m_kind->rotation == video::Rotation::Clockwise270;
+    const int width = video::evenSide(m_kind->width);
+    const int height = video::evenSide(m_kind->height);
+    return RecordedVideo{.path = m_plan.path,
+                         .format = "mp4",
+                         .duration = m_time,
+                         .size = static_cast<std::int64_t>(size),
+                         .width = sideways ? height : width,
+                         .height = sideways ? width : height,
+                         .ended = m_endedBy,
+                         .message = m_message};
+}
+
+void RecorderState::run() {
+    // It may come while this thread waits.
+    const std::stop_callback wake{m_plan.cancelled, [this] {
+                                      { const std::scoped_lock lock{m_mutex}; } // one about to wait does so first
+                                      m_wake.notify_all();
+                                  }};
+    std::filesystem::path partial;
+    std::expected<RecordedVideo, std::string> result;
+    try {
+        partial = fromUtf8(m_plan.path + ".partial");
+        const Done done = record(partial);
+        m_encoder.reset(); // lets go of the file
+        if (done && wanted()) {
+            result = place(partial);
+        } else {
+            std::error_code ec;
+            std::filesystem::remove(partial, ec);
+            if (!done) result = std::unexpected{done.error()};
+        }
+    } catch (const std::exception& e) { // no memory, a path that isn't UTF-8
+        result = std::unexpected{std::string{e.what()}};
+    }
+    m_encoder.reset();
+    m_feed.reset();
+    end(EndedBy::Lost, result ? std::string{} : result.error()); // where the encoder failed
+    if (const int count = m_leftOut; count > 0)
+        log::info("camera: {} pictures left out of the recording '{}': the encoder was slower than the camera", count,
+                  m_plan.path);
+    if (wanted() && m_plan.finished) m_plan.finished(std::move(result));
+    m_plan.finished = nullptr;
+}
+
+struct RecordingThread {
+    std::thread thread;
+    std::shared_ptr<RecorderState> state;
+    std::shared_ptr<audio::SoundCapture> sound; ///< let go of on the main thread
+    std::shared_ptr<std::atomic<bool>> returning;
+};
+
+/// Never deleted: a thread still in it at the program's end must not be destroyed joinable.
+std::vector<RecordingThread>& recorders() {
+    static auto* const list = platform::newUntilExit<std::vector<RecordingThread>>();
+    return *list;
+}
+
+const bool recordersRegistered =
+    diag::registerCache("camera.recordings", diag::Bound::ownedByElement(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = recorders().size()}; });
+
+void joinFinishedRecordings() {
+    std::erase_if(recorders(), [](RecordingThread& r) {
+        if (!*r.returning) return false;
+        r.thread.join();
+        return true;
+    });
+}
+
+void waitForEnded(std::chrono::milliseconds most) {
+    const auto until = std::chrono::steady_clock::now() + most;
+    const auto finishing = [] {
+        joinFinishedRecordings();
+        return std::ranges::any_of(recorders(), [](const RecordingThread& r) { return !r.state->going(); });
+    };
+    while (finishing() && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds{2});
+}
+
+class FrameRecording final : public Recording {
+public:
+    explicit FrameRecording(std::shared_ptr<RecorderState> state) : m_state{std::move(state)} {}
+    ~FrameRecording() override { m_state->end(EndedBy::Off, "nobody records any more"); }
+    void end(EndedBy why, std::string message) override { m_state->end(why, std::move(message)); }
+    [[nodiscard]] bool going() const override { return m_state->going(); }
+    [[nodiscard]] double time() const override { return m_state->time(); }
+
+private:
+    std::shared_ptr<RecorderState> m_state;
+};
+
+} // namespace
+
+std::string recorderUnsupported() {
+    const MadeEncoder made = makeEncoder();
+    return made ? std::string{} : made.error();
+}
+
+std::expected<StartedRecording, std::string> startRecording(RecordingPlan plan, double frameRate) {
+    MadeEncoder encoder = makeEncoder();
+    if (!encoder) return std::unexpected{std::move(encoder.error())};
+    if (std::ranges::any_of(recorders(), [&](const RecordingThread& r) { return r.state->path() == plan.path; }))
+        return std::unexpected{std::format("the recording before to '{}' isn't finished yet", plan.path)};
+    std::shared_ptr<audio::SoundCapture> sound = std::move(plan.sound);
+    const int channels = sound ? std::clamp(sound->state().channels, 1, audio::mixChannels) : 0;
+    auto state = std::make_shared<RecorderState>(std::move(plan), frameRate, std::move(*encoder),
+                                                 sound ? sound->listen(channels) : nullptr, channels);
+    auto returning = std::make_shared<std::atomic<bool>>(false);
+    recorders().push_back({.thread = std::thread{[state, returning] mutable {
+                               state->run();
+                               state.reset();
+                               *returning = true;
+                               post(&joinFinishedRecordings);
+                               post(&askFrameForRecording);
+                           }},
+                           .state = state,
+                           .sound = std::move(sound),
+                           .returning = returning});
+    return StartedRecording{.recording = std::make_shared<FrameRecording>(state), .tap = state};
+}
+
+void waitForRecordings(std::chrono::milliseconds most) { waitForEnded(most); }
+
+void shutdownRecordings() {
+    for (const RecordingThread& r : recorders())
+        r.state->end(EndedBy::Off, "the app ended");
+    waitForEnded(shutdownWait);
+    for (RecordingThread& r : recorders()) {
+        log::warn("camera: the recording '{}' isn't finished: its encoder doesn't end", r.state->path());
+        r.thread.detach();
+    }
+    recorders().clear();
+}
+
+std::size_t recordingThreads() { return recorders().size(); }
+
+void setEncoderMaker(std::function<MadeEncoder()> make) { encoderMaker() = std::move(make); }
+
+} // namespace imlui::camera

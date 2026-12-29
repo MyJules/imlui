@@ -11,7 +11,10 @@ local native = dsl.native
 --- Camera { "front", ... }: a camera's live picture as an element (src/imlui/features/camera/camera.cppm).
 local camera = ui.element("Camera")
 -- What the element writes back when it changes: these until then, so a script reads them at once.
-local defaults = { status = "off", currentDevice = "", videoWidth = 0, videoHeight = 0, videoFrameRate = 0 }
+local defaults = {
+    status = "off", currentDevice = "", videoWidth = 0, videoHeight = 0, videoFrameRate = 0,
+    recording = false, recordedTime = 0,
+}
 function ui.Camera(props)
     if type(props) ~= "table" then props = { props } end
     for k, v in pairs(defaults) do rawset(props, k, v) end
