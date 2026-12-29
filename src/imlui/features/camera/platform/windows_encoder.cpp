@@ -249,7 +249,12 @@ std::string WindowsEncoder::encoderName() {
         if (FAILED(transform->GetAttributes(&about)) || !about ||
             FAILED(about->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length)))
             return "software";
-        return "the GPU";
+        std::array<WCHAR, 128> name{}; // the driver's, in ASCII
+        if (FAILED(about->GetString(MFT_FRIENDLY_NAME_Attribute, name.data(), name.size(), nullptr))) return "the GPU";
+        std::string said = "the GPU (";
+        for (const WCHAR c : name)
+            if (c != 0) said += c < 128 ? static_cast<char>(c) : '?';
+        return said + ")";
     }
 }
 
