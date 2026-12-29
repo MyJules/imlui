@@ -64,7 +64,8 @@ picker; Windows' "all of them" is from before.
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
 browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 181 KB to what `video` does (the size probes), on
 Android 156 KB, on the web 84 KB. Nor is `microphone`: on Windows it adds 99 KB to what `audio` does (12 KB of it for a recording's sound), on
-Android 72 KB, on the web 46 KB. Nor is `recording`: on Windows it adds 171 KB to what `camera` does.
+Android 72 KB, on the web 46 KB. Nor is `recording`: on Windows it adds 171 KB to what `camera` does, on
+Android 140 KB.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
