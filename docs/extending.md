@@ -94,6 +94,7 @@ backend.onLoadChanged = function(v) print("load", v) end
   (`Future<T>`, `Promise<T>`, `runAsyncThen`, guarantees, combinators: `delay`, `withTimeout`, `race`, `all`;
   progress, Lua futures as arguments), `Live<T>`, the background pool;
   [ticking elements](#ticking-elements)
+- [Reading a camera's pictures in your own C++](#reading-a-cameras-pictures-in-your-own-c): `FrameListener`; a QR decoder
 - [The built-ins as examples](#the-built-ins-as-examples)
 - [Reference](#reference): modules and classes
 
@@ -3086,6 +3087,122 @@ The feature looks imlui ships:
 | `docking` | `docking::DockLook` (`chrome`, `tab`, `floatingFrame`, `gaps`) | `DockSpace` and docked `Window`s |
 | `keyhints` | `keyhints::KeyHintsLook` (`metrics`, `keysWidth`, `textWidth`, `draw`); `keyhints::KeycapLook` draws keycaps from a `KeycapStyle` (`style()`), the base of the neutral, Material and Fluent looks | `KeyHints` |
 
+## Reading a camera's pictures in your own C++
+
+For what an app wants to know of a [`Camera`](elements.md#camera)'s picture and imlui doesn't tell: the QR code in it, where
+a face is, what color something has. An `imlui::camera::FrameListener` (module
+`imlui.features.camera.frame_listener`, with `FEATURES camera`) is given the pictures in memory, on a thread of its own,
+and Lua says which `Camera`'s they are:
+
+```cpp
+import std;
+import imlui;
+import imlui.features.camera.frame_listener;
+import imlui.embedded.my_app;
+
+// How bright the camera's picture is.
+class Meter final : public imlui::ScriptObject {
+public:
+    static void declare(imlui::TypeBuilder<Meter>& type) {
+        type.property("listener", &Meter::listener).property("brightness", &Meter::brightness);
+    }
+    const imlui::camera::FrameListener& listener() const { return m_listener; }
+    double brightness() const { return m_brightness.get(); }
+
+private:
+    void look(const imlui::camera::CameraFrame& frame) { // the listener's thread
+        const auto sum = std::ranges::fold_left(frame.grey, std::uint64_t{0}, std::plus{});
+        m_brightness.set(static_cast<double>(sum) / (255.0 * static_cast<double>(frame.grey.size())));
+    }
+
+    imlui::Live<double> m_brightness{*this, "brightness"}; // set by any thread, read by Lua
+    // Last, so that it is the first to go: its functions use the members above.
+    imlui::camera::FrameListener m_listener{
+        {.perSecond = 5,
+         .longestSide = 640,
+         .frame = [this](const imlui::camera::CameraFrame& frame) { look(frame); }}};
+};
+
+int main(int argc, char** argv) {
+    imlui::Engine engine{imlui::defaultConfig(argc, argv, imlui::embedded::my_app::packages())};
+    engine.registerSingleton("meter", std::make_shared<Meter>());
+    return engine.run();
+}
+```
+
+```lua
+return Column {
+    Camera { width = "fill", height = 300, frameListener = meter.listener },
+    Text { text = function() return ("brightness %.0f%%"):format(meter.brightness * 100) end },
+}
+```
+
+`tests/camera_host/light_finder.cppm` in imlui's repository is a larger one: it finds the brightest place, and gives it to Lua
+as a place in the picture as it is shown.
+
+**`FrameListener::Options`**
+
+| Field | |
+|---|---|
+| `frame` | Called with each picture, a `CameraFrame`. |
+| `perSecond` | The most pictures a second, 10 by default; `imlui::camera::everyFrame` for all of them. |
+| `longestSide` | Neither side is longer than this, 0 (as it is) by default. The picture is made smaller by a whole number (a half, a third), each pixel the mean of those it is made of: of 1280 x 720 `640` gives 640 x 360, and `500` 426 x 240. |
+| `color` | `false`: grey alone. `true`: `CameraFrame::rgba` as well. |
+| `started(width, height)` | Pictures of this size are to come: the camera came on, or its picture has another size (a phone was turned). |
+| `stopped()` | The camera went off, or its `Camera` has another listener or none. |
+
+**`CameraFrame`**: `width`, `height`; `grey`, a byte a pixel from 0 (black) to 255, row by row without padding; `rgba`, 4 bytes
+a pixel the same way, empty without `color`; `time`, when it came, by `std::chrono::steady_clock`. The picture is upright
+however the phone is held, and **as the camera saw it, never mirrored**, so text in it reads right. `shownMirrored` says that
+the `Camera` shows it mirrored: what was found at `x` is then at `width - x` on the screen. **The memory is good during the
+call alone**: copy what is to stay.
+
+**When it is called**
+
+- **While the camera is on, and only then.** A listener doesn't turn a camera on: the element does, while it is
+  [seen](elements.md#camera). An app that wants the pictures shows the `Camera`, as small as it likes.
+- **On the listener's own thread**, one call after the other, `started` and `stopped` too. So `frame` may take its time: the
+  preview and a recording don't wait for it. The pictures that come meanwhile are left out, except for the newest, which is
+  next: never an old one, and at most two in memory.
+- **In a browser on the main thread**, between two frames of the UI, as its programs have no threads. The code is the same,
+  but there a slow `frame` makes the page stutter: ask for fewer and smaller pictures.
+- **Results go to Lua** as from any thread of one's own: a [`Live`](#live-properties) for a value, `handle().post(fn)` for an
+  event (`notify` and `emit` are the main thread's). What a function throws is reported like a script error.
+
+**How long it lives**
+
+- Its destructor waits for a call that goes on, and nothing is called after it, `stopped` neither. Any thread may destroy it. So
+  don't let a call wait for the thread that destroys the listener, and declare it after what its functions use. Destroyed
+  inside a call, that one is the last.
+- A `Camera` that is gone, or a script that was reloaded, lets go of the listener, which is `stopped()`, and the next
+  `Camera` takes it. A `Camera` left over with the value of a listener that is gone simply gives it nothing.
+- **One `Camera` at a time**: of two with the same listener the first has it, until it goes. Two listeners need two
+  `Camera`s, which share a camera that shows the same device.
+
+**What it costs**: for each picture the listener is given, one pass over the camera's (grey) or a conversion of it (color); nothing for
+those left out. In a browser each is read back from the browser's picture, which holds up the page until it is there: a
+`longestSide` of a few hundred there. An app that has no `FrameListener` doesn't link it.
+
+### Reading a QR code
+
+imlui has no decoder and doesn't plan one; the app adds a library of its own and calls it in `frame`. In C++
+[ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) (Apache 2.0) reads QR codes and most barcodes; in C
+[quirc](https://github.com/dlbeer/quirc) (ISC) is small and reads QR codes alone, and
+[ZBar](https://github.com/mchehab/zbar) (LGPL 2.1) both. All of them take what `grey` is, a byte a pixel. With ZXing-C++,
+vendored by the app and linked to it (not compiled in imlui's tests):
+
+```cpp
+void Scanner::look(const imlui::camera::CameraFrame& frame) {
+    const ZXing::ImageView image{frame.grey.data(), frame.width, frame.height, ZXing::ImageFormat::Lum};
+    const auto codes = ZXing::ReadBarcodes(image, ZXing::ReaderOptions{}.setFormats(ZXing::BarcodeFormat::QRCode));
+    if (!codes.empty()) m_code.set(codes.front().text()); // an imlui::Live<std::string>
+}
+```
+
+5 to 10 pictures a second are enough, as a code is held still for longer than that. Start with a `longestSide` of 640 to 1000: a decoder needs a few
+pixels for each of the code's squares, so a small code far away needs a larger picture. A decoder may take tens of
+milliseconds, which the listener's thread has; in a browser it is the page that waits.
+
 ## The built-ins as examples
 
 Every built-in element (`Button`, `Column`, `TabBar`, ...) is an `Element` class in its own module in
@@ -3135,6 +3252,7 @@ Registering a type under a built-in's name replaces the built-in: the last regis
 | `imlui.types.overload` | `overload<Args...>(&T::fn)`, `constOverload<Args...>(&T::fn)`: pick one of overloaded members |
 | `imlui.types.registry` | `TypeRegistry`: `registerType<T>`, `registerSingleton<T>` (reference or `shared_ptr`; a type with a `LuaConvert`, such as a list model, is that value as a global), `install`, `activate`, `sync`, `typeNames`, `singletonTypes`; it is the `RenderHost::Types` the renderer dispatches every element to |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: every built-in element |
+| `imlui.features.camera.frame_listener` | `camera::FrameListener` (`Options`), `camera::CameraFrame`, `camera::everyFrame`: a `Camera`'s pictures for an app's own code ([more](#reading-a-cameras-pictures-in-your-own-c)); not in `import imlui` |
 | `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `unregisterSkin`, `hasSkin`, `skinNames`, `skinOf`, `designNames`, `registerSkinAlias` ([Skins](#skins)); the built-in designs' data, `material::design()` and `fluent::design()` with their parts; `Design`, `registerDesign`, `designFor`, `designTokens` (`imlui.theme`), `themeFor` (`imlui.theme.theme_for`) ([Registering a design](#registering-a-design)) |
 
 `Engine` forwards `registerType<T>(name)` and both `registerSingleton(name, obj)` overloads to its registry, which

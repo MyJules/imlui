@@ -694,6 +694,7 @@ imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 # The computer's cameras in a window, by hand (camera_host/main.cpp): in no test, as it is the one program here that can
 # turn a real camera on, and for a recording's sound a microphone.
 add_executable(imlui_camera_host camera_host/main.cpp)
+target_sources(imlui_camera_host PRIVATE FILE_SET CXX_MODULES FILES camera_host/light_finder.cppm)
 target_link_libraries(imlui_camera_host PRIVATE imlui)
 imlui_set_features(imlui_camera_host recording microphone gallery)
 imlui_set_skins(imlui_camera_host material)
@@ -703,6 +704,7 @@ imlui_add_resources(imlui_camera_host camera_host/resources.lua EMBED ON)
 if(ANDROID) # the phone's, as an app: its _apk
     imlui_add_app(imlui_camera_host_app camera_host/main.cpp BACKENDS gui SKINS material
                   FEATURES recording microphone gallery PERMISSIONS camera microphone PACKAGE org.imlui.camerahost LABEL "imlui camera")
+    target_sources(imlui_camera_host_app PRIVATE FILE_SET CXX_MODULES FILES camera_host/light_finder.cppm)
     imlui_set_warnings(imlui_camera_host_app)
     imlui_set_hardening(imlui_camera_host_app)
     imlui_add_resources(imlui_camera_host_app camera_host/resources.lua EMBED ON)

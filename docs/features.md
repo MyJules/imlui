@@ -561,6 +561,8 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
 - **Recordings** are a feature of their own, [`recording`](#recording).
+- **The pictures in an app's own C++**, for a QR decoder it brings and the like: a
+  [`FrameListener`](extending.md#reading-a-cameras-pictures-in-your-own-c), on every platform, a browser too.
 - **Not there yet:** photos larger than the stream, zoom, flash and focus
   ([roadmap](roadmap.md#video-and-camera)).
 

@@ -97,8 +97,8 @@ endforeach()
 
 # The skins and icon packs of a program that chooses both (Fluent first), of a Material-only one, of a Fluent-only one,
 # of one with the app's own skin alone, of one with none, and (imlui added from source) of the app's UI tests, which
-# take the app's (skins_check.cpp).
-set(checks consumer_skins consumer_material consumer_fluent consumer_plain consumer_no_skins)
+# take the app's (skins_check.cpp). And one whose C++ looks at a camera's pictures (frames_check.cpp).
+set(checks consumer_skins consumer_material consumer_fluent consumer_plain consumer_no_skins consumer_frames)
 if(MODE STREQUAL "subdirectory" OR MODE STREQUAL "fetchcontent")
     list(APPEND checks consumer_ui_tests)
 endif()

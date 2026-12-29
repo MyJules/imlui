@@ -1064,6 +1064,7 @@ build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4     
 build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4 sound   # with the default microphone; an id after that: another
 build/clang-debug/bin/imlui_camera_host on 5 default photo gallery             # a photo into the user's own Pictures, album camera_host
 build/clang-debug/bin/imlui_camera_host on 5 default record gallery            # a video into the user's own Videos (IMLUI_GALLERY_DIR=<folder>: into that one)
+build/clang-debug/bin/imlui_camera_host on 5 default look                      # what the app's own C++ sees in it (light_finder.cppm)
 ```
 
 `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
@@ -1072,7 +1073,8 @@ A recording ends the program when its file is finished; the log says how long an
 
 For Android it is an app, with a button for each camera, one that takes
 a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,
-album `camera_host`; the log says the address), and the app shows the last of each again. An emulator's own cameras are named when it starts, so that it
+album `camera_host`; the log says the address), and the app shows the last of each again. Below its status it says what the
+app's own C++ sees in the picture. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
 

@@ -166,6 +166,50 @@ const checks = {
         assert.equal(isGreen((await page.colors([20, 100]))[0]), false);
     },
 
+    async 'the app\'s own C++ sees its pictures, small ones, no more often than it wants, and as the camera does'() {
+        // A read is a drawImage() into a canvas; each is noted. The picture gets a white square at its left.
+        await page.run(`window.reads = [], window.square = false, (() => {
+            const { drawImage } = OffscreenCanvasRenderingContext2D.prototype;
+            OffscreenCanvasRenderingContext2D.prototype.drawImage = function(...given) {
+                drawImage.apply(this, given);
+                if (!(given[0] instanceof HTMLVideoElement)) return;
+                const { width, height } = this.canvas;
+                reads.push([width, height, performance.now()]);
+                this.fillStyle = 'black';
+                if (square) this.fillRect(0, 0, width, height);
+                this.fillStyle = 'white';
+                if (square) this.fillRect(width / 16, height / 9, width / 16, height / 9);
+            };
+        })(), 0`);
+        await running('width = 320');
+        await wait(300);
+        assert.equal(await page.run('reads.length'), 0); // none without a listener
+        await lua('c.frameListener = light.listener');
+        await until('light.picture == "640 x 360"');
+        await until('light.brightness > 0.3 and light.brightness < 0.8'); // Chrome's green
+        await page.run('square = true, 0');
+        await until('math.abs(light.brightness - 1 / 144) < 0.002');
+        assert.equal(await lua('return ("%.3f %.3f"):format(light.spot.x, light.spot.y)'), '0.906 0.167'); // mirrored
+        await lua('c.mirrored = false');
+        await until('light.spot.x < 0.5');
+        assert.equal(await lua('return ("%.3f"):format(light.spot.x)'), '0.094');
+        await page.until('some more', () => page.run('reads.length >= 20'));
+        const reads = await page.run('reads');
+        assert.ok(reads.every(([width, height]) => width === 640 && height === 360));
+        const each = (reads.at(-1)[2] - reads[0][2]) / (reads.length - 1);
+        assert.ok(each > 1000 / 8 * 0.95, `one each ${each} ms`);
+        await lua('c.active = false');
+        await until('light.picture == ""');
+        const after = await page.run('reads.length');
+        await wait(300);
+        assert.equal(await page.run('reads.length'), after);
+        await lua('c.active = true');
+        await until('light.picture == "640 x 360"');
+        await lua('c.frameListener = nil');
+        await until('light.picture == "" and c.status == "running"');
+        await page.run('square = false, 0');
+    },
+
     async 'nobody sees the page: off'() {
         await running('width = 320');
         await page.run(`Object.defineProperty(document, 'hidden', { value: true, configurable: true }),

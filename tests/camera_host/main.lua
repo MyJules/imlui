@@ -32,6 +32,7 @@ local recordSpare = recordPath and 20 or 0 -- seconds for the camera to start an
 if on and not phone then setTimeout(quit, (seconds + recordSpare) * 1000) end
 
 local photoPath = args[4] == "photo" and args[5] or nil
+local looks = phone or args[4] == "look"
 local photoAfter = 1500 -- ms after the first picture: a webcam's first ones are dark
 local shared = state { photo = "", video = "" } -- shown: a picture's `source`, a video's address
 local lastPhoto
@@ -87,6 +88,7 @@ local camera = Camera {
     active = on,
     width = "fill",
     height = "fill",
+    frameListener = looks and light.listener or nil,
     onStatusChanged = function(self, status)
         log.info("camera_host: %s, %d x %d, %g a second", status, self.videoWidth, self.videoHeight, self.videoFrameRate)
         if status == "running" and photoPath then
@@ -103,6 +105,14 @@ local camera = Camera {
     end,
     onError = function(_, message) log.info("camera_host: %s", message) end,
 }
+
+if looks then
+    setInterval(function()
+        if light.picture == "" then return end
+        log.info("camera_host: sees %s, brightness %.2f, brightest at %.2f, %.2f", light.picture, light.brightness,
+            light.spot.x, light.spot.y)
+    end, 1000)
+end
 
 --- A phone's button that starts a recording for the gallery, and ends it.
 local function RecordButton(text, sound)
@@ -122,6 +132,10 @@ return ApplicationWindow {
         Text { text = function()
             if not on then return describe() end
             return camera.recording and ("recording: %.1f s"):format(camera.recordedTime) or "status: " .. camera.status
+        end },
+        Text { visible = function() return light.picture ~= "" end, text = function()
+            return ("sees %s, brightness %.2f, brightest at %.2f, %.2f"):format(light.picture, light.brightness,
+                light.spot.x, light.spot.y)
         end },
         phone and Row {
             spacing = 8,
