@@ -1268,8 +1268,8 @@ Some parts of imlui are **features** that a program links only when its build na
 ([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`), `docking` (`DockSpace`, and
 `ApplicationWindow { docking = true }`), `video` ([`Video`](elements.md#video), with `audio`), `camera`
 ([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`), `microphone`
-([`Microphone`](elements.md#microphone), [`microphones()`](#microphones), with `audio`) and `recording` (a `Camera`'s
-[`record()`](elements.md#camera), with `camera`).
+([`Microphone`](elements.md#microphone), [`microphones()`](#microphones), with `audio`) `recording` (a `Camera`'s
+[`record()`](elements.md#camera), with `camera`) and `gallery` ([`saveToGallery`](#saving-to-the-gallery)).
 
 | Function | Description |
 |---|---|
@@ -1528,6 +1528,70 @@ the disk:
 
 UI tests never show a dialog: see [`native.injectFileDialogs`](#native), which the UI test runner turns on for every
 test.
+
+## Saving to the gallery
+
+An [optional feature](features.md#gallery): a program has `saveToGallery` when its build names `FEATURES gallery`;
+elsewhere it raises "the gallery feature isn't linked".
+
+It puts a picture or a video **where the user's others are**, with the same Lua everywhere:
+
+```lua
+local keepPhoto = async(function()
+    local photo = await(camera:capture())
+    local item = await(saveToGallery(photo)) -- Pictures/My App/IMG_20261229_154210.jpg
+    snackbar("Saved " .. item.name)
+end)
+
+local keepVideo = async(function()
+    local clip = await(camera:record(ui.storage.folder() .. "/clip.mp4", { microphone = "default" }))
+    local item = await(saveToGallery(clip, { name = "Holiday", move = true })) -- Videos/My App/Holiday.mp4
+    player.source = item.path
+end)
+```
+
+`saveToGallery(source, options?) -> future`. `source` is
+
+- a [`Picture`](elements.md#a-picture-taken), of a `Camera`, a `Video` or whatever gives one,
+- what [`camera:record()`](elements.md#camera) gave,
+- or the full path of a finished file, which needn't have to do with a camera: `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`,
+  `.bmp`, `.heic`, `.heif`, `.avif`, `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv`, `.3gp`. The ending says whether it is a
+  picture or a video; the file is saved as it is.
+
+| Option | Default | |
+|---|---|---|
+| `name` | the date and the time | The file's name, with or without its ending: `"Holiday"`. Without one it is `IMG_20261229_154210.jpg`, or `VID_...` for a video. |
+| `album` | the app's name | The folder in the user's pictures or videos, one name. The app's name is `app` of [`ui.app`](#storage) or `ApplicationWindow`; an app without one has none. `false`: none. |
+| `format` | `"jpeg"` | What a `Picture` becomes: `"jpeg"` or `"png"`. Not for a file. |
+| `move` | `false` | `true`: the file is removed from its place once it is in the gallery. On the desktop, on the same drive, it is only renamed. Not for a `Picture`. |
+
+**Nothing is written over.** A name that is taken gets a number: `Holiday (2).mp4`; `name` in the result says which.
+
+The future's value is a `GalleryItem`: `name` to show the user, `album` (`""` for none), and `path`, where it is:
+
+| Platform | Where | `path` |
+|---|---|---|
+| Windows | The user's Pictures or Videos folder, wherever they moved it (OneDrive does) | The file's full path |
+| Linux | `XDG_PICTURES_DIR` or `XDG_VIDEOS_DIR` of `user-dirs.dirs`, else `~/Pictures`, `~/Videos` | The file's full path |
+| Android | The phone's shared `Pictures` or `Movies` (MediaStore), which its gallery shows; no permission is asked for | A `content://` address |
+| A browser | **There is no gallery: it is a download**, which the browser may ask its user about, or number | The download's name: it can't be opened again |
+
+- **To show it again**: a [`Video`](elements.md#video) takes `path` as its `source`, on Android too. An `Image` doesn't, on any
+  platform (its `source` names a resource): show the `Picture`'s own `source`. `readFile(path)` gives the bytes, with
+  `FEATURES filedialogs`.
+- **It happens on another thread**, a long video piece by piece. The future's `progress` is the share of a file that is
+  copied, and `cancel()` stops it and leaves nothing. Nobody sees half a file: it gets its name when it is whole.
+- **The future fails** when there is no such file, it is empty, the folder can't be made or takes no file, or the disk is
+  full. A wrong option raises at the caller's line.
+- **A video is there twice on a phone** while it is copied, and after it unless `move = true`: `record()` writes to the app's own
+  folder, which the gallery doesn't show.
+- **In a browser a recording is a download already**: the future is done at once, with its name, and nothing is
+  downloaded twice; `name` and `album` mean nothing then.
+- **The date** in a gallery is the file's own; for a `Picture` the moment it is saved. Nothing is written into the
+  file (no EXIF, no place).
+
+UI tests save nothing: what a test saves is only noted ([`native.injectGallery`](#native)), and its future is done as
+if it had been.
 
 ## Theme
 
@@ -2269,6 +2333,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectClipboard(on)` | **Native only.** With `true`, an in-memory clipboard, empty, in place of the system's, for scripts and for text fields (UI tests; the runner does it for every test). `false` or a new Lua state: the system's again. Without a window there is only the in-memory one. |
 | `native.pickFile`, `native.pickFiles`, `native.pickSaveFile`, `native.pickFolder` | Back `pickFile()` and the others: the future, or `nil` and the message of a bad option, which the prelude raises at the caller's line. |
 | `native.readFile(path)`, `native.writeFile(path, bytes)` | Back `readFile()` and `writeFile()`: the result, or `nil`, a message, and `true` when an argument was bad. |
+| `native.injectGallery(on)`, `native.savedToGallery()` | **Native only.** With `true`, [`saveToGallery`](#saving-to-the-gallery) puts nothing anywhere: `savedToGallery()` lists what it was given, `{ path, name, album, size }` each, the first one first (`path` is made up, `/gallery/Pictures/...`), and a file isn't moved (UI tests, for every test). `false` or a new Lua state: the user's gallery again. In a program with the `gallery` feature. |
 | `native.injectFileDialogs(on)` | **Native only.** With `true`, the file dialogs are shown nowhere: one that the app asks for stays open until `answerFileDialog` (UI tests). `false` or a new Lua state: the system's again; an injected one still open is cancelled. |
 | `native.openFileDialog() -> table?` | **Native only.** The injected dialog that is open: `{ kind = "file" \| "files" \| "save" \| "folder", filters, folder?, name?, title? }`, else `nil`. |
 | `native.answerFileDialog(answer, error?) -> bool` | **Native only.** Closes the injected dialog: with a path, a list of paths, `nil` (the user cancelled), or `nil` and an error message (the system couldn't show it). `false` when none is open. |

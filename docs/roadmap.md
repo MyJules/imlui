@@ -235,9 +235,16 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **The web** is done ([Recording](architecture.md#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)) and tried in
      Chrome with its made-up devices. Not tried: a real camera and microphone, Firefox (a WebM there), a phone's browser, an hour.
    - **Pausing a recording**, if it is asked for.
-10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
-    web. With it a `content://` address (Android's `pickSaveFile`) for `Picture:save` and `Camera:record`, neither of
-    which takes one: a recording would be copied there once it is whole.
+10. **Saving to the gallery**: done ([changelog](changelog.md),
+    [Architecture](architecture.md#gallery-feature-srcimluifeaturesgallery-target-imluifeature_gallery)), a feature of its own (`gallery`):
+    [`saveToGallery()`](lua-api.md#saving-to-the-gallery). Tried in folders of the tests' own, on Android's emulators and in Chrome.
+    Not tried: a real phone's gallery app, an SD card, a real Linux desktop's gallery, Firefox. Left:
+    - **A `content://` address** (Android's `pickSaveFile`) for `Picture:save` and `Camera:record`, neither of which takes
+      one: a recording would be copied there once it is whole.
+    - **`Image` takes no file of the user's**, neither a full path nor a `content://` address, so what was saved is
+      shown again by the `Picture`'s `source`, and not after the app started again.
+    - **A recording written straight into the gallery** on Android, without the copy (the NDK's muxer takes a descriptor):
+      worth it only if the copy of a long one is a nuisance on a phone.
 11. **Zoom, flash and focus**: imlui's own camera code on Android; on the desktop zoom is a crop.
 12. **A camera's frames for an app's C++** (asked for 2026-12-29): a documented way for a program's own code to be
     given a `Camera`'s pictures in memory (grey or NV12, upright, a few a second or all, off the UI thread), for what

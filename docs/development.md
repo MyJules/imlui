@@ -746,7 +746,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     (`recorder_fakes.cppm`), the system's own encoder, whose files the video feature's decoder reads again: length, colors,
     tone, a click seen and heard, the turn; on the GPU and in software, skipped where there is none; on Linux what its FFmpeg may do (`linux_encoder_test.cpp`); and that sound asks
     for the `microphone` feature). `imlui_recording_sound_tests` has `Camera:record()` in scripts, in a program with
-    `recording` and `microphone`, both made up. A feature
+    `recording` and `microphone`, both made up. `imlui_feature_gallery_tests` (`tests/features/gallery/`:
+    `saveToGallery()` into a folder of the test's own by `IMLUI_GALLERY_DIR`; the user's own folders are only asked
+    for, never written to). A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
     skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the
@@ -766,7 +768,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
     `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`,
-    `twemoji`, `textshaping`, `video`, `camera`, `microphone`, `recording`; for the camera also SDL's camera drivers, for audio miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
+    `twemoji`, `textshaping`, `video`, `camera`, `microphone`, `recording`, `gallery`; for the camera also SDL's camera drivers, for audio miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
     appear in its own test program's map (so the check can't pass by matching nothing). `feature_isolation.camera_without_recording`
     looks the same way for the recording feature's in the camera's test program. The calendar's namespace is
     the core date model's (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each
@@ -1060,6 +1062,8 @@ build/clang-debug/bin/imlui_camera_host on 5            # the first one's pictur
 build/clang-debug/bin/imlui_camera_host on 5 default photo C:/shots/me.jpg    # and a photo of it, after a second and a half
 build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4         # and 5 seconds of it as a video
 build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4 sound   # with the default microphone; an id after that: another
+build/clang-debug/bin/imlui_camera_host on 5 default photo gallery             # a photo into the user's own Pictures, album camera_host
+build/clang-debug/bin/imlui_camera_host on 5 default record gallery            # a video into the user's own Videos (IMLUI_GALLERY_DIR=<folder>: into that one)
 ```
 
 `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
@@ -1067,8 +1071,8 @@ The photo is two files, a PNG or JPEG by the name's end: `me.jpg` as shown (a we
 A recording ends the program when its file is finished; the log says how long and large it is and whether the GPU encoded it.
 
 For Android it is an app, with a button for each camera, one that takes
-a photo, saved in the same two ways in the app's storage folder (the log says where), and two that record a video there,
-without sound and with it. An emulator's own cameras are named when it starts, so that it
+a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,
+album `camera_host`; the log says the address), and the app shows the last of each again. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
 
@@ -1080,6 +1084,7 @@ adb shell am start -S -n org.imlui.camerahost/org.imlui.ImluiActivity
 adb exec-out screencap -p > screen.png
 adb emu rotate                                                              # the phone is turned by 90 degrees
 adb logcat -d | grep camera_host:                                           # what the camera does, where a photo went
+adb shell content query --uri content://media/external/images/media         # what the gallery has; video/media: the videos
 ```
 
 ### A real microphone
@@ -1103,7 +1108,7 @@ them after a change to the video, camera or microphone feature or their JavaScri
 
 ```sh
 cmake --preset web-tests                                          # EMSDK set, as for `web`
-cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page imlui_web_microphone_page imlui_web_recording_page imlui_web_silent_recording_page
+cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_page imlui_web_microphone_page imlui_web_recording_page imlui_web_silent_recording_page imlui_web_gallery_page
 ctest --preset web-tests -L web -V
 ```
 
@@ -1131,6 +1136,8 @@ ctest --preset web-tests -L web -V
   microphones, which beep twice a second: the list, the permission and the question as the camera's,
   the level, a recorder in C++ that gets every sample in time, the page and the element hidden, the errors, an insecure
   page, an app that quits, and that the page plays nothing but silence.
+- **`web.gallery`** (`tests/web/gallery/run.mjs`): [`saveToGallery()`](lua-api.md#saving-to-the-gallery): the downloads of a photo and of a
+  file, by name and bytes, and that a recording isn't downloaded twice.
 - **`web.recording`** (`tests/web/recording/run.mjs`): [`Camera:record()`](elements.md#camera) with both made up, in a program with the
   `microphone` feature and in one without. The page keeps what it would download, and each file is looked at in a muted `<video>`: its name and type,
   size, length, color, the clock at the left or mirrored at the right, its sound and none. It covers the pictures a second mirrored and not, `recordedTime`, the
@@ -1753,6 +1760,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_VIDEO_DECODING=software` | Every [`Video`](features.md#video) as if its `decoder` were `"software"`, whatever it says: none is decoded on the GPU (Windows, Linux; on Android as far as Android has a software decoder for it; nothing in a browser). To tell whether a problem is the GPU's. The log says what decodes each one. |
 | `IMLUI_CAMERA=none` | The app finds no cameras ([camera](features.md#camera)): for a run that mustn't turn one on (a screenshot of an app that shows a `Camera`). |
 | `IMLUI_MICROPHONE=none` | The app finds no microphones ([microphone](features.md#microphone)). A run with `--screenshot` finds none anyway. |
+| `IMLUI_GALLERY_DIR=<dir>` | [`saveToGallery`](features.md#gallery) uses `<dir>/Pictures` and `<dir>/Videos` (created when missing) instead of the user's folders, on Windows and Linux. For tests and trying an app. |
 | `IMLUI_STARTUP_TIMES=1` | Log the [startup timeline](#startup-timeline): each phase from the process's start to the first frame on screen, with its time and the private bytes after it, then the memory before the window opened and 3 s after it did (`imlui.platform.startup`). Any build. |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |

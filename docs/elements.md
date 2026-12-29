@@ -3578,6 +3578,8 @@ Column {
 | `save(path) -> future` | Writes a PNG or a JPEG, by the name's end (`.png`, `.jpg`, `.jpeg`), to a full path, in place of what was there. The value is the path. In a browser it is a download under the path's last part. |
 | `encode(format) -> future` | The bytes of a `"png"` or `"jpeg"` file, as a string: for a server, a database, or `writeFile` with a path of Android's `pickSaveFile` (a `content://` address, which `save` doesn't take). |
 
+- **Into the user's gallery** (Android's, the Pictures folder): [`saveToGallery(picture)`](lua-api.md#saving-to-the-gallery), a feature of its
+  own.
 - A `Video`'s `capture()` fails while there is no picture (still loading, sound alone, after an error before the first
   one, in a terminal), a `Camera`'s unless it is `"running"`, `save` when the file can't be written. The message says which.
 - It is as it is shown: an HDR video in the screen's range, one whose pixels aren't square as wide as it should be, a
@@ -3744,6 +3746,8 @@ Column {
   the partial one of a program that crashed.
 - **On Android** `path` is a file in the app's own folder, `ui.storage.folder() .. "/clip.mp4"`. It takes no `content://`
   address (what `pickSaveFile` gives there), as a [`Picture`](#a-picture-taken)'s `save` doesn't.
+- **For the user's gallery** hand the result on: [`saveToGallery(result, { move = true })`](lua-api.md#saving-to-the-gallery), a feature
+  of its own.
 - **The future's value** is a `RecordedVideo`: `path`, `format` (`"mp4"`), `duration` (seconds), `size` (bytes), `width` and
   `height` (upright), `ended` and `message`. It comes a moment after `stopRecording()`, when the file is finished.
 - **Meanwhile** `recording` is `true`, from the call on, and `recordedTime` counts the seconds that are in it. The preview goes on,
