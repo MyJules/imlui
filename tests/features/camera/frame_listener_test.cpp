@@ -335,6 +335,7 @@ TEST_F(FrameListenerTest, ASlowOneMissesPicturesAndHoldsNobodyUp) {
         EXPECT_GT(n.got[1].time - n.got[0].time, Millis{20});
         EXPECT_LT(letGo - n.got[1].time, n.got[1].time - n.got[0].time);
     });
+    app->stop(); // the registry keeps it longer than `held` is there
 }
 
 TEST_F(FrameListenerTest, ToldAsTheCameraComesAndGoes) {
@@ -427,7 +428,7 @@ TEST_F(FrameListenerTest, OneCameraAtATimeTheNextWhenTheFirstLetsGo) {
 TEST_F(FrameListenerTest, TwoListenToOneCameraEachAtItsOwnSizeAndRate) {
     fake->plug(watched("a"));
     const auto app = std::make_shared<Watcher>();
-    const auto small = std::make_shared<Watcher>(FrameListener::Options{.perSecond = 20, .longestSide = 8});
+    const auto small = std::make_shared<Watcher>(FrameListener::Options{.perSecond = 4, .longestSide = 8});
     add("app", app);
     add("small", small);
     begin("c = Camera { frameListener = app.listener, height = 60 }; "
