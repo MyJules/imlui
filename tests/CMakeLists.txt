@@ -444,6 +444,10 @@ target_sources(imlui_feature_recording_tests PRIVATE FILE_SET CXX_MODULES BASE_D
                                                            features/camera/fake_camera.cppm
                                                            features/recording/recorder_fakes.cppm
                                                            features/video/log_capture.cppm)
+if(LINUX) # what its FFmpeg may do to a recording
+    target_sources(imlui_feature_recording_tests PRIVATE features/recording/linux_encoder_test.cpp
+                   PRIVATE FILE_SET CXX_MODULES FILES features/video/linux_ffmpeg.cppm)
+endif()
 # And with it, as an app that records sound has the two: Camera:record() in scripts, with made-up cameras and
 # microphones.
 add_executable(imlui_recording_sound_tests features/recording/recording_test.cpp)

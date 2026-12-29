@@ -3707,8 +3707,8 @@ Column {
 **`record(path, options?)` records a video**, until `stopRecording()`: a future of what became of it. It is part of the
 `recording` [feature](features.md#recording), which brings `camera`: a program has it when its build names `FEATURES
 recording`. Elsewhere `record()` and `stopRecording()` raise "the recording feature isn't linked", and `recording` and
-`recordedTime` are `nil`. **On Windows, Android and in a browser so far**, where a few things are [different](#recording-in-a-browser);
-on another system it fails with "recording isn't supported on this platform yet".
+`recordedTime` are `nil`. **On Windows, Linux (with the system's FFmpeg: [what it needs](features.md#recording)), Android and in a
+browser**, where a few things are [different](#recording-in-a-browser).
 
 ```lua
 local camera = Camera { width = "fill", height = "fill" }
