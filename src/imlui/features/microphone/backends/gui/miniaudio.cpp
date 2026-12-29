@@ -13,18 +13,18 @@ module;
 #include <jni.h>
 #endif
 
-module imlui.features.audio.backends.gui.platform;
+module imlui.features.microphone.backends.gui.platform;
 
 import std;
 
-import imlui.features.audio.capture_clock;
+import imlui.features.microphone.capture_clock;
 import imlui.features.audio.converter;
-import imlui.features.audio.microphone_backend;
-import imlui.features.audio.sound_sink;
+import imlui.features.microphone.backend;
+import imlui.features.microphone.sound_sink;
 import imlui.log;
 import imlui.runtime.main_thread;
 
-namespace imlui::audio::backends::gui {
+namespace imlui::microphone::backends::gui {
 
 namespace {
 
@@ -134,7 +134,8 @@ private:
             if (threw() || !device) return std::nullopt;
             const int type = m_env->CallIntMethod(device, getType);
             if (threw()) return std::nullopt;
-            const auto rank = static_cast<std::size_t>(std::ranges::find(microphoneTypes, type) - microphoneTypes.begin());
+            const auto rank =
+                static_cast<std::size_t>(std::ranges::find(microphoneTypes, type) - microphoneTypes.begin());
             if (rank < microphoneTypes.size()) {
                 Input input;
                 input.id.aaudio = m_env->CallIntMethod(device, getId);
@@ -143,9 +144,12 @@ private:
                 // The number is another one each time it is plugged in, the place isn't.
                 const std::string place = text(device, "getAddress", "()Ljava/lang/String;"); // from Android 9 on
                 input.device.id = std::format("{}:{}:{}", type, type == builtIn ? "" : product, place);
-                if (type != builtIn) input.device.name = product;
-                else if (++builtIns == 1) input.device.name = "Microphone"; // Android names the phone
-                else input.device.name = std::format("Microphone {}", builtIns);
+                if (type != builtIn)
+                    input.device.name = product;
+                else if (++builtIns == 1)
+                    input.device.name = "Microphone"; // Android names the phone
+                else
+                    input.device.name = std::format("Microphone {}", builtIns);
                 if (rank < bestRank) {
                     bestRank = rank;
                     best = found.size();
@@ -195,10 +199,8 @@ MicrophoneFailure failureOf(ma_result result) {
     case MA_SHARE_MODE_NOT_SUPPORTED:
         return {.problem = MicrophoneProblem::Busy, .message = "another app has the microphone for itself"};
     case MA_NO_DEVICE:
-    case MA_UNAVAILABLE:
-        return {.problem = MicrophoneProblem::Unplugged, .message = "the microphone is gone"};
-    default:
-        return {.message = std::format("the microphone can't be turned on ({})", ma_result_description(result))};
+    case MA_UNAVAILABLE: return {.problem = MicrophoneProblem::Unplugged, .message = "the microphone is gone"};
+    default: return {.message = std::format("the microphone can't be turned on ({})", ma_result_description(result))};
     }
 }
 
@@ -223,7 +225,10 @@ public:
     // ---- the main thread
 
     void watch(std::weak_ptr<Found> found) {
-        tell([&] { m_found = std::move(found); m_watching = true; });
+        tell([&] {
+            m_found = std::move(found);
+            m_watching = true;
+        });
     }
     void setForeground(bool foreground) {
         tell([&] { m_foreground = foreground; });
@@ -417,7 +422,8 @@ void Worker::turnOn(Wanted wanted) {
         open->since = SteadyClock::now();
         open->wanted = wanted;
         if (format)
-            wanted.sink->opened(*format, static_cast<int>(device.capture.channels), static_cast<int>(device.sampleRate));
+            wanted.sink->opened(*format, static_cast<int>(device.capture.channels),
+                                static_cast<int>(device.sampleRate));
         result = format ? ma_device_start(&device) : MA_FORMAT_NOT_SUPPORTED;
         if (result != MA_SUCCESS) turnOff(*open);
     }
@@ -474,8 +480,7 @@ void Worker::run() {
             if (m_stopped) break;
             toOpen.swap(m_toOpen);
             toClose.swap(m_toClose);
-            looks = m_watching && m_foreground &&
-                    (!m_lookedAt || SteadyClock::now() - *m_lookedAt >= lookInterval);
+            looks = m_watching && m_foreground && (!m_lookedAt || SteadyClock::now() - *m_lookedAt >= lookInterval);
         }
         std::erase_if(m_on, [&](const std::unique_ptr<Open>& open) {
             if (!std::ranges::contains(toClose, open->wanted.number)) return false;
@@ -543,4 +548,4 @@ private:
 std::unique_ptr<MicrophoneBackend> platformMicrophones() { return std::make_unique<MiniaudioMicrophones>(false); }
 std::unique_ptr<MicrophoneBackend> nullMicrophones() { return std::make_unique<MiniaudioMicrophones>(true); }
 
-} // namespace imlui::audio::backends::gui
+} // namespace imlui::microphone::backends::gui

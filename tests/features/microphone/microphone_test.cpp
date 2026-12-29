@@ -1,19 +1,19 @@
-// Tests for the Microphone element (imlui.features.audio.microphone) in scripts and for microphones(), with made-up
-// microphones (imlui.test.fake_microphone) behind the real SoundSink: which one it takes, when it is on, the
+// Tests for the Microphone element (imlui.features.microphone.microphone) in scripts and for microphones(), with
+// made-up microphones (imlui.test.fake_microphone) behind the real SoundSink: which one it takes, when it is on, the
 // permission, what goes wrong, microphones plugged in and out, the level, and the sound a recorder gets. The system's
-// own backend is tried on miniaudio's null device. No test here can reach a real microphone: the system's come only with
-// a window.
+// own backend is tried on miniaudio's null device. No test here can reach a real microphone: the system's come only
+// with a window.
 #include <gtest/gtest.h>
 
 import std;
 
 import imlui.app.permissions;
-import imlui.features.audio.backends.gui.platform;
-import imlui.features.audio.capture_clock;
+import imlui.features.microphone.backends.gui.platform;
+import imlui.features.microphone.capture_clock;
 import imlui.features.audio.converter;
-import imlui.features.audio.microphone_backend;
-import imlui.features.audio.microphones;
-import imlui.features.audio.sound_sink;
+import imlui.features.microphone.backend;
+import imlui.features.microphone.microphones;
+import imlui.features.microphone.sound_sink;
 import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
@@ -22,7 +22,7 @@ import imlui.test.fake_microphone;
 import imlui.testing.headless_frame;
 
 using namespace imlui;
-using namespace imlui::audio;
+using namespace imlui::microphone;
 using imlui::test::FakeMicrophone;
 using imlui::test::FakeMicrophones;
 
@@ -491,7 +491,8 @@ TEST_F(MicrophoneTest, ARecorderIsToldWhenItIsTurnedOff) {
     EXPECT_TRUE(reader->read(std::chrono::seconds{5})->has_value());
     use.reset();
     std::expected<std::optional<SoundBlock>, MicrophoneFailure> last;
-    do last = reader->read(std::chrono::seconds{5});
+    do
+        last = reader->read(std::chrono::seconds{5});
     while (last && *last);
     ASSERT_FALSE(last);
     EXPECT_EQ(last.error().message, "the microphone was turned off");

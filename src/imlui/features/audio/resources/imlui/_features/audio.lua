@@ -244,9 +244,10 @@ function ui.onAudioDevicesChanged(fn)
     end
 end
 
---- dsl.deviceList(name, devices, version) -> list, onChanged: a kind of the system's devices as the DSL gives them, the
---- microphones here and the cameras in the camera feature's part. `devices` is the native list, nil until it is known,
---- and the first call starts to look; `version` how often it changed. `name` is the second function's, for messages.
+--- dsl.deviceList(name, devices, version) -> list, onChanged: a kind of the system's devices as the DSL gives them, for
+--- the features that build on this one: the microphones and the cameras. `devices` is the native list, nil until it is
+--- known, and the first call starts to look; `version` how often it changed. `name` is the second function's, for
+--- messages.
 function dsl.deviceList(name, devices, version)
     local list, listVersion = nil, -1 -- the list of that version, made once
     local function all()
@@ -287,23 +288,6 @@ function dsl.deviceList(name, devices, version)
         end
     end
     return all, onChanged
-end
-
---- microphones(): the system's microphones, `{ id, name, default }` each, and whether they are known yet: the first call
---- starts to look for them, without turning one on, and gives an empty list. The same table until they change.
---- onMicrophonesChanged(fn): calls fn() once they are known, and whenever one is plugged in or out. Scoped like onFrame.
---- Returns a function that removes it.
-ui.microphones, ui.onMicrophonesChanged =
-    dsl.deviceList("onMicrophonesChanged", native.microphoneDevices, native.microphoneVersion)
-
---- Microphone { "default" }: a microphone that is on, and its level (src/imlui/features/audio/microphone.cppm).
-local microphone = ui.element("Microphone")
--- What the element writes back when it changes: these until then, so a script reads them at once.
-local microphoneDefaults = { status = "off", currentDevice = "", level = 0 }
-function ui.Microphone(props)
-    if type(props) ~= "table" then props = { props } end
-    for k, v in pairs(microphoneDefaults) do rawset(props, k, v) end
-    return (microphone(props)) -- (not a tail call: a dev build's check of the props looks for the caller's frame)
 end
 
 -- Each frame: the voices that ended (their handles' onEnded), and whether the devices changed.

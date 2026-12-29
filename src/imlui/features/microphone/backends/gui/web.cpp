@@ -1,6 +1,6 @@
 // A browser's microphones: web/microphone.lib.js has the browser open one (getUserMedia) and hands its sound here, a
-// block at a time, on the page's thread. miniaudio's own way in a browser knows one microphone and doesn't say why there
-// is none.
+// block at a time, on the page's thread. miniaudio's own way in a browser knows one microphone and doesn't say why
+// there is none.
 //
 // The browser asks its user when a microphone is opened, and names the microphones only once one is allowed. Until then
 // there is one, "Microphone 1" with the id "default"; opened, it turns out to be another (SoundSink::State::device).
@@ -23,18 +23,18 @@ bool imlui_web_microphone_asks(int microphone);
 void imlui_web_microphone_close(int microphone);
 }
 
-module imlui.features.audio.backends.gui.platform;
+module imlui.features.microphone.backends.gui.platform;
 
 import std;
 
-import imlui.features.audio.capture_clock;
+import imlui.features.microphone.capture_clock;
 import imlui.features.audio.converter;
-import imlui.features.audio.microphone_backend;
-import imlui.features.audio.microphones;
-import imlui.features.audio.sound_sink;
+import imlui.features.microphone.backend;
+import imlui.features.microphone.microphones;
+import imlui.features.microphone.sound_sink;
 import imlui.runtime.frame_request;
 
-namespace imlui::audio::backends::gui {
+namespace imlui::microphone::backends::gui {
 
 namespace {
 
@@ -87,13 +87,13 @@ private:
 
 std::unique_ptr<MicrophoneBackend> platformMicrophones() { return std::make_unique<WebMicrophones>(); }
 
-} // namespace imlui::audio::backends::gui
+} // namespace imlui::microphone::backends::gui
 
 // Called by web/microphone.lib.js.
 
 /// It is allowed and on: its samples are `channels` interleaved floats each. `device`: which one it turned out to be.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_opened(int microphone, int channels, int rate, char* device) {
-    using namespace imlui::audio;
+    using namespace imlui::microphone;
     std::string id = backends::gui::taken(device);
     const auto sink = backends::gui::sinkOf(microphone);
     if (!sink) return;
@@ -102,14 +102,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_opened(int microphone,
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_samples(int microphone, const float* samples, int count) {
-    using namespace imlui::audio;
+    using namespace imlui::microphone;
     if (const auto sink = backends::gui::sinkOf(microphone))
         sink->samples(std::as_bytes(std::span{samples, static_cast<std::size_t>(count)}), captureNow());
 }
 
 /// `problem`: microphone.lib.js's fail(): 1 Failed, 2 Busy, 3 Unplugged, 4 Denied.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_failed(int microphone, int problem, char* message) {
-    using namespace imlui::audio;
+    using namespace imlui::microphone;
     constexpr std::array problems{MicrophoneProblem::Failed, MicrophoneProblem::Failed, MicrophoneProblem::Busy,
                                   MicrophoneProblem::Unplugged, MicrophoneProblem::Denied};
     std::string why = backends::gui::taken(message);
@@ -119,7 +119,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_failed(int microphone,
 
 /// imlui_web_microphone_list() has another list.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_listed() {
-    using namespace imlui::audio;
+    using namespace imlui::microphone;
     std::istringstream lines{backends::gui::taken(imlui_web_microphone_list())};
     std::vector<MicrophoneDevice> devices;
     MicrophoneDevice device;
@@ -133,5 +133,5 @@ extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_listed() {
 
 /// Somebody sees the page, or nobody does any more: another tab, a minimized window.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_seen(bool on) {
-    imlui::audio::setMicrophonesForeground(on);
+    imlui::microphone::setMicrophonesForeground(on);
 }

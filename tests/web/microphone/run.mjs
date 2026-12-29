@@ -1,4 +1,4 @@
-// The Microphone element in a real browser (web.audio, tests/web/CMakeLists.txt), with the microphones Chrome makes up
+// The Microphone element in a real browser (web.microphone, tests/web/CMakeLists.txt), with the microphones Chrome makes up
 // (a short beep, twice a second): each check looks at the element's properties, at what the page asked the browser for,
 // and at the samples a recorder in C++ gets. Nothing is heard: the page plays silence, and Chrome is muted.
 //   node run.mjs <the app's folder>

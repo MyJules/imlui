@@ -3,19 +3,19 @@
 //
 // Without a backend there are none: in a terminal, in a test harness, in a run that takes a screenshot (--screenshot),
 // and with IMLUI_MICROPHONE=none in the environment. The platform's comes only with the app's window
-// (imlui.features.audio.backends.gui), so a test never reaches a real microphone; it sets a backend of its own.
+// (imlui.features.microphone.backends.gui), so a test never reaches a real microphone; it sets a backend of its own.
 // Main thread only.
-export module imlui.features.audio.microphones;
+export module imlui.features.microphone.microphones;
 
 import std;
 
 import imlui.diag.cache_registry;
-import imlui.features.audio.microphone_backend;
-import imlui.features.audio.sound_sink;
+import imlui.features.microphone.backend;
+import imlui.features.microphone.sound_sink;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 
-export namespace imlui::audio {
+export namespace imlui::microphone {
 
 /// The backend from now on; null: none. The one before is shut down, its microphones off.
 void setMicrophoneBackend(std::unique_ptr<MicrophoneBackend> backend);
@@ -49,8 +49,8 @@ public:
 
     /// Failed is for good: let go of it, and take it again to try again.
     [[nodiscard]] SoundSink::State state() const;
-    /// For a meter: 0 silence (60 dB below the loudest it can record, or less), 1 the loudest. It rises at once and falls
-    /// slowly, and is the same for all that use the microphone in one frame.
+    /// For a meter: 0 silence (60 dB below the loudest it can record, or less), 1 the loudest. It rises at once and
+    /// falls slowly, and is the same for all that use the microphone in one frame.
     [[nodiscard]] float level();
     /// Its sound from now on. In the background, and once it failed, the reader has ended already.
     [[nodiscard]] std::shared_ptr<SoundReader> listen(const SoundWish& wish);
@@ -64,11 +64,11 @@ private:
 /// The microphones that are on.
 [[nodiscard]] std::size_t microphonesOn();
 
-} // namespace imlui::audio
+} // namespace imlui::microphone
 
 module :private;
 
-namespace imlui::audio {
+namespace imlui::microphone {
 
 namespace {
 
@@ -130,7 +130,7 @@ Microphones& all() {
 }
 
 const bool inUseRegistered =
-    diag::registerCache("audio.microphones", diag::Bound::ownedByElement(),
+    diag::registerCache("microphone.microphones", diag::Bound::ownedByElement(),
                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = all().inUse.size()}; });
 
 constexpr std::string_view noneThere = "there is no microphone";
@@ -139,8 +139,7 @@ constexpr std::string_view noneThere = "there is no microphone";
 
 void SharedMicrophone::follow() {
     if (failure || sink || !all().foreground) return;
-    if (!all().backend)
-        return fail({.problem = MicrophoneProblem::Unplugged, .message = std::string{noneThere}});
+    if (!all().backend) return fail({.problem = MicrophoneProblem::Unplugged, .message = std::string{noneThere}});
     sink = std::make_shared<SoundSink>();
     levelAt = clockTime();
     turnOff = all().backend->open(id, sink);
@@ -268,4 +267,4 @@ std::size_t microphonesOn() {
     return static_cast<std::size_t>(std::ranges::count_if(all().inUse, [](const auto& m) { return !!m->sink; }));
 }
 
-} // namespace imlui::audio
+} // namespace imlui::microphone

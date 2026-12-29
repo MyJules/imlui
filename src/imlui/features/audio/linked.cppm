@@ -1,8 +1,7 @@
 // The audio feature as an add-on (imlui.features.linked): what a program that links it (the CMake target
 // imlui_feature_audio, named by imlui_add_app's FEATURES or imlui_set_features: `audio`) lists in its generated
-// linkedFeatures(), so `imlui.native` gets its functions, the program's types get AudioPlayer and Microphone, the DSL
-// runs its part (playSound, AudioPlayer, ui.audio, onAudioDevicesChanged, Microphone, microphones,
-// onMicrophonesChanged), the skin test kit draws AudioPlayer's transport and the
+// linkedFeatures(), so `imlui.native` gets its functions, the program's types get AudioPlayer, the DSL runs its part
+// (playSound, AudioPlayer, ui.audio, onAudioDevicesChanged), the skin test kit draws AudioPlayer's transport and the
 // core calls its hooks. Declarations only: linked.cpp defines them in the target that
 // holds the feature's files (imlui.embedded.imlui_feature_audio), as a skin's linked.cpp does.
 export module imlui.features.audio.linked;
@@ -19,11 +18,9 @@ export namespace imlui::audio {
 
 /// A new Lua state: the previous state's voices stop and its sounds are forgotten.
 void newStateHook();
-/// No microphone is on in the background.
-void foregroundHook(bool on);
-/// Engine::run ends: the output device closes, and the microphones.
+/// Engine::run ends: the output device closes.
 void shutdownHook();
-/// Registers AudioPlayer and Microphone.
+/// Registers AudioPlayer.
 void registerTypes(TypeRegistry& types);
 /// AudioPlayer's transport (`controls = true`), for the skin test kit.
 [[nodiscard]] std::span<const FeatureControl> controls();
@@ -36,7 +33,7 @@ void mount(Resources& resources);
 /// Audio in a program's list of linked features.
 inline constexpr LinkedFeature linkedFeature{
     .name = "audio",
-    .permissions = {}, // `microphone` is the core's own name (imlui.runtime.permissions)
+    .permissions = {}, // the microphone comes with capture
     .functions = &luaFunctions,
     .newState = &newStateHook,
     .shutdown = &shutdownHook,
@@ -44,9 +41,7 @@ inline constexpr LinkedFeature linkedFeature{
     .mount = &mount,
     .registerTypes = &registerTypes,
     .controls = &controls,
-    .sampleElements = R"(AudioPlayer { id = "k_AudioPlayer", controls = true },
-        Microphone { id = "k_Microphone", active = false },)",
-    .foreground = &foregroundHook,
+    .sampleElements = R"(AudioPlayer { id = "k_AudioPlayer", controls = true },)",
 };
 
 } // namespace imlui::audio

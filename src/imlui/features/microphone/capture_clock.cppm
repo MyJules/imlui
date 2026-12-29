@@ -3,14 +3,14 @@
 // computer's steady clock (captureNow()), which whatever else is recorded can be put on too: a camera's pictures, by
 // another CaptureClock that is given the camera's own time of a picture as its `position`.
 //
-// A block is never early, and often late by what the system was doing: the least late ones of the last second tell where
-// the source is, and the time follows them so slowly that neither a late block nor the few samples a sound card's own
-// clock gains or loses in a minute are seen in it.
-export module imlui.features.audio.capture_clock;
+// A block is never early, and often late by what the system was doing: the least late ones of the last second tell
+// where the source is, and the time follows them so slowly that neither a late block nor the few samples a sound card's
+// own clock gains or loses in a minute are seen in it.
+export module imlui.features.microphone.capture_clock;
 
 import std;
 
-export namespace imlui::audio {
+export namespace imlui::microphone {
 
 /// Seconds on the clock that captured sound is timed with: std::chrono::steady_clock. Any thread.
 [[nodiscard]] double captureNow();
@@ -18,8 +18,8 @@ export namespace imlui::audio {
 /// One source's. One thread at a time.
 class CaptureClock {
 public:
-    /// What the source gave until `position` (seconds on its own clock, only growing) is here at `now`: when that moment
-    /// was. Never earlier than the call before said.
+    /// What the source gave until `position` (seconds on its own clock, only growing) is here at `now`: when that
+    /// moment was. Never earlier than the call before said.
     double at(double position, double now);
     /// How many seconds are missing: what comes is steadily that much later than it should, so the source left
     /// something out. The caller counts them into its `position` from the next at() on; they aren't told twice.
@@ -38,11 +38,11 @@ private:
     double m_missing = 0;
 };
 
-} // namespace imlui::audio
+} // namespace imlui::microphone
 
 module :private;
 
-namespace imlui::audio {
+namespace imlui::microphone {
 
 namespace {
 
@@ -93,4 +93,4 @@ double CaptureClock::at(double position, double now) {
 
 double CaptureClock::takeMissing() { return std::exchange(m_missing, 0.0); }
 
-} // namespace imlui::audio
+} // namespace imlui::microphone

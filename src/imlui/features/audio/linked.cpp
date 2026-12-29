@@ -7,11 +7,8 @@ module imlui.features.audio.linked;
 import std;
 
 import imgui;
-import imlui.app.permission_question;
 import imlui.controls;
 import imlui.embedded.imlui_feature_audio;
-import imlui.features.audio.microphone;
-import imlui.features.audio.microphones;
 import imlui.features.audio.player;
 import imlui.features.audio.service;
 import imlui.features.audio.transport;
@@ -58,24 +55,13 @@ constexpr std::array<FeatureControl, 2> kitControls{{
 
 } // namespace
 
-void registerTypes(TypeRegistry& types) {
-    types.registerType<AudioPlayer>("AudioPlayer");
-    types.registerType<Microphone>("Microphone");
-}
+void registerTypes(TypeRegistry& types) { types.registerType<AudioPlayer>("AudioPlayer"); }
 
 std::span<const FeatureControl> controls() { return kitControls; }
 
-void newStateHook() {
-    newState();
-    microphonePermission().forget();
-}
+void newStateHook() { newState(); }
 
-void foregroundHook(bool on) { setMicrophonesForeground(on); }
-
-void shutdownHook() {
-    setMicrophoneBackend(nullptr);
-    shutdown();
-}
+void shutdownHook() { shutdown(); }
 
 std::vector<ResourcePackage> packages() { return embedded::imlui_feature_audio::packages(); }
 

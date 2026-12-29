@@ -43,7 +43,7 @@ native.injectOpenAppSettings(true)
 if native.injectFileDialogs then native.injectFileDialogs(true) end -- the filedialogs feature, when linked
 native.injectClipboard(true)
 if native.audioFollowClock then native.audioFollowClock() end -- the audio feature, when linked
-if native.microphoneNone then native.microphoneNone() end -- and no microphone is turned on
+if native.microphoneNone then native.microphoneNone() end -- the microphone feature, when linked: none is turned on
 if native.cameraNone then native.cameraNone() end -- the camera feature, when linked: no camera is turned on
 require("uitest.clock").install()
 

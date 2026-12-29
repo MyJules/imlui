@@ -1,5 +1,5 @@
 // The audio feature's functions in `imlui.native` (imlui.features.linked's FeatureFunction): what its Lua part
-// (resources/imlui/_features/audio.lua: playSound, the sound handles, ui.audio, onAudioDevicesChanged, microphones) and the tests
+// (resources/imlui/_features/audio.lua: playSound, the sound handles, ui.audio, onAudioDevicesChanged) and the tests
 // call. Added to every Lua state's `imlui.native` when the program links the feature. A bad argument is a Lua error
 // here; what can fail for other reasons (a file that isn't a sound, no output device) returns nil and a message, which
 // the Lua part raises or passes on.
@@ -9,31 +9,19 @@ import std;
 
 import lua;
 import imlui.features.audio.files;
-import imlui.features.audio.microphone_backend;
-import imlui.features.audio.microphones;
 import imlui.features.audio.mixer;
 import imlui.features.audio.player;
 import imlui.features.audio.service;
 import imlui.features.linked;
-import imlui.types.lua_convert;
 
 export namespace imlui::audio {
 
 /// audioLoad, audioIsPath, audioLoadFile, audioSoundInfo, audioRelease, audioPlay, audioVoice, audioVoiceInfo,
 /// audioTakeEnded, audioMasterGain, audioOutputs, audioOutput, audioSetOutput, audioDevicesChanged, audioWatchDevices,
-/// audioPlayerLoader, microphoneDevices, microphoneVersion, and for tests audioOffline, audioRenderOffline,
-/// audioFollowClock, audioNullBackend, microphoneNone.
+/// audioPlayerLoader, and for tests audioOffline, audioRenderOffline, audioFollowClock, audioNullBackend.
 [[nodiscard]] std::span<const FeatureFunction> luaFunctions();
 
 } // namespace imlui::audio
-
-// Microphones as microphones() lists them (MicrophoneDevice, resources/definitions/features/audio.lua).
-template <>
-struct imlui::LuaFields<imlui::audio::MicrophoneDevice> {
-    using T = imlui::audio::MicrophoneDevice;
-    static constexpr std::string_view name = "MicrophoneDevice";
-    static constexpr std::tuple fields{field("id", &T::id), field("name", &T::name), field("default", &T::isDefault)};
-};
 
 module :private;
 
@@ -305,28 +293,6 @@ int followClockFn(lua::State*) {
     return 0;
 }
 
-// microphoneDevices() -> the list (MicrophoneDevice), or nil while it isn't known: starts to look for microphones.
-int microphoneDevicesFn(lua::State* state) {
-    const std::vector<MicrophoneDevice>* const all = microphones();
-    if (all)
-        LuaConvert<std::vector<MicrophoneDevice>>::push(state, *all);
-    else
-        lua::pushnil(state);
-    return 1;
-}
-
-// microphoneVersion() -> how often the list changed; 0 until it is known.
-int microphoneVersionFn(lua::State* state) {
-    lua::pushinteger(state, static_cast<lua::Integer>(microphonesVersion()));
-    return 1;
-}
-
-// microphoneNone(): tests: there are no microphones here, so none is turned on (the UI tests' runner).
-int microphoneNoneFn(lua::State*) {
-    setMicrophoneBackend(nullptr);
-    return 0;
-}
-
 constexpr std::array functions{
     FeatureFunction{.name = "audioLoad", .fn = &loadFn},
     FeatureFunction{.name = "audioIsPath", .fn = &isPathFn},
@@ -348,9 +314,6 @@ constexpr std::array functions{
     FeatureFunction{.name = "audioOffline", .fn = &offlineFn},
     FeatureFunction{.name = "audioRenderOffline", .fn = &renderOfflineFn},
     FeatureFunction{.name = "audioFollowClock", .fn = &followClockFn},
-    FeatureFunction{.name = "microphoneDevices", .fn = &microphoneDevicesFn},
-    FeatureFunction{.name = "microphoneVersion", .fn = &microphoneVersionFn},
-    FeatureFunction{.name = "microphoneNone", .fn = &microphoneNoneFn},
 };
 
 } // namespace

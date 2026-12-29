@@ -1,28 +1,28 @@
 // Microphones for the tests, without one: a MicrophoneBackend whose microphones are plugged in and out, are busy, ask
 // first and fail as the test says, and give samples the test can recognize, in the formats sound cards have, 10 ms at a
-// time from a thread. What takes them is the real thing: imlui.features.audio.sound_sink.
+// time from a thread. What takes them is the real thing: imlui.features.microphone.sound_sink.
 export module imlui.test.fake_microphone;
 
 import std;
 
-import imlui.features.audio.capture_clock;
+import imlui.features.microphone.capture_clock;
 import imlui.features.audio.converter;
-import imlui.features.audio.microphone_backend;
-import imlui.features.audio.sound_sink;
+import imlui.features.microphone.backend;
+import imlui.features.microphone.sound_sink;
 import imlui.runtime.main_thread;
 
 export namespace imlui::test {
 
 /// One microphone, as the test sets it up and sees what became of it.
 struct FakeMicrophone {
-    audio::MicrophoneDevice device{};
-    audio::SampleFormat format = audio::SampleFormat::S16;
+    microphone::MicrophoneDevice device{};
+    microphone::SampleFormat format = microphone::SampleFormat::S16;
     int channels = 1;
     int rate = 48000;
-    float loudness = 0.5F; ///< of what it hears: a square wave
-    bool counts = false;   ///< it hears countedSample()s instead
-    std::optional<audio::MicrophoneProblem> refuses{}; ///< it can't be turned on
-    std::optional<audio::MicrophoneProblem> fails{};   ///< and goes off
+    float loudness = 0.5F;                                  ///< of what it hears: a square wave
+    bool counts = false;                                    ///< it hears countedSample()s instead
+    std::optional<microphone::MicrophoneProblem> refuses{}; ///< it can't be turned on
+    std::optional<microphone::MicrophoneProblem> fails{};   ///< and goes off
     bool asks = false;     ///< the system asks its user first, until this is false again
     bool silent = false;   ///< it gives nothing
     std::string becomes{}; ///< the id of the one it turns out to be
@@ -35,7 +35,7 @@ struct FakeMicrophone {
 /// What a counting microphone hears in its frame `n`: another value than in the thousand frames around it.
 [[nodiscard]] float countedSample(std::uint64_t n);
 /// Samples between -1 and 1 as a sound card has them.
-[[nodiscard]] std::vector<std::byte> encoded(audio::SampleFormat format, std::span<const float> samples);
+[[nodiscard]] std::vector<std::byte> encoded(microphone::SampleFormat format, std::span<const float> samples);
 
 /// The computer. Everything under the mutex.
 class FakeMicrophones {
@@ -54,18 +54,19 @@ public:
     /// From now on: the list isn't told until it is let go.
     void holdList(bool hold);
 
-    [[nodiscard]] static std::unique_ptr<audio::MicrophoneBackend> backend(std::shared_ptr<FakeMicrophones> microphones);
+    [[nodiscard]] static std::unique_ptr<microphone::MicrophoneBackend>
+    backend(std::shared_ptr<FakeMicrophones> microphones);
 
 private:
     friend class FakeBackend;
 
     void tell(); ///< under the mutex
-    void run(const std::stop_token& stop, const std::string& id, audio::SoundSink& sink);
+    void run(const std::stop_token& stop, const std::string& id, microphone::SoundSink& sink);
 
     std::mutex m_mutex;
     std::map<std::string, FakeMicrophone> m_all; ///< the unplugged ones too, for what became of them
     std::vector<std::string> m_plugged;          ///< in the order they were
-    std::weak_ptr<std::function<void(std::vector<audio::MicrophoneDevice>)>> m_found;
+    std::weak_ptr<std::function<void(std::vector<microphone::MicrophoneDevice>)>> m_found;
     bool m_listHeld = false;
 };
 
@@ -75,8 +76,8 @@ module :private;
 
 namespace imlui::test {
 
-using audio::MicrophoneProblem;
-using audio::SampleFormat;
+using microphone::MicrophoneProblem;
+using microphone::SampleFormat;
 
 float countedSample(std::uint64_t n) { return static_cast<float>(static_cast<int>(n % 2000) - 1000) / 2048.0F; }
 
@@ -99,7 +100,7 @@ std::vector<std::byte> encoded(SampleFormat format, std::span<const float> sampl
     return out;
 }
 
-audio::MicrophoneFailure failureOf(MicrophoneProblem problem) {
+microphone::MicrophoneFailure failureOf(MicrophoneProblem problem) {
     switch (problem) {
     case MicrophoneProblem::Busy: return {problem, "another app has the microphone for itself"};
     case MicrophoneProblem::Unplugged: return {problem, "the microphone was unplugged"};
@@ -111,7 +112,7 @@ audio::MicrophoneFailure failureOf(MicrophoneProblem problem) {
 
 void FakeMicrophones::tell() {
     if (m_listHeld) return;
-    std::vector<audio::MicrophoneDevice> devices;
+    std::vector<microphone::MicrophoneDevice> devices;
     for (const std::string& id : m_plugged)
         devices.push_back(m_all.at(id).device);
     post([to = m_found, devices = std::move(devices)] {
@@ -140,7 +141,7 @@ void FakeMicrophones::holdList(bool hold) {
     tell();
 }
 
-void FakeMicrophones::run(const std::stop_token& stop, const std::string& id, audio::SoundSink& sink) {
+void FakeMicrophones::run(const std::stop_token& stop, const std::string& id, microphone::SoundSink& sink) {
     const auto look = [&](auto&& f) {
         const std::scoped_lock lock{m_mutex};
         return f(m_all.at(id));
@@ -178,29 +179,28 @@ void FakeMicrophones::run(const std::stop_token& stop, const std::string& id, au
         std::vector<float> samples;
         for (int i = 0; i < own.rate / 100; ++i, ++frame)
             samples.insert(samples.end(), static_cast<std::size_t>(own.channels),
-                           now.counts           ? countedSample(frame)
+                           now.counts            ? countedSample(frame)
                            : frame / 50 % 2 == 0 ? now.loudness
                                                  : -now.loudness);
-        sink.samples(encoded(own.format, samples), audio::captureNow());
+        sink.samples(encoded(own.format, samples), microphone::captureNow());
     }
     look([](FakeMicrophone& m) { --m.on; });
 }
 
-class FakeBackend final : public audio::MicrophoneBackend {
+class FakeBackend final : public microphone::MicrophoneBackend {
 public:
     explicit FakeBackend(std::shared_ptr<FakeMicrophones> microphones) : m_microphones{std::move(microphones)} {}
 
-    void watch(std::function<void(std::vector<audio::MicrophoneDevice>)> found) override {
-        m_found = std::make_shared<std::function<void(std::vector<audio::MicrophoneDevice>)>>(std::move(found));
+    void watch(std::function<void(std::vector<microphone::MicrophoneDevice>)> found) override {
+        m_found = std::make_shared<std::function<void(std::vector<microphone::MicrophoneDevice>)>>(std::move(found));
         const std::scoped_lock lock{m_microphones->m_mutex};
         m_microphones->m_found = m_found;
         m_microphones->tell();
     }
-    std::function<void()> open(const std::string& id, std::shared_ptr<audio::SoundSink> sink) override {
+    std::function<void()> open(const std::string& id, std::shared_ptr<microphone::SoundSink> sink) override {
         std::stop_source stop;
-        m_threads.emplace_back([all = m_microphones, stop = stop.get_token(), id, sink = std::move(sink)] {
-            all->run(stop, id, *sink);
-        });
+        m_threads.emplace_back(
+            [all = m_microphones, stop = stop.get_token(), id, sink = std::move(sink)] { all->run(stop, id, *sink); });
         return [stop] mutable { stop.request_stop(); };
     }
     void shutdown() override {
@@ -212,11 +212,11 @@ public:
 
 private:
     std::shared_ptr<FakeMicrophones> m_microphones;
-    std::shared_ptr<std::function<void(std::vector<audio::MicrophoneDevice>)>> m_found;
+    std::shared_ptr<std::function<void(std::vector<microphone::MicrophoneDevice>)>> m_found;
     std::vector<std::thread> m_threads;
 };
 
-std::unique_ptr<audio::MicrophoneBackend> FakeMicrophones::backend(std::shared_ptr<FakeMicrophones> microphones) {
+std::unique_ptr<microphone::MicrophoneBackend> FakeMicrophones::backend(std::shared_ptr<FakeMicrophones> microphones) {
     return std::make_unique<FakeBackend>(std::move(microphones));
 }
 

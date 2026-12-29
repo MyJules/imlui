@@ -34,6 +34,7 @@ std::string featureOfPath(std::string_view relative) {
 /// Imports of one feature by another that declares it (DEPENDS), as "<importer>/<imported>".
 const std::set<std::string, std::less<>> declaredDependencies{
     "camera/video", // a camera's picture is shown and converted as a video's frames are
+    "microphone/audio", // a microphone's sound becomes the mixer's format by its converter
     "video/audio",  // a video's sound goes through the mixer, its controls are the transport
 };
 

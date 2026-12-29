@@ -1,7 +1,7 @@
-// The audio feature's JavaScript side (src/imlui/features/audio/CMakeLists.txt: --js-library on the feature's target for
-// a window, so only a page whose program links the feature has it): the browser's microphones. Each that is on has an
-// AudioContext of its own, whose worklet hands the samples to the page, 512 frames a message, and plays silence. The C++
-// side: backends/gui/web.cpp in this folder's parent.
+// The microphone feature's JavaScript side (src/imlui/features/microphone/CMakeLists.txt: --js-library on the feature's
+// target for a window, so only a page whose program links the feature has it): the browser's microphones. Each that is
+// on has an AudioContext of its own, whose worklet hands the samples to the page, 512 frames a message, and plays
+// silence. The C++ side: backends/gui/web.cpp in this folder's parent.
 addToLibrary({
     $imluiMicrophone: {
         all: {},        // the microphones that are on, or about to be, by the number C++ knows each by

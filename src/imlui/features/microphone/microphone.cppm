@@ -6,15 +6,15 @@
 // granted later is followed.
 //
 // It needs no element to record: whoever wants the sound in C++ holds a MicrophoneUse of its own
-// (imlui.features.audio.microphones).
-export module imlui.features.audio.microphone;
+// (imlui.features.microphone.microphones).
+export module imlui.features.microphone.microphone;
 
 import std;
 
 import imlui.app.permission_question;
-import imlui.features.audio.microphone_backend;
-import imlui.features.audio.microphones;
-import imlui.features.audio.sound_sink;
+import imlui.features.microphone.backend;
+import imlui.features.microphone.microphones;
+import imlui.features.microphone.sound_sink;
 import imlui.log;
 import imlui.lua.errors;
 import imlui.runtime.frame_request;
@@ -24,7 +24,7 @@ import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 
-export namespace imlui::audio {
+export namespace imlui::microphone {
 
 /// The `microphone` permission as whatever turns one on goes by it: the app's one question.
 [[nodiscard]] permissions::Question& microphonePermission();
@@ -96,14 +96,15 @@ private:
     std::uint64_t m_failedWith = 0; ///< microphonesVersion() then
 };
 
-} // namespace imlui::audio
+} // namespace imlui::microphone
 
 template <>
-struct imlui::EnumNames<imlui::audio::Microphone::Status> {
-    using Status = imlui::audio::Microphone::Status;
+struct imlui::EnumNames<imlui::microphone::Microphone::Status> {
+    using Status = imlui::microphone::Microphone::Status;
     static constexpr std::string_view name = "MicrophoneStatus";
     static constexpr std::string_view doc =
-        "Where a Microphone is: off (not active or not rendered), asking (for the permission), denied, missing (no such "
+        "Where a Microphone is: off (not active or not rendered), asking (for the permission), denied, missing (no "
+        "such "
         "microphone), starting, running, busy (another app has it for itself) or error.";
     static constexpr std::pair<Status, std::string_view> values[] = {
         {Status::Off, "off"},         {Status::Asking, "asking"},     {Status::Denied, "denied"},
@@ -114,7 +115,7 @@ struct imlui::EnumNames<imlui::audio::Microphone::Status> {
 
 module :private;
 
-namespace imlui::audio {
+namespace imlui::microphone {
 
 namespace {
 
@@ -133,12 +134,13 @@ permissions::Question& microphonePermission() {
 }
 
 void Microphone::declare(TypeBuilder<Microphone>& type) {
-    type.doc("A microphone that is on, and how loud it is: `Microphone { }` in the tree, and a meter bound to its "
-             "`level`. Non-visual. The microphone is on only while an `active` one renders: a hidden page, a minimized "
-             "window and an app in the background turn it off, and it comes back by itself. Several share one "
-             "microphone. The first asks the user for the `microphone` permission, which the app declares in its "
-             "`PERMISSIONS`. While it is on the app draws 30 frames a second, for the meter. In a terminal there are no "
-             "microphones.")
+    type.doc(
+            "A microphone that is on, and how loud it is: `Microphone { }` in the tree, and a meter bound to its "
+            "`level`. Non-visual. The microphone is on only while an `active` one renders: a hidden page, a minimized "
+            "window and an app in the background turn it off, and it comes back by itself. Several share one "
+            "microphone. The first asks the user for the `microphone` permission, which the app declares in its "
+            "`PERMISSIONS`. While it is on the app draws 30 frames a second, for the meter. In a terminal there are no "
+            "microphones.")
         .property("device", &Microphone::device, &Microphone::setDevice)
         .doc("The positional value: which microphone. `\"default\"` (default) is the system's default one when it is "
              "turned on, kept until it is unplugged; or the `id` of one of `microphones()`.")
@@ -245,8 +247,7 @@ const MicrophoneDevice* Microphone::wantedDevice() {
     const MicrophoneDevice* const device =
         chooseMicrophone(*all, m_device, m_use ? std::string_view{m_use->id()} : std::string_view{});
     if (!device)
-        stand(Status::Missing,
-              all->empty() ? "there is no microphone" : "there is no microphone '" + m_device + "'");
+        stand(Status::Missing, all->empty() ? "there is no microphone" : "there is no microphone '" + m_device + "'");
     return device;
 }
 
@@ -319,4 +320,4 @@ void Microphone::setActive(bool active) {
     m_active = active;
 }
 
-} // namespace imlui::audio
+} // namespace imlui::microphone
