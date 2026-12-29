@@ -1073,7 +1073,7 @@ A recording ends the program when its file is finished; the log says how long an
 
 For Android it is an app, with a button for each camera, one that takes
 a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,
-album `camera_host`; the log says the address), and the app shows the last of each again. Below its status it says what the
+album `camera_host`; the log says the address), and the app shows the last of each again. Beside its status it says what the
 app's own C++ sees in the picture. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.

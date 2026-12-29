@@ -213,6 +213,7 @@ protected:
             if (condition()) return ::testing::AssertionSuccess();
             frame();
         }
+        if (condition()) return ::testing::AssertionSuccess(); // a frame may have taken all the time
         return ::testing::AssertionFailure() << "never: " << what;
     }
     ::testing::AssertionResult until(std::string_view condition) {
@@ -458,6 +459,7 @@ TEST_F(FrameListenerTest, SurvivesAReloadOfTheScript) {
     }
     EXPECT_EQ(app->told(), "+16x12 .- +16x12 .- +16x12 .- +16x12 .");
     EXPECT_NE(m_h.reload("error('broken')"), ""); // the old script goes on
+    ASSERT_TRUE(permissions::inject("camera", permissions::Status::Granted));
     luaui::clearErrors();
     const std::size_t before = app->count();
     ASSERT_TRUE(untilCount(*app, before + 3));

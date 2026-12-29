@@ -131,11 +131,11 @@ return ApplicationWindow {
         spacing = 8,
         Text { text = function()
             if not on then return describe() end
-            return camera.recording and ("recording: %.1f s"):format(camera.recordedTime) or "status: " .. camera.status
-        end },
-        Text { visible = function() return light.picture ~= "" end, text = function()
-            return ("sees %s, brightness %.2f, brightest at %.2f, %.2f"):format(light.picture, light.brightness,
-                light.spot.x, light.spot.y)
+            local text = camera.recording and ("recording: %.1f s"):format(camera.recordedTime) or camera.status
+            -- In the same line: one that came with the picture could push the camera out of sight, which turns it off.
+            if light.picture == "" then return text end
+            return ("%s, %s, light %.2f at %.2f, %.2f"):format(text, light.picture, light.brightness, light.spot.x,
+                light.spot.y)
         end },
         phone and Row {
             spacing = 8,
