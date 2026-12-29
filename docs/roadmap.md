@@ -231,6 +231,14 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
     web.
 11. **Zoom, flash and focus**: imlui's own camera code on Android; on the desktop zoom is a crop.
+12. **A camera's frames for an app's C++** (asked for 2026-12-29): a documented way for a program's own code to be
+    given a `Camera`'s pictures in memory (grey or NV12, upright, a few a second or all, off the UI thread), for what
+    imlui doesn't do itself: reading a QR code with a decoder the app brings, finding a face, picking a color. Today
+    the pictures only reach the recording feature, by `Stream::tap`, which is internal and doesn't exist in a browser:
+    there the picture has to be read back from the browser's, as a photo is. What the app's code finds goes to Lua
+    by the ways a feature of one's own already has. Not planned: a decoder in imlui, or pixels in Lua (too slow for
+    this). Scanning as a feature (`onCode`, with the system's detector where there is one) could be built on it if it
+    is asked for.
 
 Whatever is built, real phones and real webcams stay unverified until one is tried: the emulator's camera and a
 virtual webcam prove the code path, not the picture, a device's orientation or its hardware encoder.
