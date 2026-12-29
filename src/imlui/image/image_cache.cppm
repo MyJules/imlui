@@ -18,20 +18,9 @@ import imlui.runtime.main_thread;
 
 export namespace imlui {
 
-/// The size in pixels an image is shown at, for ImageCache::get(): a side of 0 follows from the other, and both 0 is
-/// the image's own size. `fit`: inside that size (FillMode::Fit), where otherwise it covers it.
-struct ShownSize {
-    float width = 0.0f;
-    float height = 0.0f;
-    bool fit = false;
-};
-
-/// For an image filled into `size` (a side of 0: unset) as `fillMode` says. Tiles are drawn at the image's own size.
+/// The ShownSize of an image filled into `size` (a side of 0: unset) as `fillMode` says. Tiles are drawn at the image's
+/// own size.
 [[nodiscard]] ShownSize shownSize(ImVec2 size, FillMode fillMode);
-
-/// How many times smaller (a power of 2) an image of `width` x `height` pixels may be kept and still have a pixel for
-/// each it is shown at; more when a side would otherwise be longer than `maxSide` (0: no limit).
-[[nodiscard]] int imageReduction(ShownSize shown, int width, int height, int maxSide);
 
 /// Decodes images (PNG, JPEG) from Resources on first use and keeps each one as an ImGui texture, per resource
 /// name. Textures go through ImGui's texture list (ImTextureData, registered as a user texture): the renderer
@@ -42,11 +31,11 @@ struct ShownSize {
 /// (the graphics device was lost) has nothing to create them again from: clear() before its first frame.
 ///
 /// Decoding takes a frame's time and more for a large image (hundreds of ms for a photo), so with setAsync(true) it
-/// runs on the background pool's decode lane (imlui.runtime.background, BackgroundLane::Decodes: its own workers, newest
-/// request first): get() returns an image that is loading() at once, the texture is made and registered on the main
-/// thread by a later get() or collect() once the pixels are there, and a frame is requested for it (imlui::post, then
-/// requestFrame(): one post for all the decodes that finish before the main thread takes their results). A decode whose
-/// image was dropped before it started (refresh(), clear(), the cache destroyed) skips its work. Without it (the
+/// runs on the background pool's decode lane (imlui.runtime.background, BackgroundLane::Decodes: its own workers,
+/// newest request first): get() returns an image that is loading() at once, the texture is made and registered on the
+/// main thread by a later get() or collect() once the pixels are there, and a frame is requested for it (imlui::post,
+/// then requestFrame(): one post for all the decodes that finish before the main thread takes their results). A decode
+/// whose image was dropped before it started (refresh(), clear(), the cache destroyed) skips its work. Without it (the
 /// default) get() decodes before it returns.
 ///
 /// The decoded images are kept within a byte budget (setBudget(), 4 bytes per pixel; failures and loading images count
@@ -72,8 +61,9 @@ struct ShownSize {
 /// from the CPU by then, so moving them would mean decoding them again). Pages are compacted (compactAtlas()): once
 /// images went and the atlas has been quiet for atlasQuietSeconds (no image went into a page or left one), the images
 /// of the page with the fewest are moved into the room of the others when they all fit there, atlasMovesPerFrame a
-/// frame, each decoded again from its file (on the background pool with setAsync(true)), and that page goes. setAtlas(false) (ApplicationWindow's
-/// `imageAtlas = false`) turns it off: new images get textures of their own, and the pages go as their images do.
+/// frame, each decoded again from its file (on the background pool with setAsync(true)), and that page goes.
+/// setAtlas(false) (ApplicationWindow's `imageAtlas = false`) turns it off: new images get textures of their own, and
+/// the pages go as their images do.
 ///
 /// A page keeps no CPU copy of its pixels: a buffer of the page's size is made when an image is put into it (the
 /// backend reads the rects it updates from it, by the page's width), filled with that image and its gutter, and freed
@@ -83,14 +73,14 @@ struct ShownSize {
 ///
 /// Names are normalized (imlui.resources.name): `app:/a/./b.png` and `app:/a/b.png` are one image.
 ///
-/// A name may also be a user's file (imlui.platform.file_address: a full path, Android's `content://`), whose images are
-/// larger than an app's own and change behind its back:
+/// A name may also be a user's file (imlui.platform.file_address: a full path, Android's `content://`), whose images
+/// are larger than an app's own and change behind its back:
 /// - It is kept at about the size it is shown at (get()'s `shown`), made smaller by a power of 2 as it is decoded; so a
 ///   photo costs its thumbnail's pixels. width() and height() are the file's. Shown larger, it is decoded again and the
 ///   smaller one drawn until that is there; shown smaller than it is kept at for the idle time, likewise.
 /// - One longer on a side than the device's textures is made smaller too, instead of failing.
-/// - Nothing watches the file (refresh() leaves it alone): it is read again when it changed and get() is told to `check`
-///   (an Image that starts to show it does), or by reload(). What is shown stays until then, a failure too.
+/// - Nothing watches the file (refresh() leaves it alone): it is read again when it changed and get() is told to
+///   `check` (an Image that starts to show it does), or by reload(). What is shown stays until then, a failure too.
 ///
 /// Main thread only. get() and collect() need a current ImGui context (its frame count tells the frames apart); the
 /// textures belong to the context that was current when the first one was created.
@@ -220,8 +210,8 @@ public:
     /// failed (a missing or broken file is reported once, not every frame). Marks the image as drawn in the current
     /// frame. The reference stays valid until the end of the frame (collect() may evict the image after a later one),
     /// or until refresh() or clear() drops the image. Takes the results of finished background decodes first.
-    /// For a user's file, `shown` is how large it is drawn (the largest counts when it is in several places), and `check`
-    /// has it read again if it changed since; of a resource both say nothing.
+    /// For a user's file, `shown` is how large it is drawn (the largest counts when it is in several places), and
+    /// `check` has it read again if it changed since; of a resource both say nothing.
     const Image& get(std::string_view name, ShownSize shown = {}, bool check = false);
     /// Reads image `name` again (a resource or a user's file) when it is next drawn, changed or not; until it is there,
     /// the old one, or its error, stays. Asks for a frame.
@@ -322,15 +312,14 @@ private:
     void unregister(ImTextureData* texture) const;
     /// Reads and decodes an image. Any thread.
     [[nodiscard]] static Loaded load(const Resources& resources, const Request& request);
-    [[nodiscard]] static Loaded loadFile(const Request& request);
     /// What to decode for `image`, shown at `shown`.
     [[nodiscard]] Request request(const Image& image, ShownSize shown) const;
     /// Loads `image`: in the background with setAsync(true), else before it returns.
     void start(Image& image);
     /// Starts a background decode of `image`'s file; its ticket.
     std::uint64_t decodeInBackground(Image& image, Request request);
-    /// Marks `image` as drawn in the current frame, and loads it again when it is time to (retryLater(), reload(), another
-    /// size).
+    /// Marks `image` as drawn in the current frame, and loads it again when it is time to (retryLater(), reload(),
+    /// another size).
     void use(Image& image, ShownSize shown, bool check);
     /// Decodes `image` again; replaceReloaded() puts the result in its place.
     void startReload(Image& image, ShownSize shown, Reload reload);
@@ -428,9 +417,7 @@ namespace imlui {
 struct ImageCache::Request {
     std::string name;
     bool file = false; ///< a user's; the rest is for those alone
-    ShownSize shown{};
-    int maxSide = 0;   ///< the longest a texture may be; 0: not known
-    int reduction = 0; ///< exactly this one; 0: as `shown` and `maxSide` say
+    DecodeSize size{};
     std::optional<platform::FileStamp> known{}; ///< the file isn't read when it still has this
     Reload reload = Reload::None;
 };
@@ -442,7 +429,6 @@ struct ImageCache::Loaded {
     Reload reload = Reload::None;         ///< the request's
     ShownSize shown{};                    ///< likewise
     std::optional<platform::FileStamp> stamp; ///< a user's file's
-    std::string error;                    ///< why a user's file wasn't read
     std::optional<ResourceTime> modified; ///< the file's time, read before its bytes
     DecodedImage decoded;
     std::string thrown; ///< what reading or decoding it threw; "" when nothing
@@ -621,24 +607,6 @@ ShownSize shownSize(ImVec2 size, FillMode fillMode) {
     return {.width = size.x, .height = size.y, .fit = fillMode == FillMode::Fit};
 }
 
-int imageReduction(ShownSize shown, int width, int height, int maxSide) {
-    // Whether an image n times smaller has enough pixels.
-    const auto enough = [&](int n) {
-        const bool wide = static_cast<float>(width) >= shown.width * static_cast<float>(n);
-        const bool high = static_cast<float>(height) >= shown.height * static_cast<float>(n);
-        if (shown.width <= 0.0f) return high;
-        if (shown.height <= 0.0f) return wide;
-        return shown.fit ? wide || high : wide && high;
-    };
-    int n = 1;
-    if (shown.width > 0.0f || shown.height > 0.0f)
-        while (n < std::max(width, height) && enough(n * 2))
-            n *= 2;
-    while (maxSide > 0 && (std::max(width, height) + n - 1) / n > maxSide)
-        n *= 2;
-    return n;
-}
-
 /// An atlas page: a texture of atlasPageSize x atlasPageSize RGBA that small images share, and the room left in it.
 struct ImageCache::AtlasPage {
     AtlasPage() = default;
@@ -730,52 +698,35 @@ int ImageCache::longestSide(int width, int height) const {
 }
 
 ImageCache::Request ImageCache::request(const Image& image, ShownSize shown) const {
-    Request r{.name = image.m_name, .file = image.m_file, .shown = shown};
+    if (!image.m_file) return {.name = image.m_name};
     // The file's size isn't known here: the worker is told the limit in any case.
-    if (r.file) r.maxSide = maxTextureSize();
-    return r;
-}
-
-ImageCache::Loaded ImageCache::loadFile(const Request& request) {
-    Loaded out;
-    auto file = platform::readFileAddress(request.name, request.known, maxFileBytes, [](std::span<const std::byte> start) {
-        return std::string{startsAsImage(start) ? "" : "not a PNG or JPEG image"};
-    });
-    if (!file) {
-        const platform::FileProblem& problem = file.error();
-        out.found = !problem.missing;
-        (problem.mayPass ? out.thrown : out.error) = problem.message;
-        return out;
-    }
-    out.found = true;
-    out.stamp = file->stamp;
-    out.unchanged = file->unchanged;
-    if (!out.unchanged)
-        out.decoded = decodeImage(file->bytes, [&](int width, int height) {
-            return request.reduction > 0 ? request.reduction
-                                         : imageReduction(request.shown, width, height, request.maxSide);
-        });
-    return out;
+    return {.name = image.m_name, .file = true, .size = {.shown = shown, .maxSide = maxTextureSize()}};
 }
 
 ImageCache::Loaded ImageCache::load(const Resources& resources, const Request& request) {
     Loaded out;
-    const std::string& name = request.name;
+    out.reload = request.reload;
+    out.shown = request.size.shown;
     try {
         if (request.file) {
-            out = loadFile(request);
-            if (out.decoded.outOfMemory) out.thrown = "out of memory";
-            out.reload = request.reload;
-            out.shown = request.shown;
-            return out;
+            using Outcome = platform::AddressedFile::Outcome;
+            const auto file = platform::readFileAddress(
+                request.name, request.known, maxFileBytes, [](std::span<const std::byte> start) {
+                    return startsAsImage(start) ? nullptr : "not a PNG or JPEG image";
+                });
+            out.found = file.outcome != Outcome::Missing;
+            out.unchanged = file.outcome == Outcome::Unchanged;
+            out.stamp = file.stamp;
+            (file.outcome == Outcome::Busy ? out.thrown : out.decoded.error) = file.problem;
+            if (file.outcome == Outcome::Read) out.decoded = decodeImage(file.bytes, request.size);
+        } else {
+            // The time first, so a change made after it gives the file a later time than the image's and refresh()
+            // picks it up.
+            out.modified = resources.modified(request.name);
+            const auto bytes = resources.read(request.name);
+            out.found = bytes.has_value();
+            if (bytes) out.decoded = decodeImage(bytes->bytes());
         }
-        out.reload = request.reload;
-        // The time first, so a change made after it gives the file a later time than the image's and refresh() picks it
-        // up.
-        out.modified = resources.modified(name);
-        const auto bytes = resources.read(name);
-        out.found = bytes.has_value();
-        if (bytes) out.decoded = decodeImage(bytes->bytes());
         if (out.decoded.outOfMemory) out.thrown = "out of memory";
     } catch (const std::bad_alloc&) {
         out.thrown = "out of memory";
@@ -784,8 +735,6 @@ ImageCache::Loaded ImageCache::load(const Resources& resources, const Request& r
     } catch (...) {
         out.thrown = "unknown error";
     }
-    out.reload = request.reload;
-    out.shown = request.shown;
     return out;
 }
 
@@ -825,8 +774,8 @@ void ImageCache::use(Image& image, ShownSize shown, bool check) {
             const int wanted = imageReduction(shown, image.m_fullWidth, image.m_fullHeight,
                                               longestSide(image.m_fullWidth, image.m_fullHeight));
             // Another place may show it larger, in this frame or the one before (after a pause without frames, too).
-            const bool idle = m_idleSeconds > 0.0 && frame > image.m_neededFrame + 1 &&
-                              now - image.m_neededTime >= m_idleSeconds;
+            const bool idle =
+                m_idleSeconds > 0.0 && frame > image.m_neededFrame + 1 && now - image.m_neededTime >= m_idleSeconds;
             if (wanted <= image.m_reduction) {
                 image.m_neededFrame = frame;
                 image.m_neededTime = now;
@@ -865,9 +814,10 @@ void ImageCache::startReload(Image& image, ShownSize shown, Reload reload) {
 void ImageCache::replaceReloaded() {
     for (auto& [name, loaded] : std::exchange(m_reloaded, {})) {
         const auto it = m_images.find(name);
-        if (it == m_images.end() || it->second.loading() || loaded.unchanged) continue; // loading: tried again meanwhile
+        if (it == m_images.end() || it->second.loading() || loaded.unchanged)
+            continue; // loading: tried again meanwhile
         Image& image = it->second;
-        const bool worked = loaded.thrown.empty() && loaded.found && loaded.error.empty() && loaded.decoded.ok();
+        const bool worked = loaded.thrown.empty() && loaded.found && loaded.decoded.ok();
         if (loaded.reload == Reload::Resize && !worked) { // gone since, or no memory: what is there stays
             image.m_resizeAt = clockTime() + retryDelays.back();
             continue;
@@ -907,10 +857,6 @@ void ImageCache::finish(Image& image, Loaded loaded) {
     DecodedImage& decoded = loaded.decoded;
     if (!loaded.found) {
         fail(image, "image '" + image.m_name + "' not found");
-        return;
-    }
-    if (!loaded.error.empty()) {
-        fail(image, "image '" + image.m_name + "': " + loaded.error);
         return;
     }
     if (!decoded.ok() || !decoded.pixels) {
@@ -1119,7 +1065,7 @@ void ImageCache::compactAtlas() {
         // Its pixels are only on the GPU now: decoded again, from the file it was decoded from.
         Loaded loaded;
         Request again = request(*image, image->m_shown);
-        again.reduction = image->m_reduction;
+        again.size.reduction = image->m_reduction;
         if (!m_async) {
             loaded = load(m_resources, again);
         } else if (const auto it = m_moveDecodes.find(image->m_name); it != m_moveDecodes.end()) {
@@ -1379,8 +1325,8 @@ std::size_t ImageCache::refresh(const std::map<std::string, std::optional<Resour
     std::size_t dropped = 0;
     for (auto it = m_images.begin(); it != m_images.end();) {
         const auto time = times.find(it->first);
-        if (!it->second.m_stale &&
-            (it->second.m_file || time == times.end() || it->second.loading() || time->second == it->second.m_modified)) {
+        if (!it->second.m_stale && (it->second.m_file || time == times.end() || it->second.loading() ||
+                                    time->second == it->second.m_modified)) {
             ++it;
             continue;
         }

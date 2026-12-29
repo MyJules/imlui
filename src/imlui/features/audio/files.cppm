@@ -1,5 +1,5 @@
-// Reads the sound files an app names by their full path (one its user picked, not a resource: imlui.platform.file_address
-// tells which are).
+// Reads the sound files an app names by their full path (one its user picked, not a resource:
+// imlui.platform.file_address tells which are).
 export module imlui.features.audio.files;
 
 import std;

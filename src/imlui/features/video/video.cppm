@@ -28,6 +28,7 @@ import imlui.features.video.playback;
 import imlui.features.video.subtitle_file;
 import imlui.features.video.subtitle_view;
 import imlui.features.video.subtitles;
+import imlui.image.decode;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.lua.errors;
@@ -388,8 +389,8 @@ void Video::declare(TypeBuilder<Video>& type) {
         .property("source", &Video::source, &Video::setSource)
         .doc(
             "The positional value: a resource name (`\"app:/intro.mp4\"`, or relative to the folder of the script that "
-            "created the `Video`), the full path of a file (`\"C:/clips/a.mp4\"`), on Android a `content://` address, or "
-            "an `http(s)://` URL. A change stops the old video; `\"\"`: none.")
+            "created the `Video`), the full path of a file (`\"C:/clips/a.mp4\"`), on Android a `content://` address, "
+            "or an `http(s)://` URL. A change stops the old video; `\"\"`: none.")
         .property("fillMode", &Video::fillMode, &Video::setFillMode)
         .doc("How the picture fills its size when the aspect ratios differ, as `Image`'s: `\"fit\"` (default: inside, "
              "centered), `\"stretch\"`, `\"crop\"` (covers it, centered and cut off) or `\"tile\"`.")
@@ -397,9 +398,9 @@ void Video::declare(TypeBuilder<Video>& type) {
         .doc("The picture's corner radius (dp); not applied to `\"tile\"`.")
         .property("poster", &Video::poster, &Video::setPoster)
         .doc("An image shown in the picture's place until the video first plays (or is sought) and has a picture, also "
-             "while it loads, and again after `stop()`: a resource or a user's file, as `Image`'s `source`. It is filled and rounded as "
-             "the picture, and gives the size until the video's is known. A file of sound alone keeps it. `\"\"`: the "
-             "video's first picture.")
+             "while it loads, and again after `stop()`: a resource or a user's file, as `Image`'s `source`. It is "
+             "filled and rounded as the picture, and gives the size until the video's is known. A file of sound alone "
+             "keeps it. `\"\"`: the video's first picture.")
         .property("fullscreen", &Video::fullscreen, &Video::setFullscreen)
         .doc(
             "**Two-way** (the transport's button sets it, Escape and Back leave). Shown over the whole window, and the "
@@ -831,7 +832,8 @@ const ImageCache::Image* Video::posterImage(const imlui::Frame& frame, ShownSize
     if (!posterShows() || frame.characters() || !frame.images()) return nullptr;
     const bool newPoster = !m_posterName;
     if (newPoster) {
-        const auto name = platform::isFileAddress(m_poster) ? m_poster : resolveName(rawString("__base", videoDefaultBase), m_poster);
+        const auto name =
+            platform::isFileAddress(m_poster) ? m_poster : resolveName(rawString("__base", videoDefaultBase), m_poster);
         if (!name) luaui::reportError("Video: invalid poster '" + m_poster + "'");
         m_posterName = name.value_or("");
     }

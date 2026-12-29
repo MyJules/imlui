@@ -12,6 +12,7 @@ import imlui.lua.node;
 import imlui.resources.name;
 import imlui.runtime.frame_request;
 import imlui.skin;
+import imlui.image.decode;
 import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.platform.file_address;
@@ -28,9 +29,9 @@ export namespace imlui {
 /// A PNG or JPEG image from the app's resources, or a file of the user's, decoded once per name and drawn as a texture.
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the folder of the script
-///          that created the Image, or a file's address: imlui.platform.file_address), fillMode = "stretch" ("fit", "crop", "tile"),
-///          rounding = 0 (dp), tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling),
-///          alt = "" (the line of text a terminal shows in place of the image)
+///          that created the Image, or a file's address: imlui.platform.file_address), fillMode = "stretch" ("fit",
+///          "crop", "tile"), rounding = 0 (dp), tint = unset (multiplies the pixels), smooth = true (false:
+///          nearest-neighbor sampling), alt = "" (the line of text a terminal shows in place of the image)
 /// Read-only: status ("loading", "ready", "error", or "none" without a source), implicitWidth, implicitHeight
 ///          (the image's size in pixels, drawn as dp)
 /// Raw:     width, height (dp; unset: the natural size times the DPI scale; one set: the other keeps the aspect
@@ -161,10 +162,11 @@ std::vector<ImageQuad> drawQuads;
 } // namespace
 
 void Image::declare(TypeBuilder<Image>& type) {
-    type.doc("A PNG or JPEG image from the app's resources, or a file of the user's, decoded once per name and drawn as "
-             "a texture. A missing or undecodable file is reported once and drawn as a broken-image placeholder.\n"
-             "`Image { \"img/logo.png\" }` sets `source`. Natural size: the image's pixels as dp (times the DPI "
-             "scale); with only `width` or `height` set, the other follows the aspect ratio.")
+    type.doc(
+            "A PNG or JPEG image from the app's resources, or a file of the user's, decoded once per name and drawn as "
+            "a texture. A missing or undecodable file is reported once and drawn as a broken-image placeholder.\n"
+            "`Image { \"img/logo.png\" }` sets `source`. Natural size: the image's pixels as dp (times the DPI "
+            "scale); with only `width` or `height` set, the other follows the aspect ratio.")
         .property("source", &Image::source, &Image::setSource)
         .doc("A resource name: `\"app:/img/logo.png\"`, or relative to the folder of the script that created the "
              "`Image`; or a file of the user's: its full path (`\"C:/photos/a.jpg\"`), or on Android a `content://` "

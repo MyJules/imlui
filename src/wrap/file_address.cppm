@@ -33,27 +33,27 @@ struct FileStamp {
     bool operator==(const FileStamp&) const = default;
 };
 
-/// A file read by readFileAddress().
+/// What readFileAddress() found.
 struct AddressedFile {
-    std::optional<FileStamp> stamp; ///< taken before the bytes; nullopt when the system doesn't tell
-    bool unchanged = false;         ///< the stamp is `known`: nothing was read
+    enum class Outcome {
+        Read,
+        Unchanged, ///< the stamp is the one known: nothing was read
+        Missing,   ///< there is no file at the address
+        Refused,   ///< it isn't what is wanted, or can't be opened: `problem` says why
+        Busy,      ///< it is there but can't be read now (held by another program, no permission): `problem` too
+    };
+    Outcome outcome = Outcome::Read;
+    std::optional<FileStamp> stamp{}; ///< taken before the bytes; nullopt when the system doesn't tell
     std::vector<std::byte> bytes{};
-};
-
-/// Why a file wasn't read.
-struct FileProblem {
-    bool missing = false;   ///< there is none at the address
-    bool mayPass = false;   ///< it is there but couldn't be read now (no permission, held by another program)
-    std::string message{};
+    std::string problem{};
 };
 
 /// Reads the whole file at `address` (isFileAddress()). Any thread. `known`: the stamp of an earlier read, whose file
 /// isn't read again. `accept` sees the first bytes (64, or the whole of a smaller file) and says why they aren't what
-/// is wanted, "" when they are: of another file, however large, only these are read. A file of more than `most` bytes
+/// is wanted, null when they are: of another file, however large, only these are read. A file of more than `most` bytes
 /// is refused, and so is what isn't a regular file (a folder, a device).
-[[nodiscard]] std::expected<AddressedFile, FileProblem>
-readFileAddress(const std::string& address, const std::optional<FileStamp>& known, std::size_t most,
-                std::string (*accept)(std::span<const std::byte> start));
+[[nodiscard]] AddressedFile readFileAddress(const std::string& address, const std::optional<FileStamp>& known,
+                                            std::size_t most, const char* (*accept)(std::span<const std::byte> start));
 
 } // namespace imlui::platform
 
@@ -65,73 +65,76 @@ namespace fs = std::filesystem;
 
 namespace {
 
+using Outcome = AddressedFile::Outcome;
+
 constexpr std::size_t startBytes = 64;
 
-/// An open file: `read(to)` gives how many bytes it read, 0 at the end; nullopt when it can't be read on.
-using Reader = std::function<std::optional<std::size_t>(std::span<std::byte>)>;
+AddressedFile without(Outcome outcome, const char* problem) { return {.outcome = outcome, .problem = problem}; }
 
-std::expected<AddressedFile, FileProblem> readAll(const Reader& read, std::optional<FileStamp> stamp,
-                                                  const std::optional<FileStamp>& known, std::size_t most,
-                                                  std::string (*accept)(std::span<const std::byte>)) {
-    AddressedFile file{.stamp = stamp};
-    if (stamp && stamp == known) {
-        file.unchanged = true;
-        return file;
-    }
-    const auto tooLarge = [&] {
-        return std::unexpected{FileProblem{.message = std::format("the file is larger than {} MiB", most >> 20)}};
+/// Fills `file` from `source`, open at its start: `source.read(to)` gives how many bytes it read, 0 at the end, less
+/// than 0 when it can't be read on.
+template <class Source>
+void readAll(Source& source, AddressedFile& file, const std::optional<FileStamp>& known, std::size_t most,
+             const char* (*accept)(std::span<const std::byte>)) {
+    const auto end = [&](Outcome outcome, const char* problem) {
+        file.outcome = outcome;
+        file.problem = problem;
     };
+    if (file.stamp && file.stamp == known) return end(Outcome::Unchanged, "");
+    // The start, then the rest: a byte more than there should be finds the end. A file that grew, or didn't say its
+    // size, goes on.
     std::size_t had = 0;
-    // Fills the buffer as far as the file goes; false when it can't be read on.
-    const auto fill = [&] {
-        while (had < file.bytes.size()) {
-            const std::optional<std::size_t> got = read(std::span{file.bytes}.subspan(had));
-            if (!got) return false;
-            if (*got == 0) break;
-            had += *got;
-        }
-        return true;
-    };
-    const auto cut = std::unexpected{FileProblem{.mayPass = true, .message = "the file can't be read"}};
-    file.bytes.resize(startBytes);
-    if (!fill()) return cut;
-    if (std::string wrong = accept(std::span{file.bytes}.first(had)); !wrong.empty())
-        return std::unexpected{FileProblem{.message = std::move(wrong)}};
-    if (stamp && stamp->size > most) return tooLarge();
-    // A byte more than there should be finds the end; a file that grew, or didn't say its size, goes on.
-    std::size_t next = stamp ? static_cast<std::size_t>(stamp->size) + 1 : std::size_t{1} << 20;
+    std::size_t next = startBytes;
     while (had == file.bytes.size()) {
-        if (had > most) return tooLarge();
-        file.bytes.resize(std::max(next, had + 1));
-        next = file.bytes.size() * 2;
-        if (!fill()) return cut;
+        if (had > most || (had > 0 && file.stamp && file.stamp->size > most))
+            return end(Outcome::Refused, "the file is too large");
+        file.bytes.resize(next);
+        while (had < file.bytes.size()) {
+            const std::ptrdiff_t got = source.read(std::span{file.bytes}.subspan(had));
+            if (got < 0) return end(Outcome::Busy, "the file can't be read");
+            if (got == 0) break;
+            had += static_cast<std::size_t>(got);
+        }
+        if (next == startBytes) {
+            if (const char* wrong = accept(std::span{file.bytes}.first(had))) return end(Outcome::Refused, wrong);
+            next = std::max(file.stamp ? static_cast<std::size_t>(file.stamp->size) + 1 : 0, std::size_t{1} << 16);
+        } else {
+            next *= 2;
+        }
     }
     file.bytes.resize(had);
-    return file;
 }
 
 #if defined(__ANDROID__)
-std::expected<AddressedFile, FileProblem> readContent(const std::string& address, const std::optional<FileStamp>& known,
-                                                      std::size_t most,
-                                                      std::string (*accept)(std::span<const std::byte>)) {
-    const std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> in{SDL_IOFromFile(address.c_str(), "rb"), &SDL_CloseIO};
-    if (!in) return std::unexpected{FileProblem{.message = SDL_GetError()}};
-    std::optional<FileStamp> stamp;
-    const auto fd = static_cast<int>(SDL_GetNumberProperty(SDL_GetIOProperties(in.get()),
-                                                           SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER, -1));
-    // A provider may give a pipe, which has neither.
-    if (struct stat s{}; fd >= 0 && fstat(fd, &s) == 0 && S_ISREG(s.st_mode))
-        stamp = FileStamp{.time = std::int64_t{s.st_mtim.tv_sec} * 1'000'000'000 + s.st_mtim.tv_nsec,
-                          .size = static_cast<std::uint64_t>(s.st_size)};
-    return readAll(
-        [&](std::span<std::byte> to) -> std::optional<std::size_t> {
-            const std::size_t got = SDL_ReadIO(in.get(), to.data(), to.size());
-            if (got == 0 && SDL_GetIOStatus(in.get()) == SDL_IO_STATUS_ERROR) return std::nullopt;
-            return got;
-        },
-        stamp, known, most, accept);
+struct ContentSource {
+    std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> in;
+
+    std::ptrdiff_t read(std::span<std::byte> to) {
+        const std::size_t got = SDL_ReadIO(in.get(), to.data(), to.size());
+        if (got == 0 && SDL_GetIOStatus(in.get()) == SDL_IO_STATUS_ERROR) return -1;
+        return static_cast<std::ptrdiff_t>(got);
+    }
+};
+
+/// A provider may give a pipe, which has neither.
+std::optional<FileStamp> stampOf(SDL_IOStream* in) {
+    const auto fd =
+        static_cast<int>(SDL_GetNumberProperty(SDL_GetIOProperties(in), SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER, -1));
+    struct stat s{};
+    if (fd < 0 || fstat(fd, &s) != 0 || !S_ISREG(s.st_mode)) return std::nullopt;
+    return FileStamp{.time = std::int64_t{s.st_mtim.tv_sec} * 1'000'000'000 + s.st_mtim.tv_nsec,
+                     .size = static_cast<std::uint64_t>(s.st_size)};
 }
 #endif
+
+struct DiskSource {
+    std::ifstream in;
+
+    std::ptrdiff_t read(std::span<std::byte> to) {
+        in.read(reinterpret_cast<char*>(to.data()), static_cast<std::streamsize>(to.size()));
+        return in.bad() ? -1 : static_cast<std::ptrdiff_t>(in.gcount());
+    }
+};
 
 } // namespace
 
@@ -153,39 +156,37 @@ std::optional<fs::path> filePath(std::string_view utf8) {
     }
 }
 
-std::expected<AddressedFile, FileProblem> readFileAddress(const std::string& address,
-                                                          const std::optional<FileStamp>& known, std::size_t most,
-                                                          std::string (*accept)(std::span<const std::byte>)) {
+AddressedFile readFileAddress(const std::string& address, const std::optional<FileStamp>& known, std::size_t most,
+                              const char* (*accept)(std::span<const std::byte>)) {
+    AddressedFile file;
     if (isContentAddress(address)) {
 #if defined(__ANDROID__)
-        return readContent(address, known, most, accept);
+        ContentSource source{{SDL_IOFromFile(address.c_str(), "rb"), &SDL_CloseIO}};
+        if (!source.in) return without(Outcome::Refused, SDL_GetError()); // gone, no permission: in Java's words
+        file.stamp = stampOf(source.in.get());
+        readAll(source, file, known, most, accept);
+        return file;
 #else
-        return std::unexpected{FileProblem{.message = "only Android has content:// addresses"}};
+        return without(Outcome::Refused, "only Android has content:// addresses");
 #endif
     }
     const std::optional<fs::path> path = filePath(address);
-    if (!path) return std::unexpected{FileProblem{.message = "a path that isn't valid UTF-8"}};
+    if (!path) return without(Outcome::Refused, "a path that isn't valid UTF-8");
     std::error_code ec;
     const fs::file_type kind = fs::status(*path, ec).type();
-    if (kind == fs::file_type::not_found) return std::unexpected{FileProblem{.missing = true}};
-    if (kind == fs::file_type::directory) return std::unexpected{FileProblem{.message = "it is a folder"}};
-    // Reading a device or a pipe may never end.
-    if (kind != fs::file_type::regular && kind != fs::file_type::none && kind != fs::file_type::unknown)
-        return std::unexpected{FileProblem{.message = "it isn't a regular file"}};
-    std::optional<FileStamp> stamp;
+    if (kind == fs::file_type::not_found) return without(Outcome::Missing, "");
+    if (kind == fs::file_type::directory) return without(Outcome::Refused, "it is a folder");
+    // Reading a device or a pipe may never end. (None: it couldn't be looked at, and can't be opened then.)
+    if (kind != fs::file_type::regular && kind != fs::file_type::none)
+        return without(Outcome::Refused, "it isn't a regular file");
     const auto time = fs::last_write_time(*path, ec);
     if (!ec)
         if (const std::uintmax_t size = fs::file_size(*path, ec); !ec)
-            stamp = FileStamp{.time = static_cast<std::int64_t>(time.time_since_epoch().count()), .size = size};
-    std::ifstream in{*path, std::ios::binary};
-    if (!in) return std::unexpected{FileProblem{.mayPass = true, .message = "the file can't be opened"}};
-    return readAll(
-        [&](std::span<std::byte> to) -> std::optional<std::size_t> {
-            in.read(reinterpret_cast<char*>(to.data()), static_cast<std::streamsize>(to.size()));
-            if (in.bad()) return std::nullopt;
-            return static_cast<std::size_t>(in.gcount());
-        },
-        stamp, known, most, accept);
+            file.stamp = FileStamp{.time = static_cast<std::int64_t>(time.time_since_epoch().count()), .size = size};
+    DiskSource source{std::ifstream{*path, std::ios::binary}};
+    if (!source.in) return without(Outcome::Busy, "the file can't be opened");
+    readAll(source, file, known, most, accept);
+    return file;
 }
 
 } // namespace imlui::platform

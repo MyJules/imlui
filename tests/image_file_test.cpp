@@ -96,7 +96,7 @@ std::string turnedJpeg(int orientation, int width, int height, bool little = tru
 std::string picturePng(int width, int height) { return text(encodePng(width, height, quarters(width, height))); }
 
 DecodedImage decoded(const std::string& file, int reduction = 1) {
-    return decodeImage(std::as_bytes(std::span{file}), [=](int, int) { return reduction; });
+    return decodeImage(std::as_bytes(std::span{file}), {.reduction = reduction});
 }
 
 void expectQuarters(const DecodedImage& image, std::string_view what) {
@@ -197,8 +197,8 @@ TEST(FileAddress, IsToldFromAResourceName) {
     }
     EXPECT_TRUE(isContentAddress("content://media/external/images/media/7"));
     EXPECT_TRUE(isFileAddress("content://media/external/images/media/7"));
-    for (const std::string_view name :
-         {"", "a.jpg", "img/a.jpg", "../a.jpg", "app:/a.jpg", "app:/C:/a.jpg", "content:/a.jpg", "C:a.jpg", "C:", "\\a.jpg"})
+    for (const std::string_view name : {"", "a.jpg", "img/a.jpg", "../a.jpg", "app:/a.jpg", "app:/C:/a.jpg",
+                                        "content:/a.jpg", "C:a.jpg", "C:", "\\a.jpg"})
         EXPECT_FALSE(isFileAddress(name)) << name;
 }
 
@@ -253,12 +253,13 @@ TEST(ImageReduction, KeepsAPixelForEachShown) {
 }
 
 TEST(ImageReduction, AveragesByTheAlpha) {
-    // PNG keeps the alpha, encodePng() doesn't write it: a file of the test data, whose second row is half red and clear.
+    // PNG keeps the alpha, encodePng() doesn't write it: a file of the test data, whose second row is half red and
+    // clear.
     static DirectoryMount data{IMLUI_TEST_DATA_DIR};
     const auto bytes = data.read("rgba_4x2.png");
     ASSERT_TRUE(bytes);
     const DecodedImage whole = decodeImage(bytes->bytes());
-    const DecodedImage small = decodeImage(bytes->bytes(), [](int, int) { return 2; });
+    const DecodedImage small = decodeImage(bytes->bytes(), {.reduction = 2});
     ASSERT_TRUE(small.ok()) << small.error;
     ASSERT_EQ(std::pair(small.width, small.height), std::pair(2, 1));
     for (std::size_t block = 0; block < 2; ++block) {
@@ -386,29 +387,28 @@ TEST_F(ImageFile, ReportsWhatCantBeShownOnce) {
 
 TEST_F(ImageFile, OnlyTheStartOfAnotherFileIsRead) {
     m_dir.write("large.bin", std::string(3 << 20, 'x'));
-    std::size_t seen = 0;
-    static std::size_t* given = nullptr;
-    given = &seen;
-    const auto read = platform::readFileAddress(address("large.bin"), {}, std::size_t{1} << 30,
-                                                [](std::span<const std::byte> start) {
-                                                    *given = start.size();
-                                                    return std::string{"no"};
-                                                });
-    given = nullptr;
-    ASSERT_FALSE(read);
-    EXPECT_EQ(read.error().message, "no");
-    EXPECT_EQ(seen, 64u);
-    const auto any = [](std::span<const std::byte>) { return std::string{}; };
+    using Outcome = platform::AddressedFile::Outcome;
+    const auto read =
+        platform::readFileAddress(address("large.bin"), {}, std::size_t{1} << 30, [](std::span<const std::byte> start) {
+            return start.size() == 64 ? "no" : "not its start";
+        });
+    EXPECT_EQ(read.outcome, Outcome::Refused);
+    EXPECT_EQ(read.problem, "no");
+    const auto any = [](std::span<const std::byte>) -> const char* { return nullptr; };
     const auto tooLarge = platform::readFileAddress(address("large.bin"), {}, std::size_t{1} << 20, any);
-    ASSERT_FALSE(tooLarge);
-    EXPECT_EQ(tooLarge.error().message, "the file is larger than 1 MiB");
+    EXPECT_EQ(tooLarge.outcome, Outcome::Refused);
+    EXPECT_EQ(tooLarge.problem, "the file is too large");
     const auto whole = platform::readFileAddress(address("large.bin"), {}, std::size_t{4} << 20, any);
-    ASSERT_TRUE(whole);
-    EXPECT_EQ(whole->bytes.size(), std::size_t{3} << 20);
-    const auto again = platform::readFileAddress(address("large.bin"), whole->stamp, std::size_t{4} << 20, any);
-    ASSERT_TRUE(again);
-    EXPECT_TRUE(again->unchanged);
-    EXPECT_TRUE(again->bytes.empty());
+    EXPECT_EQ(whole.outcome, Outcome::Read);
+    EXPECT_EQ(whole.bytes.size(), std::size_t{3} << 20);
+    const auto again = platform::readFileAddress(address("large.bin"), whole.stamp, std::size_t{4} << 20, any);
+    EXPECT_EQ(again.outcome, Outcome::Unchanged);
+    EXPECT_TRUE(again.bytes.empty());
+    m_dir.write("64.bin", std::string(64, 'x'));
+    EXPECT_EQ(platform::readFileAddress(address("64.bin"), {}, 100, any).bytes.size(), 64u);
+    m_dir.write("empty.bin", "");
+    EXPECT_EQ(platform::readFileAddress(address("empty.bin"), {}, 100, any).bytes.size(), 0u);
+    EXPECT_EQ(platform::readFileAddress(address("none.bin"), {}, 100, any).outcome, Outcome::Missing);
 }
 
 TEST_F(ImageFile, IsReadAgainByReload) {

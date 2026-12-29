@@ -7,6 +7,25 @@ import stb_image;
 
 export namespace imlui {
 
+/// The size in pixels an image is shown at: a side of 0 follows from the other, and both 0 is the image's own size.
+/// `fit`: inside that size (FillMode::Fit), where otherwise it covers it.
+struct ShownSize {
+    float width = 0.0f;
+    float height = 0.0f;
+    bool fit = false;
+};
+
+/// How large decodeImage() is to give an image back.
+struct DecodeSize {
+    ShownSize shown{};
+    int maxSide = 0;   ///< the longest side there may be; 0: no limit
+    int reduction = 0; ///< exactly so many times smaller; 0: as the others say (imageReduction())
+};
+
+/// How many times smaller (a power of 2) an image of `width` x `height` pixels may be kept and still have a pixel for
+/// each it is shown at; more when a side would otherwise be longer than `maxSide` (0: no limit).
+[[nodiscard]] int imageReduction(ShownSize shown, int width, int height, int maxSide);
+
 /// A decoded image: `width` x `height` RGBA pixels, 8 bits per channel, rows top to bottom, straight alpha.
 /// Move-only: it owns the decoder's buffer, so the pixels aren't copied out of it.
 struct DecodedImage {
@@ -17,7 +36,7 @@ struct DecodedImage {
 
     int width = 0;
     int height = 0;
-    int reduction = 1; ///< what decodeImage()'s `reductionFor` said: `width` x `height` is the picture's size over it
+    int reduction = 1; ///< how many times smaller than the picture `width` x `height` is
     int fullWidth = 0; ///< the picture's own size, `width` x `height` when it isn't reduced
     int fullHeight = 0;
     std::span<const std::uint8_t> rgba; ///< `width * height * 4` bytes in `pixels`; empty on error
@@ -52,11 +71,10 @@ inline constexpr std::size_t maxHeavyImageBytes = maxImageBytes / 2;
 /// A JPEG that says it lies on its side or mirrored (the orientation in its EXIF data, as phones' cameras write it) is
 /// turned upright: `width` and `height` are the upright picture's.
 ///
-/// `reductionFor`, when given, is asked with the picture's upright size how many times smaller it is wanted, 1 or more:
-/// each pixel is then the average of a square of that side. stb_image decodes the whole picture first, so this saves
-/// the memory it is kept in, not the decoder's.
-[[nodiscard]] DecodedImage decodeImage(std::span<const std::byte> bytes,
-                                       const std::function<int(int width, int height)>& reductionFor = {});
+/// With a `size`, it is made smaller by imageReduction() of its upright size: each pixel is then the average of a
+/// square of that side. stb_image decodes the whole picture first, so this saves the memory it is kept in, not the
+/// decoder's.
+[[nodiscard]] DecodedImage decodeImage(std::span<const std::byte> bytes, const DecodeSize& size = {});
 
 /// Whether `bytes`, a file's first ones, start as a PNG or a JPEG does.
 [[nodiscard]] bool startsAsImage(std::span<const std::byte> bytes);
@@ -93,7 +111,7 @@ int exifOrientation(std::span<const std::byte> tiff) {
 
 /// What a JPEG's marker segments say before its picture.
 struct JpegHeader {
-    bool progressive = false; ///< its frame header (the first SOFn marker, which stb_image reads before any scan) is SOF2
+    bool progressive = false; ///< the frame header (the first SOFn marker, as stb_image reads it) is SOF2
     int orientation = 1;      ///< how it is stored, as EXIF numbers it; 1: upright
 };
 
@@ -106,7 +124,7 @@ JpegHeader jpegHeader(std::span<const std::byte> bytes) {
     bool exif = false;
     std::size_t i = 2;
     while (i < bytes.size()) {
-        if (at(i) != 0xFF) return header; // not a marker: stb_image rejects it too
+        if (at(i) != 0xFF) return header;         // not a marker: stb_image rejects it too
         while (i < bytes.size() && at(i) == 0xFF) // fill bytes
             ++i;
         if (i >= bytes.size()) return header;
@@ -225,7 +243,25 @@ bool startsAsImage(std::span<const std::byte> bytes) {
 
 bool DecodedImage::ok() const { return error.empty() && width > 0 && height > 0; }
 
-DecodedImage decodeImage(std::span<const std::byte> bytes, const std::function<int(int, int)>& reductionFor) {
+int imageReduction(ShownSize shown, int width, int height, int maxSide) {
+    // Whether an image n times smaller has enough pixels.
+    const auto enough = [&](int n) {
+        const bool wide = static_cast<float>(width) >= shown.width * static_cast<float>(n);
+        const bool high = static_cast<float>(height) >= shown.height * static_cast<float>(n);
+        if (shown.width <= 0.0f) return high;
+        if (shown.height <= 0.0f) return wide;
+        return shown.fit ? wide || high : wide && high;
+    };
+    int n = 1;
+    if (shown.width > 0.0f || shown.height > 0.0f)
+        while (n < std::max(width, height) && enough(n * 2))
+            n *= 2;
+    while (maxSide > 0 && (std::max(width, height) + n - 1) / n > maxSide)
+        n *= 2;
+    return n;
+}
+
+DecodedImage decodeImage(std::span<const std::byte> bytes, const DecodeSize& wanted) {
     DecodedImage out;
     if (bytes.empty()) {
         out.error = "empty file";
@@ -273,7 +309,8 @@ DecodedImage decodeImage(std::span<const std::byte> bytes, const std::function<i
     const bool sideways = jpeg.orientation >= 5;
     out.fullWidth = sideways ? out.height : out.width;
     out.fullHeight = sideways ? out.width : out.height;
-    if (reductionFor) out.reduction = std::max(reductionFor(out.fullWidth, out.fullHeight), 1);
+    out.reduction = wanted.reduction > 0 ? wanted.reduction
+                                         : imageReduction(wanted.shown, out.fullWidth, out.fullHeight, wanted.maxSide);
     if (out.reduction > 1 || jpeg.orientation != 1) {
         const auto reduced = [&](int side) { return (side + out.reduction - 1) / out.reduction; };
         const int upWidth = reduced(out.fullWidth);
