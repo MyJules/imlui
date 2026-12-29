@@ -242,7 +242,8 @@ The steps, each landing alone with tests that need no hardware (a generated clip
     - **A `content://` address** (Android's `pickSaveFile`) for `Picture:save` and `Camera:record`, neither of which takes
       one: a recording would be copied there once it is whole.
     - **`Image` takes no file of the user's**, neither a full path nor a `content://` address, so what was saved is
-      shown again by the `Picture`'s `source`, and not after the app started again.
+      shown again by the `Picture`'s `source`, and not after the app started again. *Decided* 2026-12-29: this comes
+      next, before step 11: a camera app's "last photo" needs it.
     - **A recording written straight into the gallery** on Android, without the copy (the NDK's muxer takes a descriptor):
       worth it only if the copy of a long one is a nuisance on a phone.
 11. **Zoom, flash and focus**: imlui's own camera code on Android; on the desktop zoom is a crop.
