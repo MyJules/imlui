@@ -162,7 +162,8 @@ AddressedFile readFileAddress(const std::string& address, const std::optional<Fi
     if (isContentAddress(address)) {
 #if defined(__ANDROID__)
         ContentSource source{{SDL_IOFromFile(address.c_str(), "rb"), &SDL_CloseIO}};
-        if (!source.in) return without(Outcome::Refused, SDL_GetError()); // gone, no permission: in Java's words
+        // SDL doesn't pass on what Java threw.
+        if (!source.in) return without(Outcome::Refused, "it is gone, or this app may not read it");
         file.stamp = stampOf(source.in.get());
         readAll(source, file, known, most, accept);
         return file;

@@ -291,8 +291,10 @@ TEST_F(ImageFile, ANameThatLooksLikeAPathIsNotAFile) {
     m_dir.write("a.png", picturePng(16, 4));
     m_h.resources().mount("content:/", std::make_shared<DirectoryMount>(m_dir.path()));
     EXPECT_EQ(cache().get("content:/C/a.png").width(), 8) << "one slash: a resource";
+#if !defined(__ANDROID__) // the system is asked through Java, which a test program has none of
     EXPECT_FALSE(cache().get("content://C/a.png").ready());
     EXPECT_NE(cache().get("content://C/a.png").error(), "");
+#endif
     EXPECT_FALSE(cache().get("a.png").ready()) << "relative to no file's folder";
     EXPECT_EQ(cache().get(address("a.png")).width(), 16);
     EXPECT_TRUE(cache().contains(address("a.png")));

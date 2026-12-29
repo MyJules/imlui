@@ -145,7 +145,7 @@ return ApplicationWindow {
                 visible = function() return shared.photo ~= "" end,
                 onStatusChanged = function(self, status)
                     log.info("camera_host: the last photo: %s, %d x %d: %s", status, self.implicitWidth,
-                        self.implicitHeight, self.source)
+                        self.implicitHeight, shared.photo)
                 end } or nil,
         phone and Row {
             spacing = 8,
