@@ -374,7 +374,7 @@ doesn't depend on `Engine`.
   3.19.2), and `lua_check` keeps it so (below). A name the definitions folder lacks is declared in a `---@meta` file
   (a workspace file, never embedded, which an app's editor never sees):
   - one a test's own host registers: next to its app (`tests/ui_app/definitions.lua`, `tests/terminal/picker/`,
-    `tests/terminal/watch/`, `tests/bench/`), or next to the host when a file beside the app would change a test
+    `tests/terminal/watch/`, `tests/bench/`, `tests/camera_host/`), or next to the host when a file beside the app would change a test
     (`tests/smoke_host/definitions.lua`: `Probe`; `smoke.modes` compares the files of the smoke app's folder);
   - the DSL's internals that imlui's own scripts read (`ui.__load`, `ui.__dir`, `ui.__resolve`, `ui.__overlays`,
     `ui.__tick`), and what the UI test runner registers for its own scripts (`__uitest_host`, `__uitest_watch`,
