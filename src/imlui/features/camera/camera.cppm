@@ -351,13 +351,11 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .defaultProperty("device")
         .method("capture", &Camera::capture, {"options"})
         .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
-             "off, "
-             "as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is mirrored if "
-             "the "
-             "picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The future's value is a "
-             "`Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, `save(path)`, "
-             "`encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is off while the "
-             "element isn't seen.")
+             "off, as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is "
+             "mirrored if the picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
+             "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
+             "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
+             "off while the element isn't seen.")
         .signal<std::string>("onError", {"message"})
         .doc("Called when `status` becomes `\"denied\"`, `\"missing\"`, `\"busy\"` or `\"error\"`, with what is wrong. "
              "Without a handler an `\"error\"` is reported as a script error, and the others are written to the log.");
