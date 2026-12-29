@@ -3672,10 +3672,51 @@ first, then the rate), and `videoWidth`, `videoHeight` and `videoFrameRate` say 
 has; a browser tells none, and may cut or scale a picture to the size asked for. A change turns the camera off and on again, a second without a picture. In the dark many cameras give fewer
 pictures than they say.
 
-**Several `Camera`s show one camera at once**, the same picture, each with its own size, `fillMode` and `mirrored`. The one
-that has shown it longest decides on `resolution` and `frameRate`.
+**Several `Camera`s show one camera at once**, the same picture, each with its own size, `fillMode`, `mirrored` and `zoom`. The one
+that has shown it longest decides on `resolution` and `frameRate`. The light is on while one of them wants it, and the last
+`focusAt` counts.
 
 **Mirrored**, as people know themselves, unless the camera is known to look away from the user.
+
+**Zoom, light and focus.** What the camera that is on can do is in four read-only props, for controls that show or hide
+themselves:
+
+```lua
+local camera = Camera { "back", width = "fill", height = "fill" }
+local pinched = false
+
+Column {
+    Box { width = "fill", height = "fill",
+        camera,
+        Canvas { width = "fill", height = "fill", -- over the picture, for the fingers
+            onPointerPressed = function(_, e) if e.id == 1 then pinched = false end end,
+            onGesture = function(_, g) pinched = true; camera.zoom = camera.zoom * g.scale end,
+            onClicked = function(_, x, y) if not pinched then camera:focusAt(x, y) end end },
+    },
+    Slider { min = function() return camera.minZoom end, max = function() return camera.maxZoom end,
+             value = function() return camera.zoom end, format = "%.1f x",
+             onValueChanged = function(_, zoom) camera.zoom = zoom end },
+    Switch { "Light", visible = function() return camera.hasTorch end,
+             onCheckedChanged = function(_, on) camera.torch = on end },
+}
+```
+
+- **`zoom`** is how many times larger things are than without it, from `minZoom` to `maxZoom`, and every camera has one: a phone's
+  zooms by itself, with its lenses where it has several behind one camera; for the others the middle of the picture is shown
+  larger, up to 4 times, with no more detail than it had. **Photos and recordings show what the preview shows**, at the
+  same size in pixels, and a recording goes on through a change. `minZoom` is below 1 where a phone goes to its wide lens for it.
+- **A value the camera hasn't got** becomes the nearest it has, and `onZoomChanged` tells. So `camera.zoom * g.scale` needs no
+  limits of its own. While the camera is off any value is kept until it runs. Another `device` keeps the zoom too, as far as it goes there.
+- **`torch = true`** has the camera's light on while the camera is, and where there is none (`hasTorch`) it does nothing. A photo's
+  flash is [`capture`'s](#camera) `flash`.
+- **`focusAt(x, y)`** has the camera focus on what is at that place of the element, in dp from its top left corner, as `onClicked`
+  gives them, its own or that of a `Canvas` over it; zoomed, mirrored or cut off by `fillMode`, it is what is seen there. A phone sets its brightness by
+  that place too, where it can. After 5 seconds the camera focuses by itself again, as it does without it. It returns `false`
+  when there is nothing to do: the camera can't (`canFocus`) or isn't running, or the place is beside the picture.
+- **What works where**: zoom everywhere; the light and the focus on Android, and in a browser that gives them to a page (Chrome on
+  Android does, for cameras that have them). On Windows and Linux `hasTorch` and `canFocus` are `false`: a webcam focuses by itself.
+- After another `device` was set, and while the camera is off, the four still say what the last one could, so that a slider
+  doesn't jump.
 
 **`capture()` takes a photo**: a future of a [`Picture`](#a-picture-taken), to save, to encode or to show in an `Image`.
 
@@ -3694,8 +3735,11 @@ Column {
 
 - **It is as shown**, so mirrored if the preview is, at that moment, by `mirrored = "auto"` too. `capture { mirrored =
   false }` gives what the camera saw, in which text reads right, and `{ mirrored = true }` always the mirrored one.
-- **It is the whole picture**, upright however a phone is held (a phone held upright gives a portrait photo), whatever
+- **It is the whole picture**, zoomed as the preview is, upright however a phone is held (a phone held upright gives a portrait photo), whatever
   `fillMode`, `rounding` and the element's size leave of it on screen.
+- **`flash = "on"`** lights the photo with the camera's light: it goes on, the camera gets used to it, the photo is taken, and it
+  goes off again, about a second in all, in which the preview is lit too. `"auto"` does so where the camera says that it is too
+  dark, which only Android's do; `"off"` is the way without it. A camera without a light takes the photo at once.
 - **It is as large as the stream**, `videoWidth` x `videoHeight`: about 1280 x 720 by itself, however many
   megapixels the camera has for its own app. An app that wants large photos sets `resolution` high, `{ width = 1920, height =
   1080 }` or the last of the camera's `formats`. That is the preview's too, which then takes more memory and
@@ -3789,21 +3833,27 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `frameRate` | `"auto"` or number | `"auto"` | The pictures a second to ask for. |
 | `mirrored` | `"auto"` or bool | `"auto"` | Left and right swapped. `"auto"`: unless the camera is known to look away from the user. Anything else is reported, as a wrong name is. |
 | `fillMode` | `"fit"`, `"stretch"`, `"crop"`, `"tile"` | `"fit"` | As [`Image`](#image)'s. |
+| `zoom` | number | `1` | How many times larger things are, from `minZoom` to `maxZoom`. |
+| `torch` | bool | `false` | The camera's light is on while the camera is. |
 | `rounding` | number | `0` | The picture's corner radius (dp); not with `"tile"`. |
 | `alt` | string | `""` | What a terminal shows in its place. |
 | `status` | string, read-only | `"off"` | Above. |
 | `currentDevice` | string, read-only | `""` | The `id` of the camera that is on. |
 | `videoWidth`, `videoHeight` | integer, read-only | `0` | The picture's pixels, upright; `0` without one. |
 | `videoFrameRate` | number, read-only | `0` | The pictures a second the camera says it gives; `0` when it doesn't say. |
+| `minZoom`, `maxZoom` | number, read-only | `1` | What `zoom` can be with this camera; both `1` until one ran. |
+| `hasTorch` | bool, read-only | `false` | It has a light, for `torch` and a photo's `flash`. |
+| `canFocus` | bool, read-only | `false` | `focusAt()` does something. |
 | `recording` | bool, read-only | `false` | A `record()` goes on. With the `recording` feature. |
 | `recordedTime` | number, read-only | `0` | The seconds recorded so far; `0` when it doesn't record. With the `recording` feature. |
 
-**Methods:** `capture(options?)` (above): `mirrored`, `true` or `false`; left out, as the picture is shown.
-`record(path, options?)` (above): `microphone`, `quality`, `mirrored`. `stopRecording()` ends it; without one it does nothing. Both with the `recording` feature.
+**Methods:** `capture(options?)` (above): `mirrored`, `true` or `false`; left out, as the picture is shown; `flash`, `"off"` (as it is),
+`"on"` or `"auto"`. `focusAt(x, y)` (above) returns whether it focuses there. `record(path, options?)` (above): `microphone`, `quality`, `mirrored`. `stopRecording()` ends it; without one it does nothing. Both with the `recording` feature.
 
 | Signal | Description |
 |---|---|
 | `onError(self, message)` | `status` became `"denied"`, `"missing"`, `"busy"` or `"error"`. Without a handler an `"error"` is a script error, as the script's or the system's fault; the others, which every app meets, are a line in the log. |
+| `onZoomChanged(self, zoom)` | `zoom` was beyond what the camera can, and is the nearest now. |
 
 #### Recording in a browser
 
@@ -3819,7 +3869,8 @@ The same Lua as [above](#camera) records there, by the browser's own `MediaRecor
   more on the disk, up to a tenth of it; a phone gets a hundredth of its memory and 6% of its disk. Without room the future fails with "the browser
   has no room for it". For long ones take `quality = "low"` or a smaller `resolution`.
 - **Mirrored** (as a webcam's or a front camera's preview is by itself) each picture is drawn once more before the browser encodes it, on the
-  page's thread: an app that is busy for long may lose pictures of the recording. `mirrored = false` records the camera's stream itself, without that.
+  page's thread: an app that is busy for long may lose pictures of the recording. So it is for a camera that doesn't zoom by itself, as a computer's,
+  zoomed or not, since a recording can't change over to it later. `mirrored = false` with a camera that does records its stream itself, without that.
 - **Another tab in front, or a minimized window**, ends it with `"off"`, and the download comes at once; the future settles when the page is
   seen again. A phone that is turned changes the picture's size, which ends it with `"changed"`.
 - **The browser asks for the microphone** at the first `record()` with one; the camera stays on meanwhile.
@@ -4097,7 +4148,8 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `Image` | `onStatusChanged(self, status)` |
 | `DockSpace` | `onLayoutChanged(self, layout)` |
 | `AudioPlayer`, `Video` | `onEnded(self)`, `onError(self, message)` |
-| `Camera`, `Microphone` | `onError(self, message)` |
+| `Camera` | `onError(self, message)`, `onZoomChanged(self, zoom)` |
+| `Microphone` | `onError(self, message)` |
 
 ### Non-visual elements
 

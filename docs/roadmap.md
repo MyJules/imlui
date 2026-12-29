@@ -82,7 +82,7 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 8 built, 9 on Windows and the web: four optional features, `video` (a [`Video`](elements.md#video) element that
+Planned (2026-12-24), steps 1 to 11 built: four optional features, `video` (a [`Video`](elements.md#video) element that
 plays files and URLs, on Windows, Linux, Android and the web), `camera` (a `Camera` element: preview, photos), on
 top of the video feature, `microphone` (a [`Microphone`](elements.md#microphone) element, and the sound for a recording),
 on top of `audio`, and `recording` (a `Camera`'s `record()`), on top of `camera`.
@@ -246,7 +246,18 @@ The steps, each landing alone with tests that need no hardware (a generated clip
       next, before step 11: a camera app's "last photo" needs it.
     - **A recording written straight into the gallery** on Android, without the copy (the NDK's muxer takes a descriptor):
       worth it only if the copy of a long one is a nuisance on a phone.
-11. **Zoom, flash and focus**: imlui's own camera code on Android; on the desktop zoom is a crop.
+11. **Zoom, light and focus**: done ([changelog](changelog.md),
+    [Architecture](architecture.md#camera-feature-srcimluifeaturescamera-target-imluifeature_camera)): [`Camera`](elements.md#camera)'s `zoom`, `torch`,
+    `focusAt()` and `capture`'s `flash`. Tried with made-up cameras, in Chrome with one that says it can do all of it, and on
+    Android's emulators: 16 has a camera with a zoom, a light and a focus of its own, 10 takes the zoom and doesn't show it. Not tried: a real phone at all
+    (whether its lenses change with the zoom, how long its light and its focus take, when it says that it is dark), a phone's browser (whether Chrome on Android gives a page
+    the zoom without asking for it first; the picture's middle takes over if not). Left:
+    - **The light and the focus on Windows and Linux**: SDL's camera drivers offer neither, nor a webcam's own zoom. Both systems have them
+      (Windows' `IAMCameraControl`, V4L2's controls); imlui would talk to them beside SDL.
+    - **A tap that sets the brightness alone**, for the cameras that can't focus on a place (most front cameras) but can
+      measure the light there: `canFocus` is `false` for them.
+    - **A flash of the camera's own** (a short, brighter one than its light) comes with photos in the sensor's full resolution
+      (step 7), which need a still capture.
 12. **A camera's frames for an app's C++** (asked for 2026-12-29): a documented way for a program's own code to be
     given a `Camera`'s pictures in memory (grey or NV12, upright, a few a second or all, off the UI thread), for what
     imlui doesn't do itself: reading a QR code with a decoder the app brings, finding a face, picking a color. Today

@@ -1070,9 +1070,13 @@ build/clang-debug/bin/imlui_camera_host on 5 default record gallery            #
 The photo is two files, a PNG or JPEG by the name's end: `me.jpg` as shown (a webcam's is mirrored) and `me-unmirrored.jpg`.
 A recording ends the program when its file is finished; the log says how long and large it is and whether the GPU encoded it.
 
+Its window has a slider for the zoom, a switch for the light where the camera has one, and a click or tap on the picture focuses
+there; the log says what the camera can.
+
 For Android it is an app, with a button for each camera, one that takes
 a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,
-album `camera_host`; the log says the address), and the app shows the last of each again. An emulator's own cameras are named when it starts, so that it
+album `camera_host`; the log says the address), and the app shows the last of each again. Two fingers zoom, and a button chooses the
+photo's flash. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
 
@@ -1129,7 +1133,8 @@ ctest --preset web-tests -L web -V
 - **`web.camera`** (`tests/web/camera/run.mjs`): the [`Camera`](elements.md#camera) element with Chrome's made-up cameras. The permission
   is set through the DevTools protocol, as a headless Chrome shows no question; for `"asking"` the page holds its answer
   back. It covers the list before and after a camera is allowed, a refusal, the permission given and taken back while the
-  app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the
+  app runs, the picture, the element and the page hidden, another resolution, one camera shown twice and two at once, a photo (as shown and not mirrored, and why there is none), the zoom on
+  the page and in a photo, what a camera with a zoom, a light and a focus is told (the page has one of the test's), the
   errors (the page throws them), a track that ended, the WebGL context lost, an insecure page, and an app that quits. A
   file name after the app's folder saves a screenshot.
 - **`web.microphone`** (`tests/web/microphone/run.mjs`): the [`Microphone`](elements.md#microphone) element with Chrome's made-up
@@ -1140,7 +1145,7 @@ ctest --preset web-tests -L web -V
   file, by name and bytes, and that a recording isn't downloaded twice.
 - **`web.recording`** (`tests/web/recording/run.mjs`): [`Camera:record()`](elements.md#camera) with both made up, in a program with the
   `microphone` feature and in one without. The page keeps what it would download, and each file is looked at in a muted `<video>`: its name and type,
-  size, length, color, the clock at the left or mirrored at the right, its sound and none. It covers the pictures a second mirrored and not, `recordedTime`, the
+  size, length, color, the clock at the left or mirrored at the right, its sound and none. It covers the pictures a second mirrored and not, a zoom on the way, `recordedTime`, the
   question for the microphone and a refusal, `cancel()`, each way it ends (the window really minimized too), a browser without H.264 or without any type, an encoder that fails,
   no room, and an app that quits. A file name after the two folders saves a recording.
 
