@@ -161,12 +161,11 @@ public:
 private:
     /// One of the file's two, from its encoder on.
     struct Track {
-        EncodingCodec codec{};    ///< none: not there
-        TrackFormat format{};     ///< the encoder's, as soon as it told it
-        std::size_t number = 0;   ///< the muxer's
-        std::int64_t last = -1;   ///< the last sample's time
-        std::int64_t packets = 0; ///< the encoder gave so far
-        bool ended = false;       ///< it gave its last
+        EncodingCodec codec{};  ///< none: not there
+        TrackFormat format{};   ///< the encoder's, as soon as it told it
+        std::size_t number = 0; ///< the muxer's
+        std::int64_t last = -1; ///< the last sample's time
+        bool ended = false;     ///< it gave its last
         [[nodiscard]] bool there() const { return codec != nullptr; }
     };
     /// What an encoder gave before the muxer could start.
@@ -190,6 +189,8 @@ private:
     /// Takes what the track's encoder has, waiting for the first of it; whether there was something.
     [[nodiscard]] std::expected<bool, std::string> take(Track& track, std::int64_t wait);
     [[nodiscard]] Done takeBoth();
+    /// The time of the sound encoder's next packet; false for one that isn't the recording's.
+    [[nodiscard]] bool timePacket(AMediaCodecBufferInfo& about);
     [[nodiscard]] Done startMuxer();
     [[nodiscard]] Done put(Track& track, const std::uint8_t* bytes, const AMediaCodecBufferInfo& about);
     /// The message for a muxer that failed.
@@ -204,8 +205,10 @@ private:
     Track m_sound;
     video::CodecPicture m_layout; ///< of the pictures' input buffers
     std::deque<Sample> m_waiting;
-    std::int64_t m_put = 0; ///< bytes the muxer got
-    std::int64_t m_soundFrames = 0;
+    std::int64_t m_put = 0;                                             ///< bytes the muxer got
+    std::int64_t m_packets = 0;                                         ///< of the sound, that its encoder gave
+    std::int64_t m_soundFrames = 0;                                     ///< that it got
+    std::int64_t m_soundEnd = std::numeric_limits<std::int64_t>::max(); ///< the recording's, once it is over
 };
 
 Done AndroidEncoder::open(const EncoderPlan& plan) {
@@ -365,11 +368,8 @@ std::expected<bool, std::string> AndroidEncoder::take(Track& track, std::int64_t
         Done written;
         // The codec's configuration is in its format too.
         if (about.size > 0 && (about.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) == 0 &&
-            (track.packets++ >= primingPackets || &track == &m_pictures)) {
+            (&track == &m_pictures || timePacket(about))) {
             about.flags &= ~std::uint32_t{AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM}; // said on its own (finish())
-            if (&track == &m_sound)
-                about.presentationTimeUs = (track.packets - 1 - primingPackets) * samplesOfPacket *
-                                           static_cast<std::int64_t>(microseconds) / audio::mixRate;
             track.last = about.presentationTimeUs;
             if (m_started) {
                 written = put(track, buffer, about);
@@ -383,6 +383,13 @@ std::expected<bool, std::string> AndroidEncoder::take(Track& track, std::int64_t
         if (!written) return std::unexpected{std::move(written.error())};
     }
     return some;
+}
+
+bool AndroidEncoder::timePacket(AMediaCodecBufferInfo& about) {
+    const std::int64_t from = (m_packets++ - primingPackets) * samplesOfPacket;
+    if (from < 0 || from >= m_soundEnd) return false;
+    about.presentationTimeUs = from * static_cast<std::int64_t>(microseconds) / audio::mixRate;
+    return true;
 }
 
 Done AndroidEncoder::takeBoth() {
@@ -456,9 +463,15 @@ Done AndroidEncoder::end(Track& track, double time) {
 }
 
 Done AndroidEncoder::finish(double duration) {
-    if (Done ended = end(m_pictures, duration); !ended) return ended;
-    if (m_sound.there())
+    if (m_sound.there()) {
+        m_soundEnd = m_soundFrames;
+        // Android 10's encoder keeps the last of it, as much as its priming, unless more comes.
+        const std::vector<std::int16_t> silence(
+            static_cast<std::size_t>(primingPackets * samplesOfPacket * m_plan.channels));
+        if (Done given = sound(silence); !given) return given;
         if (Done ended = end(m_sound, static_cast<double>(m_soundFrames) / audio::mixRate); !ended) return ended;
+    }
+    if (Done ended = end(m_pictures, duration); !ended) return ended;
     auto until = std::chrono::steady_clock::now() + stuckAfter;
     for (Track* track : {&m_pictures, &m_sound})
         while (track->there() && !track->ended) {
