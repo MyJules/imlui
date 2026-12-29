@@ -117,6 +117,7 @@ struct WriterFunctions {
     int (*makeWritable)(AvFrame*) = nullptr;
     int (*pixelFormat)(const char*) = nullptr;
     void (*setRotation)(std::int32_t*, double) = nullptr;
+    Buffer* (*hold)(const Buffer*) = nullptr;
     void (*letGoOf)(Buffer**) = nullptr;
     Buffer* (*allocGpuFrames)(Buffer*) = nullptr;
     int (*startGpuFrames)(Buffer*) = nullptr;
@@ -150,6 +151,7 @@ WriterFunctions findWriter() {
     find(av.util, "av_frame_make_writable", f.makeWritable);
     find(av.util, "av_get_pix_fmt", f.pixelFormat);
     find(av.util, "av_display_rotation_set", f.setRotation);
+    find(av.util, "av_buffer_ref", f.hold);
     find(av.util, "av_buffer_unref", f.letGoOf);
     find(av.util, "av_hwframe_ctx_alloc", f.allocGpuFrames);
     find(av.util, "av_hwframe_ctx_init", f.startGpuFrames);
@@ -186,48 +188,36 @@ std::unexpected<std::string> cannot(std::string_view what, int error) {
 struct Way {
     std::string encoder;
     std::optional<GpuWay> gpu{}; ///< none: in software
-    bool lowPower = false;       ///< VA-API's other entry to a GPU's encoder: some have that one alone
 };
 
 std::string nameOfWay(const Way& way) {
-    std::string name = way.encoder;
-    if (way.gpu && !way.gpu->name.empty()) name += " on " + way.gpu->name;
-    if (way.lowPower) name += " (low power)";
-    return name;
+    return way.gpu && !way.gpu->name.empty() ? way.encoder + " on " + way.gpu->name : way.encoder;
 }
 
 /// Those this FFmpeg has, in the order they are tried. The GPU's as the decoder does: VA-API, on whichever GPU of
 /// several has it, then NVIDIA's own, whose driver has no VA-API to encode by. x264 before OpenH264: it makes more of
-/// the bits.
-std::vector<Way> encodingWays(bool gpu) {
+/// the bits. `problem`: why a GPU may not be opened.
+std::vector<Way> encodingWays(bool gpu, std::string& problem) {
     std::vector<Way> ways;
-    if (gpu) {
-        std::string problem; // one with no permission is no way: the log says it where nothing else is found
-        for (const GpuWay& device : gpuWays(problem)) {
-            if (std::string_view{device.type} != "vaapi") {
-                ways.push_back({.encoder = onNvidia, .gpu = device});
-                continue;
-            }
-            ways.push_back({.encoder = onVaApi, .gpu = device});
-            ways.push_back({.encoder = onVaApi, .gpu = device, .lowPower = true});
-        }
-        if (!problem.empty()) log::debug("recording: {}", problem);
-    }
+    if (gpu)
+        for (const GpuWay& device : gpuWays(problem))
+            ways.push_back({.encoder = std::string_view{device.type} == "vaapi" ? onVaApi : onNvidia, .gpu = device});
     ways.push_back({.encoder = byX264});
     ways.push_back({.encoder = byOpenH264});
     std::erase_if(ways, [](const Way& way) { return !writer().findEncoder(way.encoder.c_str()); });
     return ways;
 }
 
-struct ParametersDeleter {
+struct WriterDeleter {
     void operator()(CodecParameters* parameters) const { writer().freeParameters(&parameters); }
+    void operator()(Buffer* buffer) const { writer().letGoOf(&buffer); }
 };
 
 /// A context for `encoder`, of this kind, with what FFmpeg has no options for; nullptr: no memory. `side` is of
 /// pictures.
 Owned<CodecContext> makeContext(const char* encoder, int kind, int codec, int format, std::pair<int, int> side = {}) {
     // Through the parameters, whose fields move less than the context's.
-    const std::unique_ptr<CodecParameters, ParametersDeleter> parameters{writer().allocParameters()};
+    const std::unique_ptr<CodecParameters, WriterDeleter> parameters{writer().allocParameters()};
     Owned<CodecContext> context{av.allocCodec(writer().findEncoder(encoder))};
     if (!parameters || !context) return nullptr;
     setField(parameters.get(), codec_parameters::kind, kind);
@@ -244,10 +234,8 @@ Owned<CodecContext> makeContext(const char* encoder, int kind, int codec, int fo
 /// H.264 of NV12 pictures, by one of the ways.
 class PictureEncoder {
 public:
-    /// The message when it doesn't take the plan.
+    /// The message when that way doesn't take the plan, or not a picture.
     [[nodiscard]] std::expected<void, std::string> open(const Way& way, const EncoderPlan& plan);
-    /// Encodes a few pictures that are thrown away, and says what is wrong. Afterwards it is to be opened again.
-    [[nodiscard]] std::expected<void, std::string> prove();
     /// A picture, copied; FFmpeg's error, or 0. Its packets are to be taken before the next.
     [[nodiscard]] int send(const video::Frame& picture, std::int64_t time);
     /// No picture is to come.
@@ -256,47 +244,68 @@ public:
     [[nodiscard]] const CodecContext* context() const { return m_context.get(); }
 
 private:
-    [[nodiscard]] int makeGpuFrames(Buffer* device);
+    [[nodiscard]] std::expected<void, std::string> start(const Way& way, const EncoderPlan& plan);
+    /// The same on the GPU, and that it works.
+    [[nodiscard]] std::expected<void, std::string> startProven(const Way& way, const EncoderPlan& plan);
+    /// Encodes a few pictures that are thrown away, and says what is wrong. Afterwards it is to start again.
+    [[nodiscard]] std::expected<void, std::string> prove();
+    /// The memory on the device that its pictures are copied to.
+    [[nodiscard]] int makeGpuFrames();
     void copy(const video::Frame& picture);
 
+    std::unique_ptr<Buffer, WriterDeleter> m_device; ///< none: in software
     Owned<CodecContext> m_context;
     Owned<AvFrame> m_frame; ///< used again where the encoder is done with it
     int m_width = 0;
     int m_height = 0;
-    bool m_gpu = false;
-    bool m_uploads = false; ///< its pictures are to be on the GPU
-    bool m_planar = false;  ///< it takes no NV12, but U and V apart
+    bool m_lowPower = false; ///< by VA-API's other entry to a GPU's encoder
+    bool m_uploads = false;  ///< its pictures are to be on the GPU
+    bool m_planar = false;   ///< it takes no NV12, but U and V apart
 };
 
-/// The memory on `device` its pictures are copied to.
-int PictureEncoder::makeGpuFrames(Buffer* device) {
-    Buffer* frames = writer().allocGpuFrames(device);
+std::expected<void, std::string> PictureEncoder::open(const Way& way, const EncoderPlan& plan) {
+    m_context.reset();
+    m_device.reset();
+    m_width = plan.width;
+    m_height = plan.height;
+    m_uploads = way.encoder == onVaApi;
+    m_planar = way.encoder == byOpenH264;
+    m_lowPower = false;
+    if (!way.gpu) return start(way, plan);
+    const auto device = openGpu(*way.gpu);
+    if (!device) return std::unexpected{device.error()};
+    m_device.reset(*device);
+    auto opened = startProven(way, plan);
+    if (opened || !m_uploads) return opened;
+    m_lowPower = true; // some GPUs have that one alone
+    return startProven(way, plan) ? std::expected<void, std::string>{} : opened;
+}
+
+std::expected<void, std::string> PictureEncoder::startProven(const Way& way, const EncoderPlan& plan) {
+    auto started = start(way, plan);
+    if (started) started = prove();
+    return started ? start(way, plan) : started;
+}
+
+int PictureEncoder::makeGpuFrames() {
+    std::unique_ptr<Buffer, WriterDeleter> frames{writer().allocGpuFrames(m_device.get())};
     if (!frames) return -ENOMEM;
-    void* const about = field<void*>(frames, bufferData);
+    void* const about = field<void*>(frames.get(), bufferData);
     const std::size_t from = writer().at->gpuFormat;
     setField(about, from, writer().pixelFormat("vaapi"));
     setField(about, from + gpu_frames::softwareFormat, writer().pixelFormat("nv12"));
     setField(about, from + gpu_frames::width, m_width);
     setField(about, from + gpu_frames::height, m_height);
-    const int result = writer().startGpuFrames(frames);
-    if (result < 0)
-        writer().letGoOf(&frames);
-    else
-        setField(m_context.get(), writer().at->gpuFrames, frames); // the context's from here on
-    return result;
+    const int result = writer().startGpuFrames(frames.get());
+    if (result >= 0) setField(m_context.get(), writer().at->gpuFrames, frames.release()); // the context's from here on
+    return std::min(result, 0);
 }
 
-std::expected<void, std::string> PictureEncoder::open(const Way& way, const EncoderPlan& plan) {
-    m_context.reset();
+std::expected<void, std::string> PictureEncoder::start(const Way& way, const EncoderPlan& plan) {
     m_frame.reset(av.allocFrame());
-    m_width = plan.width;
-    m_height = plan.height;
-    m_gpu = way.gpu.has_value();
-    m_uploads = way.encoder == onVaApi;
-    m_planar = way.encoder == byOpenH264;
     const int inMemory = writer().pixelFormat(m_planar ? "yuv420p" : "nv12");
-    m_context = makeContext(way.encoder.c_str(), videoStream, h264, m_uploads ? writer().pixelFormat("vaapi") : inMemory,
-                            {plan.width, plan.height});
+    m_context = makeContext(way.encoder.c_str(), videoStream, h264,
+                            m_uploads ? writer().pixelFormat("vaapi") : inMemory, {plan.width, plan.height});
     CodecContext* const context = m_context.get();
     if (!context || !m_frame) return std::unexpected{std::string{"out of memory"}};
 
@@ -311,27 +320,24 @@ std::expected<void, std::string> PictureEncoder::open(const Way& way, const Enco
     (void)av.setInteger(context, "color_range", limitedRange, 0);
     (void)av.setInteger(context, "colorspace",
                         plan.color.matrix == video::ColorMatrix::Bt709 ? matrixBt709 : matrixBt601, 0);
-    if (!m_gpu)
+    if (!way.gpu)
         (void)av.setInteger(context, "threads", std::clamp(std::thread::hardware_concurrency(), 1U, mostThreads), 0);
     // A camera doesn't wait: x264's own choice may be too slow for a large picture.
     if (way.encoder == byX264) (void)av.setText(context, "preset", "veryfast", inTheEncoder);
-    if (way.lowPower) (void)av.setInteger(context, "low_power", 1, inTheEncoder);
-    if (m_uploads) {
-        auto device = openGpu(*way.gpu);
-        if (!device) return std::unexpected{std::move(device.error())};
-        const int made = makeGpuFrames(*device);
-        writer().letGoOf(&*device);
-        if (made < 0) return std::unexpected{"it takes no such pictures: " + errorText(made)};
-    }
-    if (const int result = av.openCodec(context, nullptr, nullptr); result < 0)
-        return std::unexpected{errorText(result)};
+    if (m_lowPower) (void)av.setInteger(context, "low_power", 1, inTheEncoder);
+    int result = 0;
+    if (m_uploads)
+        result = makeGpuFrames();
+    else if (m_device)
+        setField(context, av.at.gpu, writer().hold(m_device.get()));
+    if (result >= 0) result = av.openCodec(context, nullptr, nullptr);
 
     setField(m_frame.get(), av_frame::format, inMemory);
     setField(m_frame.get(), av_frame::width, plan.width);
     setField(m_frame.get(), av_frame::height, plan.height);
     setField(m_frame.get(), av.at.colorRange, limitedRange);
-    if (const int result = writer().frameBuffer(m_frame.get(), 0); result < 0)
-        return std::unexpected{errorText(result)};
+    if (result >= 0) result = writer().frameBuffer(m_frame.get(), 0);
+    if (result < 0) return std::unexpected{errorText(result)};
     return {};
 }
 
@@ -373,7 +379,7 @@ int PictureEncoder::send(const video::Frame& picture, std::int64_t time) {
         frame = uploaded.get();
     }
     setField(frame, frameTime, time);
-    if (m_gpu && video::gpuSeam().encode) return video::gpuSeam().encode(m_context.get(), frame);
+    if (m_device && video::gpuSeam().encode) return video::gpuSeam().encode(m_context.get(), frame);
     return writer().sendFrame(m_context.get(), frame);
 }
 
@@ -453,13 +459,8 @@ int LinuxEncoder::closeFile() {
 
 std::expected<void, std::string> LinuxEncoder::openPictures() {
     std::string problems;
-    for (const Way& way : encodingWays(m_options.gpu)) {
-        auto opened = m_pictures.open(way, m_plan);
-        if (opened && way.gpu) {
-            opened = m_pictures.prove();
-            if (opened) opened = m_pictures.open(way, m_plan);
-        }
-        if (!opened) {
+    for (const Way& way : encodingWays(m_options.gpu, problems)) {
+        if (const auto opened = m_pictures.open(way, m_plan); !opened) {
             problems += std::format("{}{}: {}", problems.empty() ? "" : "; ", nameOfWay(way), opened.error());
             continue;
         }
@@ -507,7 +508,7 @@ int LinuxEncoder::sayRotation() const {
     case video::Rotation::Clockwise270: degrees = 270; break;
     }
     std::array<std::int32_t, 9> matrix{};
-    writer().setRotation(matrix.data(), -degrees);
+    writer().setRotation(matrix.data(), degrees);
     void* data = nullptr;
     if (writer().addStreamSideData) {
         data = writer().addStreamSideData(m_video, displayMatrix, sizeof matrix);
@@ -653,7 +654,7 @@ std::expected<std::unique_ptr<Encoder>, std::string> platformEncoder(PlatformEnc
         return std::unexpected{
             std::string{"recording needs an FFmpeg that writes MP4 files, and this system's doesn't: "
                         "install the whole ffmpeg"}};
-    if (encodingWays(options.gpu).empty())
+    if (std::string problem; encodingWays(options.gpu, problem).empty())
         return std::unexpected{
             std::string{"recording needs an H.264 encoder, and this system's FFmpeg has none: install "
                         "an ffmpeg with libx264 or libopenh264"}};
