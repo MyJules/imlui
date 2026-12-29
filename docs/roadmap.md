@@ -237,7 +237,7 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **Pausing a recording**, if it is asked for.
 10. **Saving to the gallery**: done ([changelog](changelog.md),
     [Architecture](architecture.md#gallery-feature-srcimluifeaturesgallery-target-imluifeature_gallery)), a feature of its own (`gallery`):
-    [`saveToGallery()`](lua-api.md#saving-to-the-gallery). Tried in folders of the tests' own, on Android's emulators and in Chrome.
+    [`saveToGallery()`](lua-api.md#saving-to-the-gallery). Tried in folders of the tests' own, on Android's emulators (API 29 and 36) and in Chrome.
     Not tried: a real phone's gallery app, an SD card, a real Linux desktop's gallery, Firefox. Left:
     - **A `content://` address** (Android's `pickSaveFile`) for `Picture:save` and `Camera:record`, neither of which takes
       one: a recording would be copied there once it is whole.
