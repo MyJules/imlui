@@ -29,6 +29,10 @@ export namespace imlui::platform {
 [[nodiscard]] std::string replaceFileAtomically(const std::filesystem::path& target, const std::filesystem::path& temp,
                                                 std::string_view bytes);
 
+/// Waits until what was written to `file`, which nobody has open to write any more, is on the disk: "" or why not. For
+/// one written in pieces, before it is renamed or what it was made from is removed.
+[[nodiscard]] std::string flushToDisk(const std::filesystem::path& file);
+
 /// Calls `attempt`, which opens or replaces `file`, until it returns true: on Windows again for about 150 ms in all (it
 /// is the main thread that waits), as a virus scanner, an indexer or another instance of the app may hold the file (or
 /// the new one it is replaced with) for a moment, which keeps others from writing or replacing it. A folder or a
@@ -66,7 +70,41 @@ std::string failure(std::string_view what, const fs::path& p, int code) {
 }
 #endif
 
+#if !defined(_WIN32)
+/// On Apple fsync leaves the data in the drive's cache; F_FULLFSYNC flushes that too.
+bool synced(int fd) {
+#if defined(F_FULLFSYNC)
+    if (::fcntl(fd, F_FULLFSYNC) == 0) return true;
+#endif
+    return ::fsync(fd) == 0;
+}
+#endif
+
 } // namespace
+
+std::string flushToDisk(const fs::path& file) {
+#if defined(_WIN32)
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    DWORD code = ERROR_SUCCESS;
+    const auto opens = [&] {
+        handle = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        code = GetLastError();
+        return handle != INVALID_HANDLE_VALUE;
+    };
+    if (!retryWhileHeld(file, opens)) return failure("can't open", file, code);
+    const bool flushed = FlushFileBuffers(handle);
+    code = GetLastError();
+    CloseHandle(handle);
+    return flushed ? std::string{} : failure("can't flush", file, code);
+#else
+    const int fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return failure("can't open", file, errno);
+    const int code = synced(fd) ? 0 : errno;
+    ::close(fd);
+    return code == 0 ? std::string{} : failure("can't flush", file, code);
+#endif
+}
 
 bool retryWhileHeld([[maybe_unused]] const fs::path& file, const std::function<bool()>& attempt) {
     if (attempt()) return true;
@@ -125,15 +163,8 @@ std::string replaceFileAtomically(const fs::path& target, const fs::path& temp, 
     }
     // Where it can't be (a file system without permissions), all its files have the same.
     if (replaces) static_cast<void>(::fchmod(fd, old.st_mode & 07777));
-    // To the disk before the rename. On Apple fsync leaves the data in the drive's cache; F_FULLFSYNC flushes that too.
-    if (error.empty()) {
-        int synced = -1;
-#if defined(F_FULLFSYNC)
-        synced = ::fcntl(fd, F_FULLFSYNC);
-#endif
-        if (synced != 0) synced = ::fsync(fd);
-        if (synced != 0) error = failure("can't flush", temp, errno);
-    }
+    // To the disk before the rename.
+    if (error.empty() && !synced(fd)) error = failure("can't flush", temp, errno);
     if (::close(fd) != 0 && error.empty()) error = failure("can't write", temp, errno);
     if (error.empty() && std::rename(temp.c_str(), target.c_str()) != 0)
         error = failure("can't replace", target, errno);

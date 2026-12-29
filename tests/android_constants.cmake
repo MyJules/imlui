@@ -23,9 +23,11 @@ file(READ ${SOURCE}/src/wrap/system_appearance.cppm cpp_colors)
 file(READ ${SOURCE}/src/imlui/features/gui/text_input.cppm text_input)
 file(READ ${SOURCE}/src/wrap/permissions.cppm cpp_permissions)
 file(READ ${SOURCE}/src/imlui/features/notifications/platform/android.cpp cpp_notifications)
+file(READ ${SOURCE}/src/imlui/features/gallery/platform/android.cpp cpp_gallery)
 file(READ ${SOURCE}/android/java/org/imlui/ImluiActivity.java java)
 file(READ ${SOURCE}/src/imlui/features/notifications/android/java/org/imlui/notifications/ImluiNotifications.java
      java_notifications)
+file(READ ${SOURCE}/src/imlui/features/gallery/android/java/org/imlui/gallery/ImluiGallery.java java_gallery)
 
 # A number both sides name: `cpp_name = <n>;` in `cpp_text` (from `cpp_file`), `java_name = <n>;` in the activity.
 function(check_number cpp_text cpp_file cpp_name java_name what)
@@ -171,3 +173,36 @@ if(java MATCHES "NotificationManager")
                         "(ImluiNotifications)")
 endif()
 message("notifications: nativeNotificationTapped(String) in both")
+
+# The gallery: the same between src/imlui/features/gallery/platform/android.cpp and ImluiGallery.
+string(REPLACE "\n" "" flat_gallery "${cpp_gallery}")
+string(REGEX REPLACE "Signature =[ \t]+" "Signature = " flat_gallery "${flat_gallery}")
+if(NOT java_gallery MATCHES "public String name\\(\\) {[ \t\r\n]*return \"gallery\";" OR
+   NOT cpp_gallery MATCHES "NewStringUTF\\(\"gallery\"\\)")
+    message(FATAL_ERROR "ImluiGallery.name() isn't the \"gallery\" that the C++ side asks for")
+endif()
+function(check_gallery_method cpp_name result parameters signature)
+    if(NOT cpp_gallery MATCHES "${cpp_name}Method = \"([A-Za-z]+)\";")
+        message(FATAL_ERROR "no ${cpp_name}Method in src/imlui/features/gallery/platform/android.cpp")
+    endif()
+    set(method ${CMAKE_MATCH_1})
+    string(FIND "${flat_gallery}" "${cpp_name}Signature = \"${signature}\";" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "${cpp_name}Signature isn't \"${signature}\", the JNI signature of "
+                            "ImluiGallery.${method}()")
+    endif()
+    if(NOT java_gallery MATCHES "public ${result} ${method}\\(${parameters}\\)")
+        message(FATAL_ERROR "ImluiGallery has no public ${method}() returning ${result} with the parameters the C++ side "
+                            "passes")
+    endif()
+    message("gallery: ${method}() in both")
+endfunction()
+check_gallery_method(androidGalleryInsert String
+                     "${activity_parameter}, boolean [a-z]+, ${string_parameter}, ${string_parameter}"
+                     "(Landroid/app/Activity;ZLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;")
+check_gallery_method(androidGalleryOpen int "${activity_parameter}, ${string_parameter}"
+                     "(Landroid/app/Activity;Ljava/lang/String;)I")
+check_gallery_method(androidGalleryPublish String "${activity_parameter}, ${string_parameter}"
+                     "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;")
+check_gallery_method(androidGalleryDiscard void "${activity_parameter}, ${string_parameter}"
+                     "(Landroid/app/Activity;Ljava/lang/String;)V")

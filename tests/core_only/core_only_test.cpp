@@ -290,6 +290,18 @@ TEST(CoreOnlyTest, FileDialogsAreNotLinked) {
               "");
 }
 
+TEST(CoreOnlyTest, TheGalleryIsNotLinked) {
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    EXPECT_EQ(linkedFeature("gallery"), nullptr);
+    EXPECT_EQ(h.run(R"(
+        local ok, err = pcall(function() return saveToGallery("/a.png") end)
+        assert(not ok and err:find("saveToGallery: the gallery feature isn't linked in this program", 1, true), err)
+        assert(err:find("FEATURES gallery", 1, true), err)
+        assert(ui.native.injectGallery == nil)
+    )"),
+              "");
+}
+
 // Without the markdown feature a Text's `format = "markdown"` is reported once, naming the feature, and the text is
 // drawn as typed.
 TEST(CoreOnlyTest, MarkdownIsNotLinked) {

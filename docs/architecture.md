@@ -2914,7 +2914,7 @@ skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `c
 `table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks), `keyhints`
 (`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi), `video`
 (the `Video` element, moving pictures from C++; it depends on another, `audio`), `camera` (the `Camera` element, on `video`), `microphone` (the `Microphone`
-element, on `audio`) and `recording` (a `Camera` that records, on `camera`); the [roadmap](roadmap.md) lists the next.
+element, on `audio`) `recording` (a `Camera` that records, on `camera`) and `gallery` (`saveToGallery`); the [roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
@@ -4547,6 +4547,33 @@ linked" error.
   - *The ends*: the element's and the service's come through `Recording::end()`. A camera's track that ended stops the recorder by itself, before
     the app knows why: the file waits up to a second for the reason. The microphone's failure is looked for in `going()`; `resize` of the camera's
     `<video>` is `Changed`. After `use(false)` what isn't finished still becomes a download.
+
+### Gallery feature (`src/imlui/features/gallery/`, target `imlui::feature_gallery`)
+
+Linked only by a program that names `gallery` in its `FEATURES`. It depends on no other feature: a `Picture` is, to its Lua part,
+a userdata with `encode()`, and a recording a table with a `path`.
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.gallery` | `saveToGallery(NewItem, Source)`: the future, on the background runner: a file read 1 MiB at a time or the bytes of a picture, into the platform's `ItemWriter`; progress, cancelling, removing a moved file. `kindOf(name)`. `setInjected`, `injectedItems` (UI tests) |
+| `imlui.features.gallery.platform` | What a platform implements: `makeItem(NewItem)`, an `ItemWriter` (`write`, `finish`; destroyed before `finish`, nothing is left), and `moveIn(file, item)`, which may decline: `platform/folders.cpp` (Windows, Linux), `android.cpp`, `web.cpp` |
+| `imlui.features.gallery.user_folders` | `userFolder(kind)`: Windows' known folders, or `user-dirs.dirs`, read by `xdgUserFolder` (tested on every machine) |
+| `imlui.features.gallery.lua_functions` | `native.saveFileToGallery`, `savePictureToGallery` and what checks their arguments; `injectGallery`, `savedToGallery` |
+| `imlui.features.gallery.linked` | The entry, `imlui::gallery::linkedFeature` |
+
+- **Folders**: the name is taken first, by an empty file that only one can create (`std::ios::noreplace`), numbered while
+  it is taken; the contents go to a hidden `.partial` next to it, which is flushed to the disk (`platform::flushToDisk`) and
+  renamed over the empty one. So two apps never get the same name, and a gallery that watches the folder sees no half.
+  `move` renames the file itself where the drive is the same, else it is copied and then removed.
+- **Android**: MediaStore through `org.imlui.gallery.ImluiGallery`: `insert` with `RELATIVE_PATH` and `IS_PENDING`, `open` (the
+  file's descriptor, written from C++), `publish` (no longer pending, and the name Android gave it) or `discard`. The size, the length
+  and what a video says of its date are read by Android itself when it is published. An app that is killed in between
+  leaves a pending item that only it sees, and Android removes after a week. imlui's oldest Android is 10 (API 29), so
+  there is no way for the ones before it (`WRITE_EXTERNAL_STORAGE`, a media scan).
+- **Not built**: a recording written straight into a MediaStore item. The NDK's muxer takes a file descriptor, so it could be; it
+  would save the copy, but the recorder checks and renames its file when it is whole, and the two features would have to
+  know each other.
+- **No test reaches the user's folders**: `IMLUI_GALLERY_DIR` moves them, and the UI test runner turns `injectGallery` on.
 
 ### The tui feature (`src/imlui/features/tui/`, target `imlui::feature_tui`)
 

@@ -50,4 +50,9 @@ imlui_add_web_page(recording "Recording test" FEATURES recording TARGET imlui_we
 add_test(NAME web.recording
          COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/recording/run.mjs
                  $<TARGET_FILE_DIR:imlui_web_recording_page> $<TARGET_FILE_DIR:imlui_web_silent_recording_page>)
-set_tests_properties(web.video web.camera web.microphone web.recording PROPERTIES LABELS web TIMEOUT 300 SKIP_RETURN_CODE 77)
+# saveToGallery(): tests/web/gallery/run.mjs, with a photo of the camera Chrome makes up and a recording of it.
+imlui_add_web_page(gallery "Gallery test" FEATURES gallery recording)
+add_test(NAME web.gallery
+         COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/gallery/run.mjs $<TARGET_FILE_DIR:imlui_web_gallery_page>)
+set_tests_properties(web.video web.camera web.microphone web.recording web.gallery
+                     PROPERTIES LABELS web TIMEOUT 300 SKIP_RETURN_CODE 77)

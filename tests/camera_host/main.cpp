@@ -9,8 +9,12 @@
 //   imlui_camera_host on <seconds> <id> record <path> [sound [microphone]]
 //                                        and records that long to <path>, an .mp4; with `sound` it turns the default
 //                                        microphone on too, or the one of that id (imlui_microphone_host lists them)
+//   ... photo gallery | ... record gallery ...
+//                                        `gallery` as the <path>: into the user's own Pictures or Videos folder, in an
+//                                        album `camera_host` (IMLUI_GALLERY_DIR=<folder>: into that one's instead)
 //
-// For Android it is an app (imlui_camera_host_app), which shows the phone's until it is left.
+// For Android it is an app (imlui_camera_host_app), which shows the phone's until it is left, and
+// saves to the phone's gallery.
 import std;
 import imlui;
 import imlui.embedded.camera_host;
