@@ -25,7 +25,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
 | [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 181 KB over `video` | Windows, Linux, Android, a browser | `video` |
 | [`microphone`](#microphone) | The `Microphone` element, a microphone that is on and how loud it is, and the list of microphones | 99 KB over `audio` | Windows, Linux, Android, a browser | `audio` |
-| [`recording`](#recording) | `camera:record()`: a `Camera`'s picture, with a microphone's sound, to an MP4 file | 171 KB over `camera` | Windows | `camera` |
+| [`recording`](#recording) | `camera:record()`: a `Camera`'s picture, with a microphone's sound, to an MP4 file | 171 KB over `camera` | Windows, Android | `camera` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -64,7 +64,8 @@ picker; Windows' "all of them" is from before.
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
 browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 181 KB to what `video` does (the size probes), on
 Android 156 KB, on the web 84 KB. Nor is `microphone`: on Windows it adds 99 KB to what `audio` does (12 KB of it for a recording's sound), on
-Android 72 KB, on the web 46 KB. Nor is `recording`: on Windows it adds 171 KB to what `camera` does.
+Android 72 KB, on the web 46 KB. Nor is `recording`: on Windows it adds 171 KB to what `camera` does, on
+Android 140 KB.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
@@ -606,10 +607,14 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES recording mic
 - **Without it** `camera:record()` and `camera:stopRecording()` raise "the recording feature isn't linked", with what to
   add, and `camera.recording` and `camera.recordedTime` aren't there: they read as `nil`. The editor knows the four only
   in a program that has the feature.
-- **On Windows so far.** Media Foundation writes H.264 and AAC with the system's own encoders, on the GPU where one does it (the log
+- **On Windows and Android so far.** Media Foundation writes H.264 and AAC with the system's own encoders, on the GPU where one does it (the log
   says which it is). Windows N has none until its user installs the Media Feature Pack. Elsewhere the feature links and
-  `record()` fails with "recording isn't supported on this platform yet": Android, Linux and the web are
+  `record()` fails with "recording isn't supported on this platform yet": Linux and the web are
   [to come](roadmap.md#video-and-camera).
+- **On Android** the device's own H.264 encoder writes it, Android's in software where that one refuses the size (the log
+  says which). Nothing is to be declared but the permissions. A file ends at 4 GB, more than two hours at
+  1280 x 720 and medium quality: the recording ends with it whole (`ended` is `"lost"`, and `message` says why). Tried on
+  emulators only, whose encoders are in software.
 - **A file is whole or not there**: it has another name until it is finished. When the app goes to the background, or ends,
   it waits a moment for that (2 and 5 seconds at most).
 

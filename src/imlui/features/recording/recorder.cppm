@@ -357,6 +357,7 @@ std::expected<void, std::string> RecorderState::record(const std::filesystem::pa
             break;
         }
         if (Done given = writeSound(std::chrono::milliseconds{0}); !given) return given;
+        if (m_encoder->full()) end(EndedBy::Lost, "the file is as large as it can get here");
     }
     if (!m_start) {
         const std::scoped_lock lock{m_mutex};

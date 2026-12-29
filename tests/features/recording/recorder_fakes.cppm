@@ -37,6 +37,7 @@ public:
         std::chrono::milliseconds opens{0};      ///< open() takes this long
         std::chrono::milliseconds perPicture{0}; ///< and each picture
         bool stuck = false;                      ///< a picture() that comes doesn't end until it is false
+        std::size_t fullAfter = 1'000'000;       ///< pictures
     };
 
     Manner manner{};
@@ -145,6 +146,9 @@ public:
         });
         m_file << " finished";
         return {};
+    }
+    [[nodiscard]] bool full() const override {
+        return m_all->with([&](const FakeEncoders& e) { return e.got[m_index].times.size() >= e.manner.fullAfter; });
     }
 
 private:

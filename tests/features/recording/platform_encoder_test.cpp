@@ -365,8 +365,8 @@ TEST_P(PlatformEncoderTest, AFolderThatIsNotThereAndASizeNoEncoderTakesAreErrors
     ASSERT_FALSE(opened);
     EXPECT_EQ(opened.error(), "the file can't be written: no such folder");
     encoder = platformEncoder({.gpu = GetParam()}).value();
-    const auto tiny =
-        encoder->open({.path = m_dir.path() / "b.mp4", .width = 2, .height = 2, .frameRate = 30, .videoBits = 1000000});
-    ASSERT_FALSE(tiny);
-    std::println("{}", tiny.error());
+    const auto huge = encoder->open(
+        {.path = m_dir.path() / "b.mp4", .width = 40000, .height = 40000, .frameRate = 30, .videoBits = 1000000});
+    ASSERT_FALSE(huge);
+    std::println("{}", huge.error());
 }

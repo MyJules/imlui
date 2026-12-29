@@ -42,6 +42,8 @@ public:
     [[nodiscard]] virtual std::expected<void, std::string> sound(std::span<const std::int16_t> samples) = 0;
     /// All is there; the last picture is to be seen until `duration`. Afterwards the file is whole.
     [[nodiscard]] virtual std::expected<void, std::string> finish(double duration) = 0;
+    /// The file gets no larger: the recording ends with what is in it. The few pictures that wait still come.
+    [[nodiscard]] virtual bool full() const { return false; }
 };
 
 } // namespace imlui::recording

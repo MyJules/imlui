@@ -319,6 +319,21 @@ TEST_F(RecorderTest, AMicrophoneThatGoesEndsItWithTheFile) {
     EXPECT_EQ(text(path()), "pictures finished");
 }
 
+TEST_F(RecorderTest, AFullFileEndsItWithTheFile) {
+    encoders->manner.fullAfter = 3;
+    ASSERT_TRUE(start(false));
+    const double first = begin();
+    next(first + pictureStep);
+    EXPECT_TRUE(recording->going());
+    next(first + 2 * pictureStep);
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_FALSE(recording->going());
+    EXPECT_EQ(made->ended, EndedBy::Lost);
+    EXPECT_EQ(made->message, "the file is as large as it can get here");
+    EXPECT_EQ(text(path()), "pictures finished");
+}
+
 TEST_F(RecorderTest, AMicrophoneThatGoesWithTheCameraIsNotTheReason) {
     ASSERT_TRUE(start(true));
     next(begin() + 1);

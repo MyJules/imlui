@@ -3707,7 +3707,7 @@ Column {
 **`record(path, options?)` records a video**, until `stopRecording()`: a future of what became of it. It is part of the
 `recording` [feature](features.md#recording), which brings `camera`: a program has it when its build names `FEATURES
 recording`. Elsewhere `record()` and `stopRecording()` raise "the recording feature isn't linked", and `recording` and
-`recordedTime` are `nil`. **On Windows so far**; on another system it fails with "recording isn't supported on this
+`recordedTime` are `nil`. **On Windows and Android so far**; on another system it fails with "recording isn't supported on this
 platform yet".
 
 ```lua
@@ -3742,6 +3742,8 @@ Column {
   is a full path that ends in `.mp4`, in a folder that is there. While it records, and until the file is whole, it is
   `<path>.partial`; then it takes the name, in place of a file that had it. So there is a file that plays or none, but for
   the partial one of a program that crashed.
+- **On Android** `path` is a file in the app's own folder, `ui.storage.folder() .. "/clip.mp4"`. It takes no `content://`
+  address (what `pickSaveFile` gives there), as a [`Picture`](#a-picture-taken)'s `save` doesn't.
 - **The future's value** is a `RecordedVideo`: `path`, `format` (`"mp4"`), `duration` (seconds), `size` (bytes), `width` and
   `height` (upright), `ended` and `message`. It comes a moment after `stopRecording()`, when the file is finished.
 - **Meanwhile** `recording` is `true`, from the call on, and `recordedTime` counts the seconds that are in it. The preview goes on,
@@ -3766,7 +3768,7 @@ recording ends with it, with a file that plays, and `ended` says why:
 | `"stopped"` | `stopRecording()`. |
 | `"off"` | The camera went off: the element wasn't seen any more or not `active`, the window was minimized, the app went to the background or ended. |
 | `"changed"` | Another `device`, or another size or rate, was set, or the camera changed its pictures' size. |
-| `"lost"` | The camera or the microphone failed or was unplugged. |
+| `"lost"` | The camera or the microphone failed or was unplugged, or the file is as large as it can get (4 GB on Android). |
 
 The future fails only when there is no file: the camera isn't `"running"`, it is recording already, the microphone that was
 asked for is missing, refused or silent, the folder isn't there, the disk is full, or it was stopped before its first
