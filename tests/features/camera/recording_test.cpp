@@ -324,6 +324,37 @@ TEST_F(RecordingTest, AClickIsHeardAsItIsSeen) {
     EXPECT_LE(got.times[seen], heard + 0.055);
 }
 
+TEST_F(RecordingTest, AButtonThatStartsAndStopsIt) { // the example in docs/elements.md
+    run(R"(c = Camera { width = 160, height = 100 }
+           last = state { text = "" }
+           local function clock(seconds) return ("%d:%02d"):format(seconds // 60, math.floor(seconds % 60)) end
+           local record = async(function()
+               local ok, result = pcall(function()
+                   return await(c:record(folder .. "/clip.mp4", { microphone = "default" }))
+               end)
+               if not ok then
+                   last.text = tostring(result)
+               elseif result.ended == "stopped" then
+                   last.text = "Saved " .. result.path
+               else
+                   last.text = "Saved up to where it ended: " .. result.message
+               end
+           end)
+           button = Button { text = function() return c.recording and "Stop " .. clock(c.recordedTime) or "Record" end,
+                             enabled = function() return c.status == "running" end,
+                             onClicked = function() if c.recording then c:stopRecording() else record() end end }
+           root = Column { c, button, Text { text = function() return last.text end } })");
+    ASSERT_TRUE(until("c.status == 'running' and button.enabled() and button.text() == 'Record'"));
+    run("button.onClicked()");
+    ASSERT_TRUE(until("button.text() == 'Stop 0:00' and c.recordedTime > 0"));
+    run("button.onClicked()");
+    ASSERT_TRUE(until("last.text ~= ''"));
+    check("last.text == 'Saved ' .. folder .. '/clip.mp4' and button.text() == 'Record'");
+    run("c = Camera { width = 160, active = false }; root = Column { c }; button.onClicked()");
+    ASSERT_TRUE(until("last.text:find('^Camera:record: the camera is off')"));
+    run("button = nil; last = nil");
+}
+
 // ---- how it ends
 
 TEST_F(RecordingTest, ItEndsWithACameraThatGoesOff) {

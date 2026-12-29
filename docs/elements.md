@@ -3728,10 +3728,10 @@ end)
 
 Column {
     camera,
-    Button { function() return camera.recording and "Stop " .. clock(camera.recordedTime) or "Record" end,
+    Button { text = function() return camera.recording and "Stop " .. clock(camera.recordedTime) or "Record" end,
              enabled = function() return camera.status == "running" end,
              onClicked = function() if camera.recording then camera:stopRecording() else record() end end },
-    Text { function() return last.text end },
+    Text { text = function() return last.text end },
 }
 ```
 
