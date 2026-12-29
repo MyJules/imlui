@@ -1,14 +1,13 @@
--- The app run.mjs drives: `show(element)` puts an element at the window's top left corner, `record(name, options)` records
--- it: `r` is what comes of it, or `failed` why nothing did. All globals, for the code run.mjs sends; `test` is main.cpp's
+-- The app run.mjs drives: `show(camera)` puts a Camera at the window's top left corner, as `c`, `record(name, options)`
+-- records it: `r` is what comes of it, or `failed` why nothing did. All globals, for the code run.mjs sends; `test` is main.cpp's
 -- object.
 ---@diagnostic disable: lowercase-global, undefined-field, duplicate-set-field
 theme { seed = "#006A6A", dark = false }
 
 local shown = state { page = 0, visible = true }
-local element
 
-function show(it)
-    element = it
+function show(camera)
+    c = camera
     shown.page = shown.page + 1
 end
 
@@ -34,7 +33,7 @@ return ApplicationWindow {
         visible = function() return shown.visible end,
         Repeater {
             model = function() return shown.page > 0 and { shown.page } or {} end,
-            delegate = function() return element end,
+            delegate = function() return c end,
         },
     },
 }
