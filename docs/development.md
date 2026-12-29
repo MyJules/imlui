@@ -730,6 +730,10 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     its colors, what a phone says of its cameras and how its planes lie (on every machine), SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
     `Camera` element and `cameras()` with made-up cameras (`fake_camera.cppm`) behind the real threads:
     busy, unplugged, stalled, refused, turned, their photos; [no real one](#a-real-camera)),
+    `imlui_recording_tests` (the same folder, with the `microphone` feature too: the recorder's clock, silence and ends with an encoder that
+    notes what it gets (`recorder_fakes.cppm`), `Camera:record()` with made-up cameras and microphones, and the system's own encoder, whose
+    files the video feature's decoder reads again: length, colors, tone, a click seen and heard, the turn; on the GPU and in
+    software, skipped where there is none),
     `imlui_feature_microphone_tests` (`tests/features/microphone/`: the `Microphone` element and `microphones()` with
     made-up microphones (`fake_microphone.cppm`), the sound a recorder gets, whole and with its times, the clock, and
     miniaudio's null device; [no real one](#a-real-microphone)). A feature
@@ -1036,10 +1040,13 @@ built with the tests and run by none, shows the computer's own:
 build/clang-debug/bin/imlui_camera_host                 # lists the cameras and their formats, none is turned on
 build/clang-debug/bin/imlui_camera_host on 5            # the first one's picture for 5 seconds: its light goes on
 build/clang-debug/bin/imlui_camera_host on 5 default photo C:/shots/me.jpg    # and a photo of it, after a second and a half
+build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4         # and 5 seconds of it as a video
+build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4 sound   # with the default microphone; an id after that: another
 ```
 
 `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
 The photo is two files, a PNG or JPEG by the name's end: `me.jpg` as shown (a webcam's is mirrored) and `me-unmirrored.jpg`.
+A recording ends the program when its file is finished; the log says how long and large it is and whether the GPU encoded it.
 
 For Android it is an app, with a button for each camera and one that takes
 a photo, saved in the same two ways in the app's storage folder (the log says where). An emulator's own cameras are named when it starts, so that it
@@ -1409,7 +1416,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `video.pictures` (the pictures taken that a script holds), `camera.inUse` (the cameras elements use) and `camera.threads` (one per camera that is on, or not done yet, and the one that looks for them), `listModel.listeningStates`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `video.pictures` (the pictures taken that a script holds), `camera.inUse` (the cameras elements use) and `camera.threads` (one per camera that is on, or not done yet, and the one that looks for them), `camera.recordings` (the recordings that go on or whose file isn't finished), `listModel.listeningStates`,
 `saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.propNames`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
 `lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
 store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,

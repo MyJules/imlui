@@ -556,7 +556,12 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
-- **Not there yet:** photos larger than the stream, recordings, zoom, flash and focus ([roadmap](roadmap.md#video-and-camera)).
+- **Recordings** (`record()`) are MP4 files with H.264 and AAC by the system's own encoders, **on Windows so far**: Media
+  Foundation, with the GPU's encoder where there is one (the log says which it is). Windows N has none until its user
+  installs the Media Feature Pack. Sound needs the [`microphone`](#microphone) feature too, `FEATURES camera microphone
+  PERMISSIONS camera microphone`; an app without it records pictures alone.
+- **Not there yet:** recordings on Android, Linux and in a browser, photos larger than the stream, zoom, flash and focus
+  ([roadmap](roadmap.md#video-and-camera)).
 
 ## microphone
 

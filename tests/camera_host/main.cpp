@@ -6,6 +6,9 @@
 //   imlui_camera_host on <seconds> <id> photo <path>
 //                                        and takes a photo ("default" is an id too): <path> as shown, .png or .jpg, and
 //                                        next to it one that isn't mirrored
+//   imlui_camera_host on <seconds> <id> record <path> [sound [microphone]]
+//                                        and records that long to <path>, an .mp4; with `sound` it turns the default
+//                                        microphone on too, or the one of that id (imlui_microphone_host lists them)
 //
 // For Android it is an app (imlui_camera_host_app), which shows the phone's until it is left.
 import std;

@@ -3787,6 +3787,8 @@ watching at all.
 | `imlui.features.audio.files` | A file by its full path, not a resource: `isFullPath(source)` (the one rule, `Video`'s too), `filePath(utf8)`, `readSoundFile(path)` (whole, unless its start is no sound's) |
 | `imlui.features.audio.converter` | `StreamConverter`: a stream's sound, as a system's decoder gives it (`SampleFormat`: 8, 16, 24 or 32 bits, or floats; up to 8 channels, any rate), into the mixer's format piece by piece, without seams. `makeStreamConverter`, null for what it can't take. miniaudio's data converter |
 | `imlui.features.audio.mix_format` | `mixRate` (48 kHz), `mixChannels` (2): the mixer's format, exported by `mixer` too |
+| `imlui.features.audio.capture` | What a recorder takes sound from without knowing the feature that has it: `SoundCapture`, `SoundFeed`, `SoundBlock`, `setSoundCapturer` (the [microphone feature](#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone)'s, as the program starts), `soundCapturer` |
+| `imlui.features.audio.capture_clock` | `captureNow()` and `CaptureClock`: when a device's samples or pictures were taken, on the steady clock |
 | `imlui.features.audio.time_stretch` | `TimeStretch`: sound at another rate with its pitch kept, pulled from a function that gives the input ([how](#a-rate-with-the-pitch-kept)); `heldRate(rate)` (`minRate` 0.25 to `maxRate` 4). Allocates only when made; no locks. Pure C++ |
 | `imlui.features.audio.mixer` | `Mixer`: voices summed into stereo floats at 48 kHz, each with a gain, a pan (balance: the far side drops linearly), a rate (`setRate`: a voice at another than 1 gets a `TimeStretch`, made on the main thread), loop, pause, seek and linear fades (`fade`, `stop` with a fade-out, `fadeIn` at play), a master gain, the sum clamped to [-1, 1]. `render()` runs on the audio thread; the other calls queue a command under a short lock, applied at the next buffer's start. `VoiceState` (atomics: position, playing, paused, gain; the length) is what the main thread reads back. A voice that ends (its source ran out, or a stop's fade finished) is reported once to the ended handler, on the audio thread. `setHeld` keeps it silent without advancing (tests). `Source` (a voice's samples in the mixer's format), `Clip`/`ClipSource` (decoded samples shared by the voices of a sound). Pure C++: the tests render it offline |
 | `imlui.features.audio.service` | The main thread's side: `load(bytes, name, stream)` (decoded at load into the mixer's format, or streamed: the file stays encoded and each voice decodes it on the audio thread; by default sounds over 20 s stream), `play` (a loaded sound, or a `Source` of the caller's: a video's sound), `hasOutput`, `isOffline`, the voice calls, `voiceInfo`, `takeEnded` (posted from the audio thread: `post()` wakes the loop), `outputs` (`id`: imlui's, kept by a device while the program runs; `name`; `isDefault`), `output`/`setOutput`, `takeDevicesChanged` (miniaudio's `rerouted` and `stopped` notifications; a lost device reopens on the default), `watchDevices` (the list read every two seconds, on the main thread, while a Lua handler is live; not on the web), the master gain. The device (`ma_device`, float stereo 48 kHz, miniaudio converting to the device's format; its data callback is the mixer's `render`) opens at the first play; `newState` stops every voice and forgets the sounds, `shutdown` closes the device and the `ma_context`. A browser starts the page's audio suspended and miniaudio resumes it at the first click or tap: the callback doesn't run before, so the voices wait (logged once). On Android the device stops while the app is in the background (SDL's app events) and starts after. For the tests: `setOffline`/`renderOffline` (no device, the test mixes), `followClock` (no device; `takeEnded`, called every frame, mixes what the app's clock moved by: the UI test runner's default) and `useNullBackend` (miniaudio's null backend) |
@@ -3919,6 +3921,8 @@ queue, the presenter, the drawing and the picture taken are what the [`Camera`](
 | `imlui.features.video.frame` | `Frame`: a picture in its producer's memory (`time`, the visible `width` and `height`, `layout`: `Nv12`, `I420`, `I422`, `I444`, `Yuy2`, `Bgra`, `Rgba`; `bits` of a sample, P010 being `Nv12` with 16; up to three `planes` with strides, `color`: `ColorMatrix`, range, `Transfer` and `peak`, `rotation`, `keepAlive`, which holds the memory). `StoredFrame`: one with its pixels, converted to RGBA or with its planes as they were. `rgbaBytes`, `displaySize` (for pixels that aren't square), `hdrPeak` |
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.planes` | The planes a layout has (`planeFormats`), and a frame kept with them: `copyPlanes`, `planesOf` |
+| `imlui.features.video.nv12` | `toNv12(frame, mirrored)`: a frame as an encoder takes it, NV12 at an even size in the colors a player expects of a file (`encodedColor`: BT.601, from 720 rows on BT.709, limited range), without RGB in between |
+| `imlui.features.video.windows_media` | On Windows: Media Foundation, loaded and started once, for the decoder and the camera's encoder |
 | `imlui.features.video.color` | The numbers of the conversion, for the CPU and the shader alike: the matrices, PQ's curve, `ToneCurve`; `pictureShader` and its `shaderConstants(frame)` |
 | `imlui.features.video.picture_shader_code` | `shaders/picture.slang`, compiled: made by the target [`imlui_shaders`](development.md#shaders), not by hand |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
@@ -4308,8 +4312,8 @@ A microphone is asked for by its id (`MicrophoneUse`), a service turns it on onc
 | Module | Purpose |
 |---|---|
 | `imlui.features.microphone.backend` | What a platform implements: `MicrophoneBackend` (`unsupported`, `watch(found)`, `setForeground`, `open(id, sink)` → what turns it off, `shutdown`), `MicrophoneDevice` (`id`, `name`, `isDefault`). No call waits for a device |
-| `imlui.features.microphone.sound_sink` | `SoundSink`: the device's end (`asking`, `starting`, `opened(format, channels, rate, device)`, `samples(bytes, now)`, `failed`; any thread) and the app's (`state()`: `Asking`, `Starting`, `Running`, `Failed` with a `MicrophoneFailure`: `Busy`, `Unplugged`, `Denied`, `Failed`; `takePeak`, `listen`, `close`). Everything becomes the mixer's format by the `StreamConverter`. `SoundReader::read(wait)` gives `SoundBlock`s (`time`, `frame`, `frames`, `samples`) in the `SoundWish`'s format (floats or 16 bits, 1 or 2 channels, 48 kHz), nullopt when none came, or why there won't be more, after all that came before; `cancel()` ends a wait. It holds ten seconds, then leaves out the oldest, which `frame` shows |
-| `imlui.features.microphone.capture_clock` | `captureNow()`, the clock sound is timed on (`steady_clock`), and `CaptureClock`: the time of a sample from how many came and when |
+| `imlui.features.microphone.sound_sink` | `SoundSink`: the device's end (`asking`, `starting`, `opened(format, channels, rate, device)`, `samples(bytes, now)`, `failed`; any thread) and the app's (`state()`: `Asking`, `Starting`, `Running`, `Failed` with a `MicrophoneFailure`: `Busy`, `Unplugged`, `Denied`, `Failed`; `takePeak`, `listen`, `close`). Everything becomes the mixer's format by the `StreamConverter`. `SoundReader::read(wait)` gives audio's `SoundBlock`s (`time`, `frame`, `frames`, `samples`) in the `SoundWish`'s format (floats or 16 bits, 1 or 2 channels, 48 kHz), nullopt when none came, or why there won't be more, after all that came before; `cancel()` ends a wait. It holds ten seconds, then leaves out the oldest, which `frame` shows |
+| `imlui.features.microphone.recorded_microphone` | `captureMicrophone(device)`: a microphone for a recording, permission and all, which `linked.cpp` hands to audio (`setSoundCapturer`) as the program starts |
 | `imlui.features.microphone.microphones` | The service, main thread: `setMicrophoneBackend`, `microphones()`, `microphonesVersion`, `chooseMicrophone(all, wanted, inUse)` (what `device` means), `MicrophoneUse` (`state`, `level`, `listen`, `id`), `setMicrophonesForeground`, `microphonesOn` |
 | `imlui.features.microphone.microphone` | The `Microphone` element: a ticking one that holds a `MicrophoneUse` while it renders, and `microphonePermission()`, the app's one question (`imlui.app.permission_question`, the camera's too) |
 | `imlui.features.microphone.lua_functions` | `native.microphoneDevices`, `microphoneVersion`, and `microphoneNone` for the UI tests |
@@ -4325,6 +4329,10 @@ A microphone is asked for by its id (`MicrophoneUse`), a service turns it on onc
   first picture on; Android's, which is another one per device). A recorder gives a second `CaptureClock` each picture's
   `time` as its `position` and `captureNow()` when it arrived; then both are on the steady clock. In a browser neither
   comes to C++ for a recording: `MediaRecorder` takes the two streams.
+- **The camera doesn't know this feature**: audio has the way between them. `imlui.features.audio.capture`: `SoundCapture` (a
+  microphone being turned on, `state()`, `listen(channels)`), `SoundFeed` (its `SoundBlock`s) and `soundCapturer()`, null in a
+  program without this feature; `imlui.features.audio.capture_clock`: `captureNow()`, the clock sound is timed on
+  (`steady_clock`), and `CaptureClock`: the time of a sample from how many came and when.
 - **miniaudio.cpp** has everything done on one thread of its own (listing, opening and closing block, a Bluetooth headset for
   seconds), and the list read again every two seconds while someone wants it. A device is opened in its own format.
   miniaudio reports a loss as `stopped`; Android's goes over to another microphone by itself (`rerouted`), which counts as
@@ -4359,6 +4367,12 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 | `imlui.features.camera.cameras` | The service: `setBackend`, `devices()`, `devicesVersion()`, `setForeground`, and `CameraUse`, a hold on a camera, which is on while there is one |
 | `imlui.features.camera.permission` | `permission()`: the app's one question for the `camera` permission (`imlui.app.permission_question`, the microphone's too), asked by itself, once |
 | `imlui.features.camera.camera` | The `Camera` element |
+| `imlui.features.camera.recording` | A recording, whoever makes it: `RecordingPlan` (path, quality, sound, `finished`), `Recording` (`end(EndedBy, message)`, `going`, `time`), `RecordedVideo`, `bitRates` |
+| `imlui.features.camera.recording_session` | `RecordingSession`: one from the element's `record()` to its future: waits for the microphone, and for a camera that went off while the user was asked |
+| `imlui.features.camera.recorder` | `startRecording`: a `Recording` of frames in memory, on a thread of its own; a `FrameTap` takes them from the `FrameSink`. `waitForRecordings`, `shutdownRecordings`, `setEncoderMaker` (tests) |
+| `imlui.features.camera.sound_track` | `SoundTrack`: sound without a gap made of blocks with times |
+| `imlui.features.camera.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)` |
+| `imlui.features.camera.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `other_encoder.cpp` ("isn't supported on this platform yet") |
 | `imlui.features.camera.lua_functions` | `native.cameraDevices`, `cameraVersion`, and `cameraNone` for the UI tests' watch mode |
 | `imlui.features.camera.linked` | The entry, `imlui::camera::linkedFeature` |
 | `imlui.features.camera.backends.gui` | The [part for a window](#optional-features): the platform's `Backend` (`platformBackend()`), set when the window opens and taken back when it is gone. `backends/gui/sdl.cpp` for Windows and Linux, `android.cpp`, `web.cpp` for a browser, `other.cpp` ("isn't supported on this platform yet") for the rest |
@@ -4377,6 +4391,31 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   `Stream` from its texture, as `Video` there), so `fillMode` has no part in it. `makePicture` converts, turns and then
   mirrors it on the pool. A camera that is `Running` may not have been drawn yet (`onStatusChanged` comes before the frame's
   rendering): the photo then is of the newest frame in the queue (`FrameQueue::newest`), or in a browser of the texture made for it.
+- **A recording** (`Camera::record`) goes through `CameraUse::record` to the camera's `Stream::record`, which gives a
+  `Recording`. There are two ways to have one.
+  - *Frames in memory* (`FrameStream`): `imlui.features.camera.recorder`. The camera's thread copies each frame as NV12,
+    mirrored if it is to be, into a queue of six, and goes on; a frame that finds it full is left out. The recording's thread takes them from there, reads the
+    microphone's blocks and gives both to the `Encoder`, which may take as long as it likes. The clock is the steady one: a
+    `CaptureClock` of the recording's own puts the camera's times on it, and sound has its own already. The first picture
+    after `open()` is 0. Sound is one unbroken track: a gap of more than 50 ms is silence, a drift of a sound card's clock is a
+    sample more or less in a block, and it is never more than half a second away from the pictures, so that an encoder that holds
+    one stream back for the other isn't stuck.
+  - *A stream that records itself* (a browser's, whose frames never are in C++): its `Stream` has `cannotRecord()` and
+    `record(plan)` of its own and returns its own `Recording`; no recorder and no `Encoder`. It keeps `RecordingPlan`'s promises:
+    `finished` once with a file or a message, nothing left after `cancelled`.
+  - *It ends once*, by whoever says so first (`EndedBy`): the element (stopped, off, another device), the service
+    (`SharedCamera::closeStream`: another format, a failure, the background), the recorder (another size, the sound's
+    end). What waited is still written, then `finish()`, and `<path>.partial` gets its name. After an error the partial file is
+    removed. `Backend::setForeground(false)` waits 2 s for files to be finished, as Android may stop the app afterwards,
+    and the window's end 5 s.
+  - *Media Foundation*: `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` has it take the GPU's encoder; what that refuses is opened
+    again in software. No B pictures: with them Windows' software encoder has the first picture start a frame late, and the
+    file doesn't say so. The turn is the video track's matrix (`MF_MT_VIDEO_ROTATION`), so no pixel is turned.
+  - *Another platform's encoder*: a unit in `platform/` with `platformEncoder()`, chosen in the feature's `CMakeLists.txt`.
+    It says at once, without opening anything, when there is none; `open()` writes to the path it gets (which doesn't end in
+    `.mp4`), at the plan's size, bit rates and `rotation`, 48 kHz sound with one or two channels; a picture's `time` is to come out as it is,
+    beginning at 0, the last seen until `finish(duration)`; what fails says why in words for the user. Its tests are there:
+    `By/PlatformEncoderTest.*` reads its files again with the video feature's decoder.
 - **What fails.** `Busy` and `Unplugged` are tried again every 2 s, all of them when the list of cameras changes. A camera
   that gives no picture for 10 s after it was turned on is an error.
 - **Windows and Linux: SDL's drivers without SDL's camera subsystem.** `external/imlui_sdl_camera.c` includes SDL's
