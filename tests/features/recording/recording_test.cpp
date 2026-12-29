@@ -63,6 +63,7 @@ struct SelfRecorded {
     std::vector<int> sound{}; ///< its stream's number, 0: none
     std::function<void(std::expected<RecordedVideo, std::string>)> finished{};
     std::string ended{};
+    double zoom = 0; ///< the recording's
     bool going = false;
 };
 
@@ -73,6 +74,7 @@ public:
         if (!std::exchange(m_all.going, false)) return;
         m_all.ended = std::format("{} {}", std::to_underlying(why), message);
     }
+    void setZoom(double zoom) override { m_all.zoom = zoom; }
     [[nodiscard]] bool going() const override { return m_all.going; }
     [[nodiscard]] double time() const override { return 1.5; }
 
@@ -100,6 +102,7 @@ public:
                 m_all.paths.push_back(plan.path);
                 m_all.sound.push_back(plan.sound ? plan.sound->state().stream : 0);
                 m_all.finished = std::move(plan.finished);
+                m_all.zoom = plan.zoom;
                 m_all.going = true;
                 return std::make_shared<SelfRecording>(m_all);
             }
@@ -463,6 +466,56 @@ TEST_F(RecordingTest, APhotoCanBeTakenMeanwhile) {
     expectEnded("stopped", "");
 }
 
+TEST_F(RecordingTest, IsZoomedAsItIsShownAndGoesOn) {
+    constexpr int frameGray = 214; // cornerLuma's
+    const auto plug = [&](Abilities abilities, video::Rotation rotation) {
+        FakeCamera camera = recorded("a");
+        camera.framed = true; // its middle half alone has the halves
+        camera.abilities = abilities;
+        camera.rotation = rotation;
+        cameras->plug(std::move(camera));
+    };
+    const auto grays = [&] { return encoders->with([](const FakeEncoders& e) { return e.got.back().grays; }); };
+    const auto untilGray = [&](int gray) {
+        return until([&] { return std::abs(grays().back() - gray) <= 1; }, std::format("{}", gray));
+    };
+    for (const auto& [rotation, mirrored] : {std::pair{video::Rotation::None, false},
+                                             {video::Rotation::None, true},
+                                             {video::Rotation::Clockwise90, false},
+                                             {video::Rotation::Clockwise90, true}}) {
+        SCOPED_TRACE(std::format("{} {}", std::to_underlying(rotation), mirrored));
+        plug({}, rotation);
+        show(std::format("zoom = 3, mirrored = {}", mirrored));
+        recordSome();
+        // On its side the picture's left is up: mirrored upright it is the same rows from below.
+        const int corner = mirrored && rotation == video::Rotation::None ? rightGray : leftGray;
+        EXPECT_NEAR(grays()[0], corner, 1); // from the first picture on
+        run("c.zoom = 1");
+        ASSERT_TRUE(untilGray(frameGray));
+        run("c.zoom = 2.5");
+        ASSERT_TRUE(untilGray(corner));
+        check("c.recording");
+        run("c:stopRecording()");
+        expectEnded("stopped", "");
+        cameras->with("a", [](const FakeCamera& c) { EXPECT_EQ(c.opened, 1); });
+        run("root = Column {}; c = nil; collectgarbage()");
+        ASSERT_TRUE(until([&] { return cameras->on("a") == 0; }, "off"));
+    }
+    // A camera that zooms by itself: its pictures are what they are.
+    plug({.maxZoom = 8, .light = true, .focus = true}, video::Rotation::None);
+    show("zoom = 3");
+    recordSome();
+    run("c.zoom = 6; c.torch = true; assert(c:focusAt(80, 60))");
+    frames(5);
+    run("c:capture { flash = 'on' }:next(function() lit = true end)");
+    ASSERT_TRUE(until("lit"));
+    check("c.recording");
+    run("c:stopRecording()");
+    expectEnded("stopped", "");
+    EXPECT_NEAR(grays()[0], frameGray, 1);
+    cameras->with("a", [](const FakeCamera& c) { EXPECT_EQ(c.opened, 1); });
+}
+
 TEST_F(RecordingTest, TwoElementsRecordOneCamera) {
     show();
     run("other = Camera { width = 160, mirrored = true }; root = Column { c, other }");
@@ -625,9 +678,12 @@ TEST_F(RecordingTest, WithThePlatformsEncoderAFileThatPlays) {
 TEST_F(RecordingTest, AStreamMayRecordItself) {
     setBackend(std::make_unique<SelfRecordingBackend>(browser));
     microphones->with("m", [](FakeMicrophone& m) { m.stream = 7; });
-    show();
+    show("zoom = 1.5");
     record();
+    EXPECT_EQ(browser.zoom, 1.5);
+    run("c.zoom = 3");
     frames(2);
+    EXPECT_EQ(browser.zoom, 3);
     check("c.recording and c.recordedTime == 1.5");
     ASSERT_EQ(browser.paths.size(), 1u);
     run("c:stopRecording()");

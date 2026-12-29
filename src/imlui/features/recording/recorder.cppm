@@ -116,10 +116,13 @@ public:
     RecorderState(RecordingPlan plan, double frameRate, std::unique_ptr<Encoder> encoder,
                   std::shared_ptr<audio::SoundFeed> feed, int channels)
         : m_plan{std::move(plan)}, m_frameRate{frameRate > 0 ? frameRate : guessedRate}, m_encoder{std::move(encoder)},
-          m_feed{std::move(feed)}, m_channels{channels} {}
+          m_feed{std::move(feed)}, m_channels{channels} {
+        m_zoom = m_plan.zoom;
+    }
 
     // ---- any thread
     void end(EndedBy why, std::string message);
+    void setZoom(double zoom) { m_zoom = zoom; }
     [[nodiscard]] bool going() const { return !m_over; }
     [[nodiscard]] double time() const { return m_time; }
     [[nodiscard]] const std::string& path() const { return m_plan.path; }
@@ -164,10 +167,12 @@ private:
 
     std::atomic<bool> m_over = false; ///< set under it
     std::atomic<double> m_time = 0;
+    std::atomic<double> m_zoom = 1; ///< Recording::setZoom()'s
 
     // The camera's thread alone.
     audio::CaptureClock m_clock;
-    double m_missing = 0; ///< what the camera's clock left out so far
+    double m_missing = 0;              ///< what the camera's clock left out so far
+    std::vector<std::uint8_t> m_whole; ///< the pixels of a picture before it was zoomed
 
     // The recording's.
     std::unique_ptr<Encoder> m_encoder;
@@ -224,8 +229,15 @@ bool RecorderState::frame(const video::Frame& frame, double now) {
     // The file has one turn, the first picture's: a phone turned since is seen turned, and mirrored the same way.
     video::Frame asFirst = frame;
     asFirst.rotation = m_kind->rotation;
-    std::optional<video::StoredFrame> picture = toNv12(asFirst, m_plan.mirrored, std::move(pixels));
+    const double zoom = m_zoom;
+    std::optional<video::StoredFrame> picture =
+        toNv12(asFirst, m_plan.mirrored, std::move(zoom > 1 ? m_whole : pixels));
     if (!picture) return true; // a damaged one
+    if (zoom > 1) {
+        video::StoredFrame zoomed = zoomedNv12(*picture, zoom, std::move(pixels));
+        m_whole = std::move(picture->pixels);
+        picture = std::move(zoomed);
+    }
     picture->time = time;
     {
         const std::scoped_lock lock{m_mutex};
@@ -465,6 +477,7 @@ public:
     explicit FrameRecording(std::shared_ptr<RecorderState> state) : m_state{std::move(state)} {}
     ~FrameRecording() override { m_state->end(EndedBy::Off, "nobody records any more"); }
     void end(EndedBy why, std::string message) override { m_state->end(why, std::move(message)); }
+    void setZoom(double zoom) override { m_state->setZoom(zoom); }
     [[nodiscard]] bool going() const override { return m_state->going(); }
     [[nodiscard]] double time() const override { return m_state->time(); }
 

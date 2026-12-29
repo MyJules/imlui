@@ -41,6 +41,7 @@ struct RecordedVideo {
 struct RecordingPlan {
     std::string path{}; ///< UTF-8, ends in .mp4
     bool mirrored = false;
+    double zoom = 1; ///< Recording::setZoom()'s, as it begins
     QualityChoice quality = Quality::Medium;
     /// The microphone, which is Running; null: no sound. The recording lets go of it.
     std::shared_ptr<audio::SoundCapture> sound{};
@@ -62,6 +63,9 @@ public:
 
     /// Nothing more goes into it. The first call counts, or the end it found itself.
     virtual void end(EndedBy why, std::string message) = 0;
+    /// From now on the middle of the pictures alone, 1 / zoom of each side, in the size of the whole: what the camera
+    /// doesn't zoom by itself.
+    virtual void setZoom(double zoom) = 0;
     /// It hasn't ended. A change asks for a frame.
     [[nodiscard]] virtual bool going() const = 0;
     /// Seconds recorded so far; 0 until the first picture is in it.
@@ -86,6 +90,7 @@ struct RecordedStream {
     int width = 0;
     int height = 0;
     double frameRate = 0; ///< 0: the camera doesn't say
+    bool zooms = false;   ///< the camera does by itself: Recording::setZoom() stays 1
 };
 /// What has the system record such a stream.
 struct StreamRecorder {

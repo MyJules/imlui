@@ -37,6 +37,17 @@ void setBackend(std::unique_ptr<Backend> backend);
 void setForeground(bool foreground);
 [[nodiscard]] bool foreground();
 
+/// How far a camera zooms: by itself, or as a part of its picture, up to mostCrop.
+struct ZoomLimits {
+    double min = 1;
+    double max = 1;
+};
+/// The most a picture is enlarged where the camera doesn't zoom: of 1280 x 720 it still shows 320 x 180.
+inline constexpr double mostCrop = 4;
+[[nodiscard]] ZoomLimits zoomLimits(const Abilities& abilities);
+/// How long (seconds) a camera stays focused on a point before it focuses by itself again.
+inline constexpr double focusStays = 5;
+
 struct SharedCamera;
 
 /// A hold on a camera, which is on while there is one.
@@ -54,6 +65,15 @@ public:
     [[nodiscard]] video::MovingPicture present(int maxTextureSize);
     /// Stream::capture().
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const;
+    /// How far this use zooms, within zoomLimits(), and whether it wants the camera's light. Of several uses the camera
+    /// itself zooms as far as the one that sees the most; its light is on while one wants it.
+    void want(double zoom, bool light);
+    /// What is left of the zoom, as the camera doesn't do it: at least 1. Of its pictures the middle is to be shown, 1
+    /// / crop() of each side.
+    [[nodiscard]] double crop() const;
+    /// Has the camera focus, and measure the light, on a point of its picture, upright and not mirrored, for
+    /// focusStays.
+    void focusAt(PicturePoint point);
     /// What gives its pictures now, for who records them; null while nothing does.
     [[nodiscard]] Stream* stream() const;
     /// `recording`, of stream(), is ended with it: when the camera goes off, fails, or is turned on again for another
@@ -67,6 +87,8 @@ private:
 
     SharedCamera* m_camera; ///< there while somebody uses it
     Wish m_wish;
+    double m_zoom = 1;
+    bool m_light = false;
 };
 
 /// The cameras that are on.
@@ -96,6 +118,9 @@ struct SharedCamera {
     double openedAt = 0;
     int presentedIn = -1; ///< ImGui's frame that `picture` is of
     video::MovingPicture picture;
+    Abilities abilities;   ///< of the stream, once it is Running
+    Controls controls;     ///< as the stream was told last
+    double focusUntil = 0; ///< app clock
 
     ~SharedCamera() { closeStream(EndedBy::Off, "the camera was turned off"); }
 
@@ -110,6 +135,9 @@ struct SharedCamera {
     /// Whether the two wishes mean another format of this camera.
     [[nodiscard]] bool differ(const Wish& a, const Wish& b) const;
     static const Wish& wishOf(const CameraUse& use) { return use.m_wish; }
+    /// Tells the stream what its users want now.
+    void steer();
+    void steer(Controls wanted);
 };
 
 namespace {
@@ -161,6 +189,8 @@ void SharedCamera::open() {
     closeStream(EndedBy::Changed, "the camera was turned on again for another size or rate");
     opened = wishOf(*users.front());
     openedAt = clockTime();
+    abilities = {};
+    controls = {};
     stream = cameras().backend->open(device, opened);
     requestFrame();
 }
@@ -170,6 +200,26 @@ void SharedCamera::follow() {
     if (!cameras().backend) return fail({.problem = Problem::Unplugged, .message = "there is no camera"});
     if (!cameras().foreground) return;
     if (!stream || differ(wishOf(*users.front()), opened)) open();
+}
+
+void SharedCamera::steer() {
+    if (!stream || users.empty()) return;
+    Controls wanted = controls;
+    wanted.zoom = std::ranges::min(users, {}, &CameraUse::m_zoom)->m_zoom;
+    wanted.light = std::ranges::any_of(users, &CameraUse::m_light);
+    if (const double left = focusUntil - clockTime(); wanted.focus && left > 0)
+        requestFrameAfter(left);
+    else
+        wanted.focus.reset();
+    steer(wanted);
+}
+
+void SharedCamera::steer(Controls wanted) {
+    wanted.zoom = std::clamp(wanted.zoom, abilities.minZoom, abilities.maxZoom);
+    wanted.light = wanted.light && abilities.light;
+    if (wanted == controls) return;
+    controls = wanted;
+    stream->control(controls);
 }
 
 CameraUse::CameraUse(const Device& device, const Wish& wish) : m_camera{nullptr}, m_wish{wish} {
@@ -191,10 +241,12 @@ CameraUse::CameraUse(const Device& device, const Wish& wish) : m_camera{nullptr}
 
 CameraUse::~CameraUse() {
     std::erase(m_camera->users, this);
-    if (m_camera->users.empty())
+    if (m_camera->users.empty()) {
         std::erase_if(cameras().inUse, [this](const auto& c) { return c.get() == m_camera; });
-    else
+    } else {
         m_camera->follow();
+        m_camera->steer();
+    }
 }
 
 void CameraUse::setWish(const Wish& wish) {
@@ -216,6 +268,10 @@ Stream::State CameraUse::state() const {
         else
             requestFrameAfter(left);
     }
+    if (camera.stream && state.status == Stream::Status::Running) {
+        camera.abilities = state.abilities;
+        camera.steer(); // what was wanted before it ran, and a focus whose time is over
+    }
     if (camera.failure) state = {.status = Stream::Status::Failed, .failure = *camera.failure};
     return state;
 }
@@ -234,6 +290,30 @@ video::MovingPicture CameraUse::present(int maxTextureSize) {
 std::expected<video::ShownPicture, std::string> CameraUse::capture() const {
     if (!m_camera->stream) return std::unexpected{std::string{video::noPictureYet}};
     return m_camera->stream->capture();
+}
+
+ZoomLimits zoomLimits(const Abilities& abilities) {
+    return {.min = std::min(abilities.minZoom, 1.0), .max = abilities.maxZoom > 1 ? abilities.maxZoom : mostCrop};
+}
+
+void CameraUse::want(double zoom, bool light) {
+    const ZoomLimits limits = zoomLimits(m_camera->abilities);
+    m_zoom = std::clamp(zoom, limits.min, limits.max);
+    m_light = light;
+    m_camera->steer();
+}
+
+double CameraUse::crop() const { return std::max(m_zoom / m_camera->controls.zoom, 1.0); }
+
+void CameraUse::focusAt(PicturePoint point) {
+    SharedCamera& camera = *m_camera;
+    if (!camera.stream || !camera.abilities.focus) return;
+    camera.focusUntil = clockTime() + focusStays;
+    Controls wanted = camera.controls;
+    wanted.focus = point;
+    ++wanted.focusing;
+    camera.steer(wanted);
+    requestFrameAfter(focusStays);
 }
 
 Stream* CameraUse::stream() const { return m_camera->stream.get(); }

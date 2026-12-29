@@ -26,6 +26,11 @@ export namespace imlui::recording {
 [[nodiscard]] std::optional<video::StoredFrame> toNv12(const video::Frame& frame, bool mirrored,
                                                        std::vector<std::uint8_t> pixels = {});
 
+/// The middle of `picture` (toNv12()'s) alone, 1 / zoom of each side, in the size of the whole. `pixels` as there. As
+/// it is the middle, it is the same however the picture is turned or mirrored.
+[[nodiscard]] video::StoredFrame zoomedNv12(const video::StoredFrame& picture, double zoom,
+                                            std::vector<std::uint8_t> pixels = {});
+
 } // namespace imlui::recording
 
 module :private;
@@ -197,7 +202,65 @@ void reversePairs(std::uint8_t* chroma, std::size_t width) {
     }
 }
 
+/// Where the samples of a zoomed row or column are: between which two, and how much of the second (of 256).
+struct ZoomStep {
+    std::size_t first = 0;
+    std::size_t next = 0;
+    std::int32_t share = 0;
+};
+std::vector<ZoomStep> zoomSteps(std::size_t count, double zoom) {
+    std::vector<ZoomStep> steps(count);
+    const double size = static_cast<double>(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const double at = std::clamp(size / 2 + (static_cast<double>(i) + 0.5 - size / 2) / zoom - 0.5, 0.0, size - 1);
+        const auto first = static_cast<std::size_t>(at);
+        steps[i] = {.first = first,
+                    .next = std::min(first + 1, count - 1),
+                    .share = static_cast<std::int32_t>((at - static_cast<double>(first)) * 256)};
+    }
+    return steps;
+}
+
+/// A plane of `width` x `height` samples of `Each` bytes, zoomed.
+template <std::size_t Each>
+void zoomPlane(const std::uint8_t* in, std::size_t width, std::size_t height, double zoom, std::uint8_t* out) {
+    const std::vector<ZoomStep> across = zoomSteps(width, zoom);
+    const std::vector<ZoomStep> down = zoomSteps(height, zoom);
+    const std::size_t row = width * Each;
+    const std::size_t from = across.front().first * Each;
+    const std::size_t to = (across.back().next + 1) * Each;
+    std::vector<std::int32_t> mixed(row); // the two rows it is between, as one
+    for (const ZoomStep& y : down) {
+        const std::uint8_t* const upper = in + y.first * row;
+        const std::uint8_t* const lower = in + y.next * row;
+        for (std::size_t x = from; x < to; ++x)
+            mixed[x] = upper[x] * (256 - y.share) + lower[x] * y.share;
+        for (const ZoomStep& x : across)
+            for (std::size_t c = 0; c < Each; ++c)
+                *out++ = static_cast<std::uint8_t>(
+                    (mixed[x.first * Each + c] * (256 - x.share) + mixed[x.next * Each + c] * x.share + (1 << 15)) >>
+                    16);
+    }
+}
+
 } // namespace
+
+StoredFrame zoomedNv12(const StoredFrame& picture, double zoom, std::vector<std::uint8_t> pixels) {
+    StoredFrame made{.time = picture.time,
+                     .width = picture.width,
+                     .height = picture.height,
+                     .layout = picture.layout,
+                     .rotation = picture.rotation,
+                     .pixels = std::move(pixels)};
+    made.color = picture.color;
+    made.pixels.resize(picture.pixels.size());
+    const auto width = static_cast<std::size_t>(picture.width);
+    const auto height = static_cast<std::size_t>(picture.height);
+    zoomPlane<1>(picture.pixels.data(), width, height, zoom, made.pixels.data());
+    zoomPlane<2>(picture.pixels.data() + width * height, width / 2, height / 2, zoom,
+                 made.pixels.data() + width * height);
+    return made;
+}
 
 std::optional<StoredFrame> toNv12(const Frame& frame, bool mirrored, std::vector<std::uint8_t> pixels) {
     StoredFrame made{.time = frame.time,

@@ -158,8 +158,8 @@ protected:
         run("print('status: ' .. tostring(c and c.status))");
         return ::testing::AssertionFailure() << "never: " << what;
     }
-    ::testing::AssertionResult until(std::string_view condition) {
-        return until([&] { return holds(condition); }, condition);
+    ::testing::AssertionResult until(std::string_view condition, int most = 1000) {
+        return until([&] { return holds(condition); }, condition, most);
     }
     ::testing::AssertionResult untilOff(const std::string& id) {
         return until([&] { return fake->on(id) == 0; }, id + " off");
@@ -1080,3 +1080,351 @@ TEST_F(CameraTest, WithoutABackendThereAreNone) {
 }
 
 TEST_F(CameraTest, IsAFeature) { check("table.concat(features(), ' '):find('camera')"); }
+
+// ---- zoom, light and focus
+
+TEST_F(CameraTest, ZoomIsTheMiddleOfThePictureWhereTheCameraHasNone) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
+    camera.framed = true;
+    fake->plug(std::move(camera));
+    run(R"(c = Camera { width = 160, onZoomChanged = function(self, z) told[#told + 1] = z end }
+           root = Column { c })");
+    check("c.zoom == 1 and c.minZoom == 1 and c.maxZoom == 1 and not c.hasTorch and not c.canFocus");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    check("c.minZoom == 1 and c.maxZoom == 4");
+    frames(2);
+    EXPECT_NEAR(red(35, 60), cornerLuma, 3); // the frame is a quarter of each side
+    EXPECT_NEAR(red(50, 60), leftLuma, 3);
+    run("c.zoom = 1.5"); // an eighth now
+    frames(2);
+    EXPECT_NEAR(red(15, 60), cornerLuma, 3);
+    EXPECT_NEAR(red(26, 60), leftLuma, 3);
+    EXPECT_NEAR(red(134, 60), rightLuma, 3);
+    EXPECT_NEAR(red(145, 60), cornerLuma, 3);
+    EXPECT_NEAR(red(50, 11), cornerLuma, 3);
+    EXPECT_NEAR(red(50, 20), leftLuma, 3);
+    run("c.zoom = 2.5");
+    frames(2);
+    EXPECT_NEAR(red(2, 2), leftLuma, 3); // out of sight
+    run("c.mirrored = true");
+    frames(2);
+    EXPECT_NEAR(red(2, 2), rightLuma, 3);
+    run("told = {}; c.zoom = 99");
+    frames(2);
+    check("c.zoom == 4 and #told >= 1 and told[#told] == 4");
+    run("c.zoom = 0.2");
+    frames(2);
+    check("c.zoom == 1");
+    run("c.zoom = 0/0");
+    frames(2);
+    check("c.zoom == 1");
+    fake->with("a", [](const FakeCamera& f) {
+        EXPECT_TRUE(f.told.empty()); // it can nothing, so it was told nothing
+        EXPECT_EQ(f.opened, 1);
+    });
+}
+
+TEST_F(CameraTest, APhotoIsZoomedAsThePictureIsHoweverItIsTurned) {
+    for (const video::Rotation rotation : {video::Rotation::None, video::Rotation::Clockwise90,
+                                           video::Rotation::Clockwise180, video::Rotation::Clockwise270}) {
+        for (const bool mirrored : {false, true}) {
+            SCOPED_TRACE(std::format("{} {}", std::to_underlying(rotation), mirrored));
+            FakeCamera camera = small("a", Facing::Back);
+            camera.device.formats = {{.width = 64, .height = 64, .frameRate = 30}};
+            camera.framed = true;
+            camera.rotation = rotation;
+            fake->plug(std::move(camera));
+            run(std::format("c = Camera {{ width = 160, zoom = 1.6, mirrored = {} }}; root = Column {{ c }}",
+                            mirrored));
+            ASSERT_TRUE(until("c.status == 'running'"));
+            frames(2);
+            capture();
+            ASSERT_TRUE(until("got or failed"));
+            const DecodedImage taken = photo();
+            ASSERT_EQ(taken.width, 64);
+            ASSERT_EQ(taken.height, 64);
+            // The frame, a quarter of each side, is a tenth of it now: 6.4 pixels. Each place is as on screen.
+            for (const auto& [x, y] : std::initializer_list<std::pair<int, int>>{
+                     {3, 32}, {60, 32}, {32, 3}, {32, 60}, {12, 14}, {51, 14}, {12, 49}, {51, 49}}) {
+                const int gray = taken.rgba[static_cast<std::size_t>(y * 64 + x) * 4];
+                EXPECT_NEAR(gray, red((static_cast<float>(x) + 0.5f) * 2.5f, (static_cast<float>(y) + 0.5f) * 2.5f), 3)
+                    << x << ", " << y;
+                const bool framed = x < 6 || x > 57 || y < 6 || y > 57;
+                EXPECT_EQ(std::abs(gray - cornerLuma) <= 3, framed) << x << ", " << y;
+            }
+            run("root = Column {}; c = nil; collectgarbage()");
+            ASSERT_TRUE(untilOff("a"));
+        }
+    }
+}
+
+TEST_F(CameraTest, ACameraThatZoomsDoesItItselfAndIsNotTurnedOnAgain) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
+    camera.framed = true;
+    camera.abilities = {.minZoom = 0.5, .maxZoom = 8};
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, zoom = 6 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    check("c.zoom == 6 and c.minZoom == 0.5 and c.maxZoom == 8");
+    for (const double zoom : {2.0, 0.6, 0.1, 20.0}) {
+        run(std::format("c.zoom = {}", zoom));
+        frames(2);
+    }
+    check("c.zoom == 8");
+    EXPECT_NEAR(red(35, 60), cornerLuma, 3); // as the camera gives it: this one doesn't really
+    fake->with("a", [](const FakeCamera& f) {
+        std::vector<double> zooms;
+        for (const Controls& told : f.told)
+            zooms.push_back(told.zoom);
+        EXPECT_EQ(zooms, (std::vector{6.0, 2.0, 0.6, 0.5, 8.0}));
+        EXPECT_EQ(f.opened, 1);
+    });
+}
+
+TEST_F(CameraTest, SeveralOfOneCameraEachHaveTheirZoom) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
+    camera.framed = true;
+    camera.abilities = {.maxZoom = 8, .light = true};
+    camera.litAfter = 1'000'000;
+    fake->plug(std::move(camera));
+    run(R"(c = Camera { width = 160, zoom = 6 }
+           d = Camera { width = 160, zoom = 2, torch = true }
+           root = Column { spacing = 0, c, d })");
+    ASSERT_TRUE(until("c.status == 'running' and d.status == 'running'"));
+    frames(3);
+    const auto last = [](const FakeCamera& f) { return f.told.back(); };
+    EXPECT_EQ(fake->with("a", last), (Controls{.zoom = 2, .light = true})); // the one that sees the most
+    EXPECT_NEAR(red(2, 2), leftLuma, 3);                                    // the first has three times more
+    EXPECT_NEAR(red(35, 120 + 60), cornerLuma, 3);                          // the second nothing
+    run("root = Column { c }; d = nil; collectgarbage()");
+    frames(5);
+    EXPECT_EQ(fake->with("a", last), (Controls{.zoom = 6}));
+    frames(2);
+    EXPECT_NEAR(red(35, 60), cornerLuma, 3);
+}
+
+TEST_F(CameraTest, WhatACameraCanIsToldAndFollowsTheDevice) {
+    FakeCamera back = small("back", Facing::Back);
+    back.abilities = {.minZoom = 0.5, .maxZoom = 10, .light = true, .focus = true};
+    fake->plug(std::move(back));
+    fake->plug(small("front", Facing::Front));
+    run(R"(c = Camera { "back", width = 160, zoom = 7, torch = true }
+           root = Column { c })");
+    ASSERT_TRUE(until("c.status == 'running' and c.canFocus"));
+    check("c.minZoom == 0.5 and c.maxZoom == 10 and c.hasTorch and c.zoom == 7");
+    run("c.active = false");
+    ASSERT_TRUE(until("c.status == 'off'"));
+    check("c.maxZoom == 10 and c.hasTorch"); // still: a slider doesn't jump
+    run("c.active = true; c.device = 'front'");
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'front'"));
+    check("c.minZoom == 1 and c.maxZoom == 4 and c.zoom == 4 and not c.hasTorch and not c.canFocus");
+    check("c.torch and not c:focusAt(80, 60)"); // no error, and nothing is told a camera without
+    fake->with("front", [](const FakeCamera& f) { EXPECT_TRUE(f.told.empty()); });
+    run("c.device = 'back'");
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'back' and c.hasTorch"));
+    frames(2);
+    EXPECT_EQ(fake->with("back", [](const FakeCamera& f) { return f.told.back(); }),
+              (Controls{.zoom = 4, .light = true}));
+}
+
+TEST_F(CameraTest, AZoomBoundToAStateIsWrittenBackWithinTheLimits) {
+    fake->plug(small("a"));
+    run(R"(s = state { zoom = 9 }
+           c = Camera { width = 160, zoom = bind(s, "zoom") }
+           root = Column { c })");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    frames(2);
+    check("s.zoom == 4");
+    run("s.zoom = 2; zoomed = nil; c.onZoomChanged = function(self, z) zoomed = z end");
+    frames(2);
+    check("s.zoom == 2 and zoomed == nil"); // within them it is the app's
+}
+
+TEST_F(CameraTest, TheTorchIsOnWithTheCamera) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities.light = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("c.torch = true");
+    frames(2);
+    run("c.torch = false");
+    frames(2);
+    fake->with("a", [](const FakeCamera& f) {
+        EXPECT_EQ(f.told, (std::vector<Controls>{{.light = true}, {.light = false}}));
+        EXPECT_EQ(f.opened, 1);
+    });
+}
+
+TEST_F(CameraTest, AFlashIsTheLightOnUntilThePhotoIsLit) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities.light = true;
+    camera.litAfter = 20;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    const auto told = [&] { return fake->with("a", [](const FakeCamera& f) { return f.told; }); };
+    capture("{ flash = 'auto' }"); // light enough
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {leftLuma, rightLuma, leftLuma, rightLuma});
+    EXPECT_TRUE(told().empty());
+    capture("{ flash = 'on' }");
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {cornerLuma, cornerLuma, cornerLuma, cornerLuma}); // it is all bright once lit
+    frames(2);
+    EXPECT_EQ(told(), (std::vector<Controls>{{.light = true}, {.light = false}}));
+    fake->with("a", [](FakeCamera& f) { f.dark = true; });
+    frames(20);
+    capture("{ flash = 'auto' }");
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {cornerLuma, cornerLuma, cornerLuma, cornerLuma});
+    frames(2);
+    EXPECT_EQ(told().size(), 4u);
+    // The torch stays on after it.
+    run("c.torch = true");
+    capture("{ flash = 'on' }");
+    ASSERT_TRUE(until("got or failed"));
+    frames(3);
+    EXPECT_TRUE(told().back().light);
+}
+
+TEST_F(CameraTest, AFlashThatIsNotWaitedFor) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities.light = true;
+    camera.litAfter = 1'000'000;
+    fake->plug(std::move(camera));
+    fake->plug(small("b"));
+    run("c = Camera { 'a', width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    const auto light = [](const FakeCamera& f) { return !f.told.empty() && f.told.back().light; };
+    // It goes off meanwhile.
+    capture("{ flash = 'on' }");
+    frames(3);
+    EXPECT_TRUE(fake->with("a", light));
+    run("c.active = false");
+    ASSERT_TRUE(until("failed or got"));
+    check("failed == 'Camera:capture: the camera is off (active = false)'");
+    // The one who asked gives up: the light doesn't stay on.
+    run("c.active = true");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("waited = c:capture { flash = 'on' }");
+    frames(3);
+    EXPECT_TRUE(fake->with("a", light));
+    run("waited:cancel()");
+    frames(3);
+    EXPECT_FALSE(fake->with("a", light));
+    // A light that never settles.
+    capture("{ flash = 'on' }");
+    frames(5);
+    check("not got and not failed");
+    m_h.advanceTime(3);
+    ASSERT_TRUE(until("got or failed"));
+    check("got and not failed");
+    // None: the photo comes at once.
+    run("c.device = 'b'");
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'b'"));
+    capture("{ flash = 'on' }");
+    ASSERT_TRUE(until("got or failed"));
+    check("got and not failed");
+    fake->with("b", [](const FakeCamera& f) { EXPECT_TRUE(f.told.empty()); });
+}
+
+TEST_F(CameraTest, FocusesWhereTheElementIsTapped) {
+    struct Case {
+        video::Rotation rotation;
+        std::string_view props;
+        float x, y;     ///< the tap
+        float atX, atY; ///< on the picture as the camera gives it
+    };
+    // 64 x 48 pictures; the element is 160 x 120 unless it says so.
+    for (const Case& c : std::initializer_list<Case>{
+             {video::Rotation::None, "width = 160, mirrored = false", 40, 90, 0.25f, 0.75f},
+             {video::Rotation::None, "width = 160, mirrored = true", 40, 90, 0.75f, 0.75f},
+             {video::Rotation::None, "width = 160, mirrored = false, zoom = 2", 40, 90, 0.375f, 0.625f},
+             {video::Rotation::None, "width = 160, mirrored = true, zoom = 2", 40, 90, 0.625f, 0.625f},
+             // 40 dp above and below it are empty; 160 of its 320 dp are cut off.
+             {video::Rotation::None, "width = 160, height = 200, mirrored = false", 40, 130, 0.25f, 0.75f},
+             {video::Rotation::None, "width = 160, height = 240, mirrored = false, fillMode = 'crop'", 0, 60, 0.25f,
+              0.25f},
+             // Upright 48 x 64: a turned phone's.
+             {video::Rotation::Clockwise90, "width = 120, mirrored = false", 30, 40, 0.25f, 0.75f},
+             {video::Rotation::Clockwise90, "width = 120, mirrored = true", 30, 40, 0.25f, 0.25f},
+             {video::Rotation::Clockwise180, "width = 160, mirrored = false", 40, 30, 0.75f, 0.75f},
+             {video::Rotation::Clockwise270, "width = 120, mirrored = false", 30, 40, 0.75f, 0.25f},
+         }) {
+        SCOPED_TRACE(std::format("{} {}", c.props, std::to_underlying(c.rotation)));
+        FakeCamera camera = small("a", Facing::Back);
+        camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
+        camera.rotation = c.rotation;
+        camera.abilities.focus = true;
+        fake->plug(std::move(camera));
+        run(std::format("c = Camera {{ {} }}; root = Column {{ c }}", c.props));
+        ASSERT_TRUE(until("c.status == 'running' and c.canFocus"));
+        frames(2);
+        check(std::format("c:focusAt({}, {}) == true", c.x, c.y));
+        const std::optional<PicturePoint> at =
+            fake->with("a", [](const FakeCamera& f) { return f.told.empty() ? std::nullopt : f.told.back().focus; });
+        ASSERT_TRUE(at);
+        EXPECT_NEAR(at->x, c.atX, 0.01f);
+        EXPECT_NEAR(at->y, c.atY, 0.01f);
+        run("root = Column {}; c = nil; collectgarbage()");
+        ASSERT_TRUE(untilOff("a"));
+    }
+}
+
+TEST_F(CameraTest, AFocusOnAPointEndsByItself) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
+    camera.abilities.focus = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, height = 200 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running' and c.canFocus"));
+    frames(2);
+    const auto told = [&] { return fake->with("a", [](const FakeCamera& f) { return f.told; }); };
+    check("c:focusAt(80, 10) == false and c:focusAt(200, 100) == false"); // beside the picture, beside the element
+    EXPECT_TRUE(told().empty());
+    check("c:focusAt(80, 100) and c:focusAt(80, 100)"); // the same point is another focus
+    ASSERT_EQ(told().size(), 2u);
+    EXPECT_NE(told()[0].focusing, told()[1].focusing);
+    frames(5);
+    EXPECT_EQ(told().size(), 2u);
+    m_h.advanceTime(focusStays);
+    ASSERT_TRUE(until([&] { return !told().back().focus; }, "by itself again"));
+    EXPECT_EQ(told().size(), 3u);
+}
+
+TEST_F(CameraTest, APinchOnACanvasOverItZooms) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
+    camera.abilities.focus = true;
+    fake->plug(std::move(camera));
+    // docs/elements.md's, for a phone's camera app.
+    run(R"(c = Camera { width = 160, height = 120 }
+           local pinched = false
+           root = Column { Box { width = 160, height = 120,
+               c,
+               Canvas { width = 160, height = 120,
+                   onPointerPressed = function(_, e) if e.id == 1 then pinched = false end end,
+                   onGesture = function(_, g) pinched = true; c.zoom = c.zoom * g.scale end,
+                   onClicked = function(_, x, y) if not pinched then taps = (taps or 0) + 1; c:focusAt(x, y) end end } } })");
+    ASSERT_TRUE(until("c.status == 'running' and c.canFocus"));
+    const auto touch = [&](int finger, std::string_view phase, int x, int y) {
+        run(std::format("native.injectTouch({}, '{}', {}, {})", finger, phase, x, y));
+        frames(2);
+    };
+    touch(1, "down", 80, 60);
+    touch(2, "down", 100, 60);
+    touch(2, "move", 120, 60);
+    check("math.abs(c.zoom - 2) < 0.01");
+    touch(2, "up", 120, 60);
+    touch(1, "up", 80, 60);
+    frames(3);
+    check("taps == nil");
+    touch(1, "down", 80, 60);
+    touch(1, "up", 80, 60);
+    frames(3);
+    check("taps == 1");
+}
