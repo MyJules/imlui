@@ -63,7 +63,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
-                   keyhints twemoji textshaping video camera microphone recording)
+                   keyhints twemoji textshaping video camera microphone recording gallery)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -539,6 +539,9 @@ imlui_set_warnings(imlui_textshaping_emoji_tests)
 imlui_set_hardening(imlui_textshaping_emoji_tests)
 gtest_discover_tests(imlui_textshaping_emoji_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60
                      PROPERTIES LABELS feature)
+# The gallery (no controls): saveToGallery() into folders of the test's own (IMLUI_GALLERY_DIR), never the user's.
+imlui_add_feature_tests(imlui_feature_gallery_tests FEATURE gallery SKINS material
+                        SOURCES features/gallery/gallery_test.cpp LINKS imlui_test_support)
 # A feature declared as an app declares its own (outside imlui's source folder: the app's defaults), alone: its NAMES
 # reach every program of the build, so the others' scripts get the "isn't linked" error for them (features/app_style).
 imlui_feature(app_style DIR features/app_style/feature NAMES appStyleGreet)
@@ -611,10 +614,11 @@ if(NOT EMSCRIPTEN)
                                 "V4L2_bootstrap" "SDL_CameraInit")
     set(feature_patterns_microphone "@microphone@imlui@" "5imlui10microphone" "imlui::microphone::")
     set(feature_patterns_recording "@recording@imlui@" "5imlui9recording" "imlui::recording::")
+    set(feature_patterns_gallery "@gallery@imlui@" "5imlui7gallery" "imlui::gallery::")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
     foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji
-                    textshaping video camera microphone recording)
+                    textshaping video camera microphone recording gallery)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -690,14 +694,14 @@ imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 # turn a real camera on, and for a recording's sound a microphone.
 add_executable(imlui_camera_host camera_host/main.cpp)
 target_link_libraries(imlui_camera_host PRIVATE imlui)
-imlui_set_features(imlui_camera_host recording microphone)
+imlui_set_features(imlui_camera_host recording microphone gallery)
 imlui_set_skins(imlui_camera_host material)
 imlui_set_warnings(imlui_camera_host)
 imlui_set_hardening(imlui_camera_host)
 imlui_add_resources(imlui_camera_host camera_host/resources.lua EMBED ON)
 if(ANDROID) # the phone's, as an app: its _apk
     imlui_add_app(imlui_camera_host_app camera_host/main.cpp BACKENDS gui SKINS material
-                  FEATURES recording microphone PERMISSIONS camera microphone PACKAGE org.imlui.camerahost LABEL "imlui camera")
+                  FEATURES recording microphone gallery PERMISSIONS camera microphone PACKAGE org.imlui.camerahost LABEL "imlui camera")
     imlui_set_warnings(imlui_camera_host_app)
     imlui_set_hardening(imlui_camera_host_app)
     imlui_add_resources(imlui_camera_host_app camera_host/resources.lua EMBED ON)
@@ -731,7 +735,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
                    imlui_feature_video_tests imlui_feature_camera_tests imlui_camera_host
                    imlui_feature_microphone_tests imlui_microphone_host
-                   imlui_feature_recording_tests imlui_recording_sound_tests
+                   imlui_feature_recording_tests imlui_recording_sound_tests imlui_feature_gallery_tests
                    imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
@@ -939,7 +943,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(imlui_editor_host editor_host/main.cpp)
     target_link_libraries(imlui_editor_host PRIVATE imlui)
     imlui_set_features(imlui_editor_host notifications charts audio filedialogs markdown calendar colorpicker table
-                       docking keyhints twemoji textshaping video camera microphone recording)
+                       docking keyhints twemoji textshaping video camera microphone recording gallery)
     set(editor_skins material fluent)
     if(TARGET imlui_feature_tui)
         imlui_set_backends(imlui_editor_host gui tui)
