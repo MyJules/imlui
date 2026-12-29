@@ -6,6 +6,9 @@
 // fail only with pictures, and a file can't change its encoder: so it encodes a few before the recording begins, which
 // nobody sees.
 //
+// A distribution's FFmpeg may have an encoder's name without the encoder (Fedora's libopenh264, until the user installs
+// OpenH264), so only opening one tells.
+//
 // The encoders are told that no picture may refer to a later one (no B-frames): the first picture would come late. The
 // last packet of the pictures is held back, as its duration is known only when the next one or the end comes.
 module;
@@ -470,9 +473,11 @@ std::expected<void, std::string> LinuxEncoder::openPictures() {
         if (video::gpuSeam().decided) video::gpuSeam().decided(way.gpu.has_value(), nameOfWay(way));
         return {};
     }
-    return std::unexpected{std::format("the file can't be written: no H.264 encoder of this system's FFmpeg makes "
-                                       "pictures of {} x {} ({})",
-                                       m_plan.width, m_plan.height, problems)};
+    return std::unexpected{
+        std::format("the file can't be written: no H.264 encoder of this system's FFmpeg makes "
+                    "pictures of {} x {} ({}){}",
+                    m_plan.width, m_plan.height, problems,
+                    writer().findEncoder(byX264) ? "" : ": install an ffmpeg with libx264, or OpenH264")};
 }
 
 int LinuxEncoder::openSound() {

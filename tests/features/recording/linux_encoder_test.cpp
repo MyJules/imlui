@@ -123,7 +123,7 @@ TEST_F(LinuxEncoderTest, TheFileIsAboutAsLargeAsItsBits) {
         const double bits = static_cast<double>(std::filesystem::file_size(plan.path)) * 8 / (pictures / rate);
         std::println("{}: {:.0f} kbit/s", m_by, bits / 1000);
         EXPECT_GT(bits, plan.videoBits * 0.5);
-        EXPECT_LT(bits, plan.videoBits * 2.0);
+        EXPECT_LT(bits, plan.videoBits * 2.5); // x264 takes a moment to find the rate of noise
     }
 }
 

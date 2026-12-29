@@ -3923,6 +3923,7 @@ queue, the presenter, the drawing and the picture taken are what the [`Camera`](
 | `imlui.features.video.convert` | `convertToRgba(frame, out)`: BT.601, BT.709 or BT.2020, limited or full range, 8 to 16 bits, in 16.16 fixed point, within 1 of the exact values; odd sizes, padded and bottom-up rows; [HDR](#video-feature-srcimluifeaturesvideo-target-imluifeature_video) to the screen's range. U and V aren't interpolated. Any thread. Plain loops the compiler vectorizes, no intrinsics |
 | `imlui.features.video.planes` | The planes a layout has (`planeFormats`), and a frame kept with them: `copyPlanes`, `planesOf` |
 | `imlui.features.video.windows_media` | On Windows: Media Foundation, loaded and started once, for the decoder and the [recording feature](#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)'s encoder |
+| `imlui.features.video.linux_ffmpeg` | On Linux: the system's FFmpeg (namespace `imlui::video::ffmpeg`), loaded once, its functions and the table of its offsets, the ways to a GPU's codecs, for the decoder and the recording feature's encoder |
 | `imlui.features.video.color` | The numbers of the conversion, for the CPU and the shader alike: the matrices, PQ's curve, `ToneCurve`; `pictureShader` and its `shaderConstants(frame)` |
 | `imlui.features.video.picture_shader_code` | `shaders/picture.slang`, compiled: made by the target [`imlui_shaders`](development.md#shaders), not by hand |
 | `imlui.features.video.queue` | `FrameQueue`: the frames between a producer's thread and the main one |
@@ -4208,11 +4209,12 @@ own http and https) and a `libavcodec` decoder for each stream, the pictures' on
 - **Loaded, not linked, and no header of it**: `dlopen` when a video opens, on the decode thread (a distribution's build
   brings some fifty libraries along, the better part of a second from a cold disk). Without them an open fails with what to
   install, and the next one looks again.
-- **A table of offsets per major version.** The functions are called by their names; the fields that no function gives
+- **A table of offsets per major version** (`platform/linux_ffmpeg.cppm`, which the recording feature's encoder shares; what
+  the encoder alone calls it finds itself, so an app that only plays doesn't have it). The functions are called by their names; the fields that no function gives
   are read where `layouts` has them for that major (libavcodec 58 to 63, FFmpeg 4 to 9, 64-bit). FFmpeg promises not to
   move them within one. The newest installed is taken, a major that isn't in the table is refused, and a library whose
   version isn't its file name's too. **A new major** needs a row: `tools/ffmpeg/offsets.c`, compiled with its headers,
-  prints it, and doesn't compile when something moved that the decoder has as a constant.
+  prints it and the encoder's, and doesn't compile when something moved that they have as a constant.
 - **Pictures are decoded on the GPU by default, software is the backup** it falls to by itself. FFmpeg gets a device
   (`av_hwdevice_ctx_create`) with the codec, decodes there, and each picture is copied back to memory
   (`av_hwframe_transfer_data`: NV12, or P010 for 10 bits), from where on all is as in software.
@@ -4459,7 +4461,7 @@ linked" error.
 | `imlui.features.recording.nv12` | `toNv12(frame, mirrored)`: a frame as an encoder takes it, NV12 at an even size in the colors a player expects of a file (`encodedColor`: BT.601, from 720 rows on BT.709, limited range), without RGB in between |
 | `imlui.features.recording.bit_rates` | `bitRates(quality, width, height, frameRate)` |
 | `imlui.features.recording.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)` |
-| `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `other_encoder.cpp` ("isn't supported on this platform yet") |
+| `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `linux_encoder.cpp` (the system's FFmpeg), `other_encoder.cpp` ("isn't supported on this platform yet") |
 | `imlui.features.recording.linked` | The entry, `imlui::recording::linkedFeature` |
 
 - **Two ways to have a `Recording`**, by what the camera's `Stream` says (`tappable()`).
@@ -4484,8 +4486,26 @@ linked" error.
 - **Media Foundation**: `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` has it take the GPU's encoder; what that refuses is
   opened again in software. No B pictures: with them Windows' software encoder has the first picture start a frame late,
   and the file doesn't say so. The turn is the video track's matrix (`MF_MT_VIDEO_ROTATION`), so no pixel is turned.
+- **Linux' encoder** (`platform/linux_encoder.cpp`): the system's FFmpeg, by the loader and the table of offsets of the
+  [video feature](#video-feature-srcimluifeaturesvideo-target-imluifeature_video)'s decoder, with three more offsets of its
+  own. `platformEncoder()` loads it, on the main thread at the first `record()`, so that the call can say at once what is
+  missing. Most of what an encoder is told goes through FFmpeg's options and `AVCodecParameters`, not through offsets.
+  - **The ways, in order**: `h264_vaapi` on each `/dev/dri/renderD*` the user may open, `h264_nvenc`, `libx264`
+    (`veryfast`, up to 8 threads), `libopenh264` (which takes I420, so U and V are parted for it). The first three get the
+    recorder's NV12 as it is, VA-API's copied to the GPU. A driver that has VA-API's low-power entry alone is asked for
+    that. Not `h264_qsv` (an Intel GPU has VA-API), nor `h264_vulkan`, nor `h264_v4l2m2m`.
+  - **A GPU's encoder is proven before the recording begins**: it encodes three black pictures at the recording's size, all
+    of which must come out, the first a key frame, and starts again. An MP4's index has one encoder's parameters, so
+    none can take over later: one that fails in the middle ends the recording with an error. A test has it fail through
+    `imlui.features.video.linux_gpu`.
+  - **Times** are in 1/90000 s, without B pictures, as on Windows. The last packet of the pictures is held back until its
+    duration is known. AAC's first packet, which only primes the decoder, is before 0: the file's edit list leaves it out.
+  - **The turn** is the display matrix, side data of the stream, which the MP4 has in its video track.
+  - **The index is at the file's end** (no `faststart`), as Media Foundation writes it: FFmpeg would write the whole file
+    a second time to put it first, while the app may be closing. Players of files don't mind; a server's should have it
+    first.
 - **Where a new platform's goes.**
-  - *Android and Linux* (frames in memory): a unit in this feature's `platform/` with `platformEncoder()`, chosen in its
+  - *Android* (frames in memory): a unit in this feature's `platform/` with `platformEncoder()`, chosen in its
     `CMakeLists.txt`, with the libraries it links there. It says at once, without opening anything, when there is none;
     `open()` writes to the path it gets (which doesn't end in `.mp4`), at the plan's size, bit rates and `rotation`, 48 kHz
     sound with one or two channels; a picture's `time` is to come out as it is, beginning at 0, the last seen until

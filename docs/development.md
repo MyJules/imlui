@@ -651,6 +651,14 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   `libffmpeg-nvenc-dev`, unpacked (4.4 and 5.1 with `--disable-inline-asm`, for a new assembler). Run so on December 26,
   2026, by NVIDIA's decoder and by VA-API, with FFmpeg 4.4, 5.1, 6.1, 7.1, 8.0 and 9.0 and Ubuntu's 8.0; a build without
   a software decoder for AV1 fails `DecoderTest.ShowsHdrOnAnyScreen` where the GPU doesn't take its small clips.
+- **Recording** (`*EncoderTest.*` of `imlui_feature_recording_tests`) needs an FFmpeg with an H.264 encoder and is skipped
+  without. Ubuntu's has all but OpenH264's; a small build of one's own has them with `--enable-gpl --enable-libx264
+  --enable-libopenh264 --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-nvenc --enable-cuda
+  --enable-muxer=mp4 --enable-encoder=aac,libx264,libopenh264,h264_nvenc,h264_vaapi` next to the decoder's options (4.4 and
+  5.1 with the headers of NVIDIA's SDK 11). The log names the encoder that was taken. In WSL2 NVIDIA's works as it is, and VA-API
+  with the environment above, `CUDA_VISIBLE_DEVICES=` keeping NVIDIA's out; `LIBVA_DRIVER_NAME=none
+  CUDA_VISIBLE_DEVICES=` leaves software. WSL's Direct3D crashes a thread that used VA-API and ends after the driver was
+  unloaded, as a recording's does: with `IMLUI_TEST_GPU_NODE` the test program holds the device open.
 - **Package tests** (not in the check): `package.install`, `package.licenses`,
   `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
   linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh
@@ -735,7 +743,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     miniaudio's null device; [no real one](#a-real-microphone)) and `imlui_feature_recording_tests`
     (`tests/features/recording/`: the recorder's clock, silence and ends with an encoder that notes what it gets
     (`recorder_fakes.cppm`), the system's own encoder, whose files the video feature's decoder reads again: length, colors,
-    tone, a click seen and heard, the turn; on the GPU and in software, skipped where there is none; and that sound asks
+    tone, a click seen and heard, the turn; on the GPU and in software, skipped where there is none; on Linux what its FFmpeg may do (`linux_encoder_test.cpp`); and that sound asks
     for the `microphone` feature). `imlui_recording_sound_tests` has `Camera:record()` in scripts, in a program with
     `recording` and `microphone`, both made up. A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under

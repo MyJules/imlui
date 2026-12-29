@@ -225,8 +225,12 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    `record()`, and all of it that isn't a system's. Tried with made-up cameras and microphones, the GPU's encoder and the software one. Not
    tried: a real camera and microphone (whether sound and picture are together there), an hour, a full disk, an Intel, AMD or
    Qualcomm GPU, Windows N. Left:
-   - **Android** (`MediaCodec` and `MediaMuxer`), **Linux** (the system's FFmpeg) and **the web** (`MediaRecorder`,
+   - **Android** (`MediaCodec` and `MediaMuxer`) and **the web** (`MediaRecorder`,
      with a way to the microphone's own `MediaStream`): `record()` fails there with a message.
+   - **Linux** (done, the system's FFmpeg): tried in WSL2 alone, with NVIDIA's encoder, VA-API over Direct3D 12, x264 and
+     OpenH264. Not tried: a Linux desktop, a real camera, an Intel or AMD driver's VA-API of its own (the low-power
+     entry included), Fedora, openSUSE, ARM. A GPU's encoder that fails in the middle of a recording ends it without a
+     file, as on Windows. `h264_v4l2m2m` (a Raspberry Pi's) isn't used: x264 is.
    - **Pausing a recording**, if it is asked for.
 10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
     web.
