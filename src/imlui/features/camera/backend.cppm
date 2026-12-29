@@ -12,6 +12,7 @@ export module imlui.features.camera.backend;
 
 import std;
 
+import imlui.features.camera.frame_receiver;
 import imlui.features.camera.recording;
 import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
@@ -108,6 +109,11 @@ public:
     [[nodiscard]] virtual std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan /*plan*/) {
         return std::unexpected{cannotRecord()};
     }
+
+    // ---- for a FrameListener (imlui.features.camera.frame_listener), on every platform
+
+    /// Gives `tap` the pictures it wants from now on, once Running, until it is over(); drops it when the stream goes.
+    virtual void listen(std::shared_ptr<PictureTap> /*tap*/) {}
 };
 
 /// A system's cameras. Main thread.

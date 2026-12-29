@@ -418,6 +418,7 @@ target_compile_definitions(imlui_feature_video_tests PRIVATE
 imlui_add_feature_tests(imlui_feature_camera_tests FEATURE camera SKINS material fluent
                         SOURCES features/camera/camera_test.cpp features/camera/formats_test.cpp
                                 features/camera/raw_picture_test.cpp features/camera/phone_camera_test.cpp
+                                features/camera/upright_picture_test.cpp features/camera/frame_listener_test.cpp
                         LINKS imlui_test_support)
 target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                   FILES features/camera/camera_pictures.cppm

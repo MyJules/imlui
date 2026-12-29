@@ -9,6 +9,7 @@ import std;
 
 import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
+import imlui.features.camera.frame_receiver;
 import imlui.features.camera.recording;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
@@ -58,6 +59,7 @@ public:
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
     [[nodiscard]] bool tappable() const override { return true; }
     void tap(std::shared_ptr<FrameTap> tap) override { m_sink->add(std::move(tap)); }
+    void listen(std::shared_ptr<PictureTap> tap) override { m_sink->add(std::move(tap)); }
 
 private:
     std::shared_ptr<FrameSink> m_sink;
@@ -138,6 +140,13 @@ FrameStream::FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> 
 
 FrameStream::~FrameStream() {
     m_sink->m_queue->close();
+    // Let go of now, not when the camera's thread is done: a listener is told by it that the camera is off.
+    std::vector<std::shared_ptr<FrameTap>> taps;
+    {
+        const std::scoped_lock lock{m_sink->m_mutex};
+        taps.swap(m_sink->m_taps);
+    }
+    taps.clear();
     if (m_stop) m_stop();
 }
 

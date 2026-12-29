@@ -33,6 +33,10 @@ uint32_t imlui_web_camera_picture(int camera, int maxTextureSize);
 void imlui_web_camera_picture_size(int camera, int* size);
 /// Its pixels, RGBA. False when the browser doesn't give them.
 bool imlui_web_camera_picture_read(int camera, uint8_t* pixels);
+/// The time of the picture it is at, on a clock of its own.
+double imlui_web_camera_picture_time(int camera);
+/// That picture, made `width` x `height` large, RGBA. False when the browser doesn't give it.
+bool imlui_web_camera_picture_small(int camera, int width, int height, uint8_t* pixels);
 }
 
 module imlui.features.camera.backends.gui.platform;
@@ -40,9 +44,11 @@ module imlui.features.camera.backends.gui.platform;
 import std;
 
 import imgui;
+import imlui.features.audio.capture_clock;
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
 import imlui.features.camera.formats;
+import imlui.features.camera.frame_receiver;
 import imlui.features.camera.recording;
 import imlui.features.video.frame;
 import imlui.features.video.picture;
@@ -87,9 +93,16 @@ public:
             {.number = m_camera, .width = now.width, .height = now.height, .frameRate = now.frameRate},
             std::move(plan));
     }
+    void listen(std::shared_ptr<PictureTap> tap) override { m_taps.push_back(std::move(tap)); }
 
 private:
+    /// Reads a new picture back for those that want it.
+    void giveListeners();
+
     int m_camera;
+    std::vector<std::shared_ptr<PictureTap>> m_taps;
+    double m_given = -1;                ///< the time of the last picture they were asked about
+    std::vector<std::uint8_t> m_pixels; ///< read back
     mutable std::string m_device; ///< asked for once it is known
 };
 
@@ -121,7 +134,30 @@ Stream::State WebStream::state() const {
     return state;
 }
 
+/// From the browser's <video>, not from the texture: it makes the picture small before it is read, so a listener that
+/// wants few pixels costs few.
+void WebStream::giveListeners() {
+    std::erase_if(m_taps, [](const auto& tap) { return tap->over(); });
+    if (m_taps.empty()) return;
+    const double at = imlui_web_camera_picture_time(m_camera);
+    if (at == std::exchange(m_given, at)) return;
+    const State now = state();
+    if (now.status != Status::Running || now.width <= 0 || now.height <= 0) return;
+    const double came = audio::captureNow();
+    for (const auto& tap : m_taps) {
+        const std::optional<int> longest = tap->due(came);
+        if (!longest) continue;
+        const int by = reductionFor(now.width, now.height, *longest);
+        video::Frame frame{.width = now.width / by, .height = now.height / by, .layout = video::PixelLayout::Rgba};
+        m_pixels.resize(video::rgbaBytes(frame.width, frame.height));
+        if (!imlui_web_camera_picture_small(m_camera, frame.width, frame.height, m_pixels.data())) continue;
+        frame.planes[0] = {.data = m_pixels.data(), .stride = std::ptrdiff_t{frame.width} * 4};
+        (void)tap->frame(frame, came); // one that is over goes next time
+    }
+}
+
 video::MovingPicture WebStream::present(int maxTextureSize) {
+    if (!m_taps.empty()) giveListeners();
     if (!imlui_web_camera_tells_pictures(m_camera)) requestFrameAfter(pictureInterval);
     const std::uint32_t texture = imlui_web_camera_picture(m_camera, maxTextureSize);
     if (texture == 0) return {};

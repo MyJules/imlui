@@ -83,6 +83,7 @@ addToLibrary({
                 shown: -1,
                 texture: 0,
                 size: [0, 0],
+                small: null,    // a canvas's context, for a listener's pictures
             };
             const number = ++imluiCamera.count;
             imluiCamera.all[number] = camera;
@@ -241,4 +242,24 @@ addToLibrary({
 
     imlui_web_camera_picture_read__deps: ['$imluiCamera'],
     imlui_web_camera_picture_read: (number, pixels) => imluiVideo.read(imluiCamera.all[number], pixels),
+
+    imlui_web_camera_picture_time__deps: ['$imluiCamera'],
+    imlui_web_camera_picture_time: (number) => imluiCamera.all[number].element.currentTime,
+
+    imlui_web_camera_picture_small__deps: ['$imluiCamera'],
+    imlui_web_camera_picture_small: (number, width, height, pixels) => {
+        const camera = imluiCamera.all[number];
+        try {
+            // In the browser's memory, not the GPU's: it is made to be read.
+            camera.small ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+            const { canvas } = camera.small;
+            if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+            camera.small.imageSmoothingQuality = 'medium'; // each pixel of all it stands for
+            camera.small.drawImage(camera.element, 0, 0, width, height);
+            HEAPU8.set(camera.small.getImageData(0, 0, width, height).data, pixels);
+            return true;
+        } catch { // no such canvas (an old browser), or no memory for it
+            return false;
+        }
+    },
 });

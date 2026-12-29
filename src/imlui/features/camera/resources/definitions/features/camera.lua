@@ -34,6 +34,10 @@ function cameras() end
 ---@return fun() stop
 function onCamerasChanged(fn) end
 
+---What a `Camera`'s `frameListener` takes: the app's own C++ that gets the camera's pictures. A property of the app's gives
+---one (docs/extending.md, "Reading a camera's pictures in your own C++"); a script only hands it on.
+---@class FrameListener
+
 ui.cameras = cameras
 ui.onCamerasChanged = onCamerasChanged
 
