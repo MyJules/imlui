@@ -82,10 +82,12 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 11 built: four optional features, `video` (a [`Video`](elements.md#video) element that
+Planned (2026-12-24), steps 1 to 12 built: four optional features, `video` (a [`Video`](elements.md#video) element that
 plays files and URLs, on Windows, Linux, Android and the web), `camera` (a `Camera` element: preview, photos), on
 top of the video feature, `microphone` (a [`Microphone`](elements.md#microphone) element, and the sound for a recording),
 on top of `audio`, and `recording` (a `Camera`'s `record()`), on top of `camera`.
+On a real phone (2026-12-30, Android): a camera app with all of the camera's steps ran and worked; which of the
+steps' "not tried" points that covers (lenses under zoom, the light, the focus, a recording's sound) was not noted.
 *Decided*:
 
 - **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
