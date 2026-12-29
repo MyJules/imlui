@@ -63,7 +63,7 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_skin_flat iml
 # every feature imlui ships (the "everything" program: its tests see the features working together; each feature's own
 # tests are in a program of their own, below).
 imlui_set_features(imlui_tests notifications charts audio filedialogs markdown calendar colorpicker table docking
-                   keyhints twemoji textshaping video camera)
+                   keyhints twemoji textshaping video camera microphone)
 imlui_set_backends(imlui_tests gui tui) # with both, for the features' parts for each
 imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
@@ -424,6 +424,13 @@ target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS
                                                         features/camera/fake_camera.cppm
                                                         features/video/fake_shader.cppm
                                                         features/video/log_capture.cppm)
+# Microphone: made-up microphones (fake_microphone.cppm) through the converter and the clock to the element and a
+# recorder. Never a real one: the system's come only with a window (imlui.features.microphone.backends.gui), and
+# IMLUI_MICROPHONE=none shuts them out there too.
+imlui_add_feature_tests(imlui_feature_microphone_tests FEATURE microphone SKINS material fluent
+                        SOURCES features/microphone/microphone_test.cpp LINKS imlui_test_support)
+target_sources(imlui_feature_microphone_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
+                                                      FILES features/microphone/fake_microphone.cppm)
 if(TARGET ext::sdl_camera)
     # SDL's driver and what imlui has around it, on a made-up device: made_up_device.c includes imlui_sdl_camera.c, so
     # it is compiled as ext::sdl_camera is, in its place.
@@ -571,10 +578,11 @@ if(NOT EMSCRIPTEN)
     # SDL's camera drivers too (C names); SDL's own SDL_camera.c is in none.
     set(feature_patterns_camera "@camera@imlui@" "5imlui6camera" "imlui::camera::" "MEDIAFOUNDATION_bootstrap"
                                 "V4L2_bootstrap" "SDL_CameraInit")
+    set(feature_patterns_microphone "@microphone@imlui@" "5imlui10microphone" "imlui::microphone::")
     set(imlui_core_only_tests_map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/imlui_core_only_tests.map)
     target_link_options(imlui_core_only_tests PRIVATE "LINKER:${map_option}${imlui_core_only_tests_map}")
     foreach(feature notifications charts audio filedialogs markdown calendar colorpicker table docking keyhints twemoji
-                    textshaping video camera)
+                    textshaping video camera microphone)
         set(program imlui_feature_${feature}_tests)
         set(map ${CMAKE_CURRENT_BINARY_DIR}/link_maps/${program}.map)
         target_link_options(${program} PRIVATE "LINKER:${map_option}${map}")
@@ -658,6 +666,23 @@ if(ANDROID) # the phone's, as an app: its _apk
     set_target_properties(imlui_camera_host_app PROPERTIES EXCLUDE_FROM_ALL ON
                           LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/camera_host)
 endif()
+# And its microphones (microphone_host/main.cpp): the one that can turn a real microphone on.
+add_executable(imlui_microphone_host microphone_host/main.cpp)
+target_link_libraries(imlui_microphone_host PRIVATE imlui)
+imlui_set_features(imlui_microphone_host microphone)
+imlui_set_skins(imlui_microphone_host material)
+imlui_set_warnings(imlui_microphone_host)
+imlui_set_hardening(imlui_microphone_host)
+imlui_add_resources(imlui_microphone_host microphone_host/resources.lua EMBED ON)
+if(ANDROID)
+    imlui_add_app(imlui_microphone_host_app microphone_host/main.cpp BACKENDS gui SKINS material
+                  FEATURES microphone PERMISSIONS microphone PACKAGE org.imlui.microphonehost LABEL "imlui microphone")
+    imlui_set_warnings(imlui_microphone_host_app)
+    imlui_set_hardening(imlui_microphone_host_app)
+    imlui_add_resources(imlui_microphone_host_app microphone_host/resources.lua EMBED ON)
+    set_target_properties(imlui_microphone_host_app PROPERTIES EXCLUDE_FROM_ALL ON
+                          LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/microphone_host)
+endif()
 imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_skin_plain imlui_tests
                    imlui_material_only_tests imlui_fluent_only_tests
                    imlui_no_skins_tests imlui_skin_tests imlui_smoke_host imlui_feature_notifications_tests
@@ -666,6 +691,7 @@ imlui_tidy_depends(imlui_test_fonts imlui_test_support imlui_skin_flat imlui_ski
                    imlui_feature_table_tests imlui_feature_docking_tests imlui_feature_keyhints_tests
                    imlui_feature_twemoji_tests imlui_feature_textshaping_tests imlui_textshaping_emoji_tests
                    imlui_feature_video_tests imlui_feature_camera_tests imlui_camera_host
+                   imlui_feature_microphone_tests imlui_microphone_host
                    imlui_video_shader_tests imlui_audio_wav_only_tests imlui_core_only_tests)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
@@ -873,7 +899,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(imlui_editor_host editor_host/main.cpp)
     target_link_libraries(imlui_editor_host PRIVATE imlui)
     imlui_set_features(imlui_editor_host notifications charts audio filedialogs markdown calendar colorpicker table
-                       docking keyhints twemoji textshaping video camera)
+                       docking keyhints twemoji textshaping video camera microphone)
     set(editor_skins material fluent)
     if(TARGET imlui_feature_tui)
         imlui_set_backends(imlui_editor_host gui tui)

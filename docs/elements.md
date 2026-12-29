@@ -36,7 +36,7 @@ built-in and your own.
 - [Progress, data and drawing](#progress-data-and-drawing): [ProgressBar](#progressbar),
   [CircularProgress](#circularprogress), [BusyIndicator](#busyindicator), [Plot](#plot), [Table](#table),
   [Canvas](#canvas)
-- [Media](#media): [AudioPlayer](#audioplayer) · [Video](#video) · [Camera](#camera)
+- [Media](#media): [AudioPlayer](#audioplayer) · [Video](#video) · [Camera](#camera) · [Microphone](#microphone)
 - [Non-visual](#non-visual): [Timer](#timer), [Shortcut](#shortcut)
 - [At a glance](#at-a-glance): two-way props, signals, non-visual elements
 - [Custom elements](#custom-elements)
@@ -3728,6 +3728,77 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 |---|---|
 | `onError(self, message)` | `status` became `"denied"`, `"missing"`, `"busy"` or `"error"`. Without a handler an `"error"` is a script error, as the script's or the system's fault; the others, which every app meets, are a line in the log. |
 
+### Microphone
+
+A microphone that is on, and how loud it is: a non-visual element, to put anywhere in the tree, whose `level` a meter
+binds to. Part of the `microphone` [feature](features.md#microphone) (`FEATURES microphone`); elsewhere `Microphone` raises
+"the microphone feature isn't linked". It works on Windows, Linux, Android and in a browser. It records nothing and plays nothing:
+recordings are [planned](roadmap.md#video-and-camera).
+
+```lua
+local microphone = Microphone { active = false }
+
+Column {
+    microphone,
+    Switch { "Microphone", checked = bind(microphone, "active") },
+    ProgressBar { value = function() return microphone.level end },
+    Text { visible = function() return microphone.status == "denied" end, "The microphone isn't allowed" },
+}
+```
+
+**It is on only while an `active` one renders**, as a [`Camera`](#camera): a page that is hidden, a minimized window and an
+app in the background turn it off (`status` `"off"`), and it comes back by itself. Being scrolled away doesn't, as it has no place. Several share one
+microphone, which is on once. While it is on the app draws 30 frames a second, for the meter.
+
+**The permission is asked for by the element**, when it is first on: the app declares `microphone` in its
+[`PERMISSIONS`](getting-started.md#permissions). It asks once; after a refusal `status` is `"denied"` until the user
+allows it in the settings, or the app sets `active` from `false` to `true` or calls `requestPermission("microphone")`. An
+app that wants to explain first starts with `active = false`.
+
+**In a browser** the browser asks, and that is `"asking"` too; `permission("microphone")` says nothing of it there
+(always `"granted"`). Only a page from `https` or `localhost` has a microphone, any other gets an `"error"`. Before one is
+allowed there is one "Microphone 1" with the id `"default"`. A browser may wait with the sound for the user's first
+click or key in the page: `"starting"` till then (Chrome doesn't).
+
+**Which microphone.** `"default"` is the system's default one at the moment it is turned on, and that one is kept until
+it is unplugged, also when the user makes another the default. For a choice of the user's take the `id`s of
+[`microphones()`](lua-api.md#microphones):
+
+```lua
+ComboBox {
+    options = function()
+        local options = { { "The system's", value = "default" } }
+        for _, m in ipairs(microphones()) do options[#options + 1] = { m.name, value = m.id } end
+        return options
+    end,
+    value = function() return microphone.device end,
+    onValueChanged = function(_, id) microphone.device = id end,
+}
+```
+
+| `status` | |
+|---|---|
+| `"off"` | Not `active`, or not rendered. |
+| `"asking"` | The user is being asked for the permission. |
+| `"denied"` | It isn't granted, or the system's privacy settings shut it off: `openAppSettings("microphone")`. |
+| `"missing"` | There is no such microphone, or it was unplugged. One that is plugged in is taken at once. |
+| `"starting"` | Turned on, no sound yet (a Bluetooth headset takes seconds); or the microphones are still being looked for. |
+| `"running"` | |
+| `"busy"` | Another app has it for itself, which only Windows and Linux without a sound server know. Tried again every 2 seconds. |
+| `"error"` | Anything else: `onError`'s message. Tried again when the microphones change or it is turned on again. |
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `device` | string | `"default"` | The positional value: `"default"` or the `id` of one of `microphones()`. |
+| `active` | bool | `true` | Whether it may turn the microphone on. |
+| `status` | string, read-only | `"off"` | Above. |
+| `currentDevice` | string, read-only | `""` | The `id` of the microphone that is on. |
+| `level` | number, read-only | `0` | How loud it is, for a meter, `0` to `1` on a scale of decibels, as ears hear: `0` is 60 dB below the loudest it can record, or less, `1` the loudest, where it is cut off; half the loudest is `0.9`. It rises at once and falls slowly. |
+
+| Signal | Description |
+|---|---|
+| `onError(self, message)` | `status` became `"denied"`, `"missing"`, `"busy"` or `"error"`. Without a handler an `"error"` is a script error; the others are a line in the log. |
+
 ## Non-visual
 
 `ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer` and `BottomSheet` are
@@ -3930,12 +4001,12 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `Image` | `onStatusChanged(self, status)` |
 | `DockSpace` | `onLayoutChanged(self, layout)` |
 | `AudioPlayer`, `Video` | `onEnded(self)`, `onError(self, message)` |
-| `Camera` | `onError(self, message)` |
+| `Camera`, `Microphone` | `onError(self, message)` |
 
 ### Non-visual elements
 
 `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer`, `MenuBar`,
-`Timer`, `Shortcut`.
+`Timer`, `Shortcut`, `Microphone`.
 
 ## Custom elements
 

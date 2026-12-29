@@ -193,6 +193,10 @@ struct LinkedFeature {
 /// The app is shown in the backend `name` from now on (the Engine), or in none (empty): tells every part
 /// (FeatureBackendPart::use). Without the call (a test harness, which has no window) no part is used.
 void useBackendParts(std::string_view name);
+/// The run is there to save a picture of the window (`--screenshot`): nobody uses the app, so a part leaves alone what
+/// listens to the user (the microphone). Set by the Engine before useBackendParts().
+void setScreenshotRun(bool on);
+[[nodiscard]] bool isScreenshotRun();
 
 /// The looks of this program's features for its skins and their bases, and the bases of its skins (imlui_skin's BASE):
 /// generated with linkedFeatures(). imlui.features.looks registers them before any lookup.

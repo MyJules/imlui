@@ -1202,7 +1202,8 @@ Column {
 ```
 
 A [`Camera`](elements.md#camera) (`FEATURES camera`) asks for `camera` by itself when it is first shown, so an app needs
-`requestPermission("camera")` only to ask again after a refusal.
+`requestPermission("camera")` only to ask again after a refusal. So does a [`Microphone`](elements.md#microphone)
+(`FEATURES microphone`) for `microphone`.
 
 UI tests set a status with [`native.injectPermission`](#native), and record `openAppSettings()` instead of opening
 the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner does it for every test).
@@ -1233,6 +1234,29 @@ onCamerasChanged(function()
 end)
 ```
 
+## Microphones
+
+The computer's or phone's microphones, for a choice of one ([`Microphone { id }`](elements.md#microphone)). Part of the
+[`microphone` feature](features.md#microphone). Listing them turns none on and needs no permission. A browser tells of them only
+once its user allowed a microphone, which a [`Microphone`](elements.md#microphone) asks for: until then the list is one
+"Microphone 1" with the id `"default"`, or empty where there is none, and then it changes.
+
+| Function | Description |
+|---|---|
+| `microphones() -> list, known` | The microphones, each `{ id, name, default }`. The first call starts to look for them and returns an empty list and `false`; once they are there, `known` is `true` and a frame is rendered, so a binding that reads it follows, also when one is plugged in or out. The same table until they change. |
+| `onMicrophonesChanged(fn) -> stop` | Calls `fn()` once the microphones are known and each time they change. It belongs to the [scope](#element-ids) it is set up in, as `onFrame`; `stop()` ends it. |
+
+`id` names a microphone for `Microphone`'s `device`, a string; it stays the same across runs, so an app may store it.
+`name` is the system's. `default` is `true` for the system's default one; Android doesn't tell which that is, so there it is
+the one it takes by its usual order (a wired headset, then USB, then the phone's own). A sound output that is offered as a
+source too (a "monitor" on Linux) isn't listed.
+
+```lua
+onMicrophonesChanged(function()
+    for _, m in ipairs(microphones()) do print(m.name, m.default) end
+end)
+```
+
 ## Optional features
 
 Some parts of imlui are **features** that a program links only when its build names them (`FEATURES notifications` in
@@ -1242,8 +1266,9 @@ Some parts of imlui are **features** that a program links only when its build na
 "markdown"`](elements.md#markdown)), `calendar` ([`DatePicker`](elements.md#datepicker),
 [`Calendar`](elements.md#calendar), [`TimePicker`](elements.md#timepicker)), `colorpicker`
 ([`ColorPicker`](elements.md#colorpicker)), `table` (`Table`, `TreeNode`), `docking` (`DockSpace`, and
-`ApplicationWindow { docking = true }`), `video` ([`Video`](elements.md#video), with `audio`) and `camera`
-([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`).
+`ApplicationWindow { docking = true }`), `video` ([`Video`](elements.md#video), with `audio`), `camera`
+([`Camera`](elements.md#camera), [`cameras()`](#cameras), with `video`) and `microphone`
+([`Microphone`](elements.md#microphone), [`microphones()`](#microphones), with `audio`).
 
 | Function | Description |
 |---|---|
@@ -1383,7 +1408,7 @@ Notes:
 - On Android, sound pauses while the app is in the background.
 - Device changes: on Windows, macOS and Linux, while an `onAudioDevicesChanged` handler is live, the device list is
   read every two seconds, so plugging in or removing a device calls it; so does the default output changing while a
-  sound plays. On Android and in a browser there is one output, the system's: a handler is called when what plays
+  sound plays. On Android the list is read too, but there and in a browser there is one output, the system's: a handler is called when what plays
   moves to another device (Android), and never in a browser.
 - Tests: [UI tests](ui-tests.md#how-it-runs) are silent and move the sound with the app's clock
   (`native.audioFollowClock()`, which the runner calls). `native.audioOffline(true)` opens no device either;

@@ -244,6 +244,52 @@ function ui.onAudioDevicesChanged(fn)
     end
 end
 
+--- dsl.deviceList(name, devices, version) -> list, onChanged: a kind of the system's devices as the DSL gives them, for
+--- the features that build on this one: the microphones and the cameras. `devices` is the native list, nil until it is
+--- known, and the first call starts to look; `version` how often it changed. `name` is the second function's, for
+--- messages.
+function dsl.deviceList(name, devices, version)
+    local list, listVersion = nil, -1 -- the list of that version, made once
+    local function all()
+        local now = version()
+        if list == nil or now ~= listVersion then
+            list = devices()
+            listVersion = version()
+        end
+        return list or {}, list ~= nil
+    end
+
+    local callbacks = {} -- records (see newRecord in the elements part)
+    dsl.callbackLists[#dsl.callbackLists + 1] = callbacks
+    local live = {}
+    local toldVersion = nil -- the last version the handlers know; nil: there were none
+    local function onChanged(fn)
+        if type(fn) ~= "function" then error(name .. ": a function expected, got " .. type(fn), 2) end
+        local rec = newRecord(fn)
+        addRecord(callbacks, rec)
+        if toldVersion == nil then toldVersion = version() end
+        all() -- looks for them from now on
+        return function()
+            dropRecord(rec)
+            removeFrom(callbacks, rec)
+        end
+    end
+    -- Each frame: whether they changed.
+    dsl.tickHooks[#dsl.tickHooks + 1] = function()
+        if toldVersion == nil then return end
+        local now = version()
+        if now == toldVersion then return end
+        toldVersion = now
+        local n = liveFns(callbacks, live)
+        local fns = table.move(live, 1, n, 1, {})
+        for i = 1, n do
+            callReporting(fns[i])
+            live[i] = nil
+        end
+    end
+    return all, onChanged
+end
+
 -- Each frame: the voices that ended (their handles' onEnded), and whether the devices changed.
 dsl.tickHooks[#dsl.tickHooks + 1] = function()
     local ended = native.audioTakeEnded()

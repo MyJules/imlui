@@ -2913,8 +2913,8 @@ skins](#add-on-skins)), with Lua functions on top. imlui has `notifications`, `c
 `calendar` (`Calendar`, `DatePicker`, `TimePicker` and their looks), `colorpicker` (`ColorPicker` and its looks),
 `table` (`Table`, `TreeNode`, their looks), `docking` (`DockSpace`, a Window's docking, the dock looks), `keyhints`
 (`KeyHints` and its looks), `twemoji` (an emoji font), `textshaping` (shaped text: HarfBuzz and SheenBidi), `video`
-(the `Video` element, moving pictures from C++; it depends on another, `audio`) and `camera` (the `Camera` element, on `video`); the [roadmap](roadmap.md)
-lists the next.
+(the `Video` element, moving pictures from C++; it depends on another, `audio`), `camera` (the `Camera` element, on `video`) and `microphone` (the `Microphone`
+element, on `audio`); the [roadmap](roadmap.md) lists the next.
 
 **Targets.** Each feature is a folder `src/imlui/features/<name>/` with a one-line `CMakeLists.txt`,
 `imlui_feature(<name> [DEPENDS <feature>...] [CONTROLS])` (`cmake/ImluiFeatures.cmake`), which `src/CMakeLists.txt`
@@ -2982,8 +2982,8 @@ it runs again when one changes, and when the program does ([The build checks the
 scripts](features.md#the-build-checks-the-scripts)).
 
 **Permissions.** The core's names are `camera`, `microphone`, `location`, `photos`, `contacts`, `bluetooth` and
-`internet` (`imlui.runtime.permissions`; `microphone` stays there until audio's capture
-owns it; `camera` stays, as an app may ask for it without the camera feature, for a camera of its own). A feature adds its own: at run time its `LinkedFeature::permissions` (a
+`internet` (`imlui.runtime.permissions`; `camera` and `microphone` stay there, as an app may ask for them without the
+feature of that name, for a device of its own). A feature adds its own: at run time its `LinkedFeature::permissions` (a
 `FeaturePermission`: the Android permissions from an SDK level on, the Windows privacy key and settings page), which
 `isKnown`, `androidMapping`, `windowsConsentStore` and `windowsSettingsUri` consult after the core's; at build time
 `imlui_feature_permission(<feature> <name> MANIFEST <lines>)`, the manifest lines `imlui_add_app`'s `PERMISSIONS`
@@ -3774,7 +3774,9 @@ Linux, AAudio or OpenSL ES on Android, Web Audio in a browser, and its null back
 `onAudioDevicesChanged` sees what miniaudio and the device list tell: the playing device following a new default
 output (`rerouted`: WASAPI, Core Audio, AAudio), the playing device going away (`stopped`, then reopened on the
 default), and, while a handler is live, devices plugged in or removed, by reading the list every two seconds on the
-main thread (miniaudio has no such event; WASAPI's enumeration needs the thread's COM). On Android and in a browser
+main thread (miniaudio has no such event; WASAPI's enumeration needs the thread's COM). The outputs are listed with
+`ma_context_enumerate_devices`, which ends at Android's one output: `ma_context_get_devices` goes on to the input, and
+finds out whether there is one by turning the microphone on. On Android and in a browser
 the list holds only the default output, so a handler sees the default changing and nothing else; a page has no
 watching at all.
 
@@ -4292,6 +4294,53 @@ threads either). `Player` and what is under it are compiled and not linked: noth
 - **Letting go**: the listeners go with an `AbortController`, the frame callback is cancelled, and the element loses its
   source, which frees the decoder and the connection at once.
 
+### Microphone feature (`src/imlui/features/microphone/`, target `imlui::feature_microphone`)
+
+Linked only by a program that names `microphone` in its `FEATURES`, with `audio`, whose converter makes the mixer's format
+of what a microphone gives. An app that only plays sound has none of it: of what they share, miniaudio's capture devices
+are compiled in for both (`ma_device_init` reaches them, and miniaudio has no switch for them), and `dsl.deviceList`, the
+microphones' and the cameras' lists for the DSL, is in audio's Lua part.
+
+A microphone is asked for by its id (`MicrophoneUse`), a service turns it on once for all that want it, a platform's
+`MicrophoneBackend` has it running, and its samples go through a `SoundSink` to a meter and to any number of
+`SoundReader`s, each emptied by a thread of its own: an encoder's.
+
+| Module | Purpose |
+|---|---|
+| `imlui.features.microphone.backend` | What a platform implements: `MicrophoneBackend` (`unsupported`, `watch(found)`, `setForeground`, `open(id, sink)` → what turns it off, `shutdown`), `MicrophoneDevice` (`id`, `name`, `isDefault`). No call waits for a device |
+| `imlui.features.microphone.sound_sink` | `SoundSink`: the device's end (`asking`, `starting`, `opened(format, channels, rate, device)`, `samples(bytes, now)`, `failed`; any thread) and the app's (`state()`: `Asking`, `Starting`, `Running`, `Failed` with a `MicrophoneFailure`: `Busy`, `Unplugged`, `Denied`, `Failed`; `takePeak`, `listen`, `close`). Everything becomes the mixer's format by the `StreamConverter`. `SoundReader::read(wait)` gives `SoundBlock`s (`time`, `frame`, `frames`, `samples`) in the `SoundWish`'s format (floats or 16 bits, 1 or 2 channels, 48 kHz), nullopt when none came, or why there won't be more, after all that came before; `cancel()` ends a wait. It holds ten seconds, then leaves out the oldest, which `frame` shows |
+| `imlui.features.microphone.capture_clock` | `captureNow()`, the clock sound is timed on (`steady_clock`), and `CaptureClock`: the time of a sample from how many came and when |
+| `imlui.features.microphone.microphones` | The service, main thread: `setMicrophoneBackend`, `microphones()`, `microphonesVersion`, `chooseMicrophone(all, wanted, inUse)` (what `device` means), `MicrophoneUse` (`state`, `level`, `listen`, `id`), `setMicrophonesForeground`, `microphonesOn` |
+| `imlui.features.microphone.microphone` | The `Microphone` element: a ticking one that holds a `MicrophoneUse` while it renders, and `microphonePermission()`, the app's one question (`imlui.app.permission_question`, the camera's too) |
+| `imlui.features.microphone.lua_functions` | `native.microphoneDevices`, `microphoneVersion`, and `microphoneNone` for the UI tests |
+| `imlui.features.microphone.linked` | The entry, `imlui::microphone::linkedFeature` |
+| `imlui.features.microphone.backends.gui`, `.platform` | The part for a window ([Backends](#backends)): `use()` sets the platform's microphones, unless `IMLUI_MICROPHONE=none` or the run takes a screenshot (`isScreenshotRun()`). `backends/gui/miniaudio.cpp`, in a browser `web.cpp` with `web/microphone.lib.js` |
+
+- **Time.** A sound card's samples come in blocks, late by whatever the system was doing, and without a time. The time of
+  a sample is its place in the stream, moved onto the steady clock by the least late blocks of the last second; it follows
+  slowly, so jitter isn't heard as gaps, and a sound card whose clock is a little off stays in step. What a device left out
+  (more than 0.1 s) is a jump of `frame`. The device's own delay, a few milliseconds and with Bluetooth more, isn't known
+  to miniaudio, so the times are late by it.
+- **With a camera's pictures**: `video::Frame::time` is on the camera's own clock (Media Foundation's or V4L2's, from the
+  first picture on; Android's, which is another one per device). A recorder gives a second `CaptureClock` each picture's
+  `time` as its `position` and `captureNow()` when it arrived; then both are on the steady clock. In a browser neither
+  comes to C++ for a recording: `MediaRecorder` takes the two streams.
+- **miniaudio.cpp** has everything done on one thread of its own (listing, opening and closing block, a Bluetooth headset for
+  seconds), and the list read again every two seconds while someone wants it. A device is opened in its own format.
+  miniaudio reports a loss as `stopped`; Android's goes over to another microphone by itself (`rerouted`), which counts as
+  a loss too, so that nobody records with another one than was asked for. Its error for an id that is gone is a general
+  one: the list, read again, tells the two apart.
+- **Android** has no list in AAudio, and miniaudio tries by turning the input on: Java is asked instead
+  (`AudioManager.getDevices`). The number of a device is a new one each time it is plugged in; the id is made of its kind,
+  name and address. The input preset is the camcorder's. With OpenSL ES (before Android 8.1) an id isn't followed: it is
+  the default one.
+- **A browser**: miniaudio's own way knows one microphone and reports no error, so imlui has its own: an `AudioContext`
+  for each, whose worklet posts 512 frames at a time to the page's thread. The worklet is a script from a `blob:` address,
+  which a page's Content-Security-Policy has to allow (`script-src blob:`).
+- **No test reaches a real microphone**: the platform's come with a window alone, a UI test in one calls
+  `native.microphoneNone()` first; the tests' are made up (`tests/features/microphone/fake_microphone.cppm`), and
+  `miniaudio.cpp` runs on miniaudio's null device (`nullMicrophones()`).
+
 ### Camera feature (`src/imlui/features/camera/`, target `imlui::feature_camera`)
 
 Linked only by a program that names `camera` in its `FEATURES`, with `video` (and so `audio`). The element asks for a
@@ -4308,7 +4357,7 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 | `imlui.features.camera.phone_camera` | What a phone's camera says, in the feature's terms, with nothing of Android's: `pictureTurn(sensor, display, facing)`, `phoneFormats` and `rangeFor` (sizes, their shortest times and the ranges of rates), `nameByFacing`, and `frameOf(SampledPicture)`: planes with any step from sample to sample (Android's YUV_420_888) as a `Frame` |
 | `imlui.features.camera.motion_jpeg` | `decodeMotionJpeg`: a webcam's JPEG, which leaves out its Huffman tables |
 | `imlui.features.camera.cameras` | The service: `setBackend`, `devices()`, `devicesVersion()`, `setForeground`, and `CameraUse`, a hold on a camera, which is on while there is one |
-| `imlui.features.camera.permission` | `access()`: the `camera` permission, asked for once by itself; `askAgain()` |
+| `imlui.features.camera.permission` | `permission()`: the app's one question for the `camera` permission (`imlui.app.permission_question`, the microphone's too), asked by itself, once |
 | `imlui.features.camera.camera` | The `Camera` element |
 | `imlui.features.camera.lua_functions` | `native.cameraDevices`, `cameraVersion`, and `cameraNone` for the UI tests' watch mode |
 | `imlui.features.camera.linked` | The entry, `imlui::camera::linkedFeature` |

@@ -24,6 +24,7 @@ the in-app `Dialog`s and menus) is always there.
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
 | [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 182 KB over `video` | Windows, Linux, Android, a browser | `video` |
+| [`microphone`](#microphone) | The `Microphone` element, a microphone that is on and how loud it is, and the list of microphones | 87 KB over `audio` | Windows, Linux, Android, a browser | `audio` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -61,7 +62,8 @@ picker; Windows' "all of them" is from before.
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
 browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 182 KB to what `video` does, on
-Android 156 KB, on the web 84 KB.
+Android 156 KB, on the web 84 KB. Nor is `microphone`: on Windows it adds 87 KB to what `audio` does, on
+Android 72 KB, on the web 46 KB.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
@@ -555,6 +557,34 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
 - **Not there yet:** photos larger than the stream, recordings, zoom, flash and focus ([roadmap](roadmap.md#video-and-camera)).
+
+## microphone
+
+The [`Microphone`](elements.md#microphone) element, which has a microphone on and says how loud it is, and
+[`microphones()`](lua-api.md#microphones), the microphones there are. It brings `audio`. A feature of its own, so an app
+that only plays sound, or shows a camera, carries none of it.
+
+```cmake
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES microphone PERMISSIONS microphone)
+```
+
+- **Through miniaudio**, as what `audio` plays: WASAPI on Windows, PulseAudio (PipeWire's too) or ALSA on Linux, AAudio
+  or OpenSL ES on Android; in a browser its own (`getUserMedia`), on a page from `https` or `localhost`. A page in another's `<iframe>`
+  needs that one's `allow="microphone"`.
+- **The permission**: the app names it in its `PERMISSIONS microphone`; the element asks the user.
+- **It is on only while the element renders**, never in the background; the app's end turns it off too. Nothing of it
+  is ever played.
+- **The sound as it is**: a browser's echo canceller, noise filter and automatic gain are off, and on Android it is the
+  source meant for videos. For a recording, not for a call.
+- **Another app that uses the microphone** doesn't matter on most systems. From Android 10 on only one of two gets the
+  sound and the other silence, without being told; so it is too when the user has switched the microphone off for all
+  apps (Android 12 and later).
+- **In a test there is no microphone**: UI tests see none, headless and in `--watch`, nor does a run that takes a
+  screenshot (`--screenshot`) ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_MICROPHONE=none` in the environment
+  does the same for an app. A terminal has none either.
+- **In C++** an app can have the samples themselves, each block with its time
+  ([how](architecture.md#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone)): 48 kHz, mono or stereo, floats or 16 bits.
+- **Not there yet:** recordings ([roadmap](roadmap.md#video-and-camera)).
 
 ## Backends
 

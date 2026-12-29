@@ -281,13 +281,14 @@ constexpr std::string_view hostName = "__uitest_host";
 /// What every test's Lua state runs before the app loads, headless and in watch mode (imlui:/uitest/watch.lua does the
 /// same): openAppSettings() only records what it is asked for and the file dialogs (when the program links the
 /// filedialogs feature) wait for the test's answer, so nothing in a test opens the OS's settings or a dialog; the
-/// clipboard is the test's own, not the user's; sounds (with the audio feature) play unheard, on the app's clock; no camera
-/// is turned on (with the camera feature there are none);
+/// clipboard is the test's own, not the user's; sounds (with the audio feature) play unheard, on the app's clock; no
+/// microphone and no camera is turned on (there are none, with the microphone and the camera feature);
 /// os.time() and os.date() are pinned to a date that moves with the app's clock (docs/ui-tests.md, "How it runs").
 constexpr std::string_view testDefaults = "native.injectOpenAppSettings(true); "
                                           "if native.injectFileDialogs then native.injectFileDialogs(true) end; "
                                           "native.injectClipboard(true); "
                                           "if native.audioFollowClock then native.audioFollowClock() end; "
+                                          "if native.microphoneNone then native.microphoneNone() end; "
                                           "if native.cameraNone then native.cameraNone() end; "
                                           "require('uitest.clock').install()";
 

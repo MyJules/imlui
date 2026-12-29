@@ -6,6 +6,7 @@ module imlui.features.camera.linked;
 
 import std;
 
+import imlui.app.permission_question;
 import imlui.embedded.imlui_feature_camera;
 import imlui.features.camera.camera;
 import imlui.features.camera.cameras;
@@ -19,7 +20,7 @@ namespace imlui::camera {
 
 void registerTypes(TypeRegistry& types) { types.registerType<Camera>("Camera"); }
 
-void newStateHook() { forgetQuestion(); }
+void newStateHook() { permission().forget(); }
 
 void foregroundHook(bool on) { setForeground(on); }
 

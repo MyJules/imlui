@@ -136,7 +136,7 @@
       "name": "web-tests",
       "inherits": "web",
       "displayName": "Web, Release, with the browser tests (tests/web)",
-      "description": "web with IMLUI_WEB_TESTS: builds the browser tests' apps (targets imlui_web_video_page, imlui_web_camera_page) for `ctest --preset web-tests -L web` (docs/development.md, \"Browser tests\").",
+      "description": "web with IMLUI_WEB_TESTS: builds the browser tests' apps (targets imlui_web_video_page, imlui_web_camera_page, imlui_web_microphone_page) for `ctest --preset web-tests -L web` (docs/development.md, \"Browser tests\").",
       "cacheVariables": { "IMLUI_WEB_TESTS": "ON" }
     },
     {
