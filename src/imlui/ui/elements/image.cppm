@@ -37,9 +37,10 @@ export namespace imlui {
 /// Raw:     width, height (dp; unset: the natural size times the DPI scale; one set: the other keeps the aspect
 ///          ratio), __base (the creating script, set by the Lua constructor)
 /// Methods: reload() (reads the file again)
-/// Signals: onStatusChanged(self, status), onImplicitWidthChanged, onImplicitHeightChanged
+/// Signals: onError(self, message), onStatusChanged(self, status), onImplicitWidthChanged, onImplicitHeightChanged
 ///
-/// A missing or undecodable file is reported once and drawn as a placeholder (a broken-image icon).
+/// A missing or undecodable file is an onError (a script error without a handler, as Video's), once, and drawn as a
+/// placeholder (a broken-image icon).
 class Image final : public Element {
 public:
     /// Where the image is: its read-only `status`.
@@ -79,10 +80,10 @@ public:
 private:
     /// The source looked up: the image (null without a source or when it can't be drawn), why it can't be drawn
     /// (null when it can), and its natural size (image pixels; the placeholder's for a broken image). The strings
-    /// are the element's own (the cached resolution and messages), valid until the next lookup.
+    /// are the element's own or the cached image's, valid until the next lookup.
     struct Lookup {
         const ImageCache::Image* image = nullptr;
-        const std::string* error = nullptr;
+        const std::string* error = nullptr; ///< without "Image: "
         const std::string* resolved = nullptr; ///< the full resource name
         ImVec2 natural{0.0f, 0.0f};
     };
@@ -91,15 +92,14 @@ private:
     [[nodiscard]] Lookup lookup(const Frame& frame, float width, float height);
     /// The source resolved against `__base`: the full name, nullopt for an invalid source.
     [[nodiscard]] const std::optional<std::string>& resolvedName(const Frame& frame);
-    /// "Image: <error>" for a broken image, made again only when its error changed.
-    [[nodiscard]] const std::string& brokenMessage(const std::string& error);
 
     /// In a terminal: `alt`, or nothing.
     void renderAlt(const Frame& frame);
     /// Sets the read-only properties and tells Lua about the ones that changed.
     void publish(Status status, double implicitWidth, double implicitHeight);
-    /// Reports `message` to the error overlay the first time this element meets it.
-    void reportOnce(const std::string& message);
+    /// Why the source can't be drawn (null: it can, or it is loading): tells onError, or without a handler the error
+    /// overlay, when that is news.
+    void tell(const std::string* error);
 
     std::string m_source;
     FillMode m_fillMode = FillMode::Stretch;
@@ -112,7 +112,7 @@ private:
     double m_implicitHeight = 0.0;
     ImVec2 m_lastSize{0.0f, 0.0f};
     std::string m_resolved;
-    std::set<std::string> m_reported;
+    std::string m_told; ///< the error tell() told last, "" once it is over
 
     /// The resolution of `source` against the creating script's folder (`__base`), kept while neither changes:
     /// resolving allocates, and an Image looks its source up on every frame (twice when a layout asks its size).
@@ -123,8 +123,6 @@ private:
     std::string m_invalidMessage;      ///< the error for an invalid source
     bool m_newSource = false;          ///< resolved since the last lookup: a user's file may have changed meanwhile
     bool m_reload = false;             ///< reload() was called
-    std::string m_brokenFrom;          ///< the image error m_brokenMessage was made from
-    std::string m_brokenMessage;
 };
 
 } // namespace imlui
@@ -153,7 +151,7 @@ constexpr TextStyle altStyle = TextStyle::BodyMedium;
 /// The base a source is resolved against when the element has no `__base` (made outside a script).
 constexpr std::string_view defaultBase = "app:/";
 
-const std::string noImageCache = "Image: no image cache (the host didn't set one)";
+const std::string noImageCache = "no image cache (the host didn't set one)";
 
 /// The quads an Image draws (placeImage), kept from frame to frame so drawing allocates nothing. Main thread only, like
 /// all rendering; drawing them calls no Lua and renders no other element, so one buffer serves every Image.
@@ -164,7 +162,7 @@ std::vector<ImageQuad> drawQuads;
 void Image::declare(TypeBuilder<Image>& type) {
     type.doc(
             "A PNG or JPEG image from the app's resources, or a file of the user's, decoded once per name and drawn as "
-            "a texture. A missing or undecodable file is reported once and drawn as a broken-image placeholder.\n"
+            "a texture. A missing or undecodable file is an `onError`, and drawn as a broken-image placeholder.\n"
             "`Image { \"img/logo.png\" }` sets `source`. Natural size: the image's pixels as dp (times the DPI "
             "scale); with only `width` or `height` set, the other follows the aspect ratio.")
         .property("source", &Image::source, &Image::setSource)
@@ -195,6 +193,9 @@ void Image::declare(TypeBuilder<Image>& type) {
         .method("reload", &Image::reload)
         .doc("Reads the file again, after it was replaced under the same name; what is shown stays until then. Setting "
              "`source` to another file, or a new `Image`, needs none: a user's file that changed since is read again.")
+        .signal<std::string>("onError", {"message"})
+        .doc("Called when the image can't be shown, and why: a missing or damaged file (a user's may have been deleted "
+             "since), or one that isn't a PNG or JPEG. Without a handler that is a script error.")
         .defaultProperty("source");
 }
 
@@ -215,16 +216,8 @@ const std::optional<std::string>& Image::resolvedName(const Frame& frame) {
     m_resolvedFrom = m_source;
     m_newSource = true;
     m_name = platform::isFileAddress(m_source) ? m_source : resolveName(m_resolvedBase, m_source);
-    if (!m_name) m_invalidMessage = "Image: invalid source '" + m_source + "'";
+    if (!m_name) m_invalidMessage = "invalid source '" + m_source + "'";
     return m_name;
-}
-
-const std::string& Image::brokenMessage(const std::string& error) {
-    if (m_brokenMessage.empty() || m_brokenFrom != error) {
-        m_brokenFrom = error;
-        m_brokenMessage = "Image: " + error;
-    }
-    return m_brokenMessage;
 }
 
 Image::Lookup Image::lookup(const Frame& frame, float width, float height) {
@@ -245,7 +238,7 @@ Image::Lookup Image::lookup(const Frame& frame, float width, float height) {
             l.image = &images->get(*name, shown, std::exchange(m_newSource, false));
             // Still decoding in the background (ImageCache::setAsync): no error, no size yet; the finished decode
             // requests the frame that shows it.
-            if (!l.image->ready() && !l.image->loading()) l.error = &brokenMessage(l.image->error());
+            if (!l.image->ready() && !l.image->loading()) l.error = &l.image->error();
         }
     }
     if (l.image && l.image->ready())
@@ -279,7 +272,6 @@ void Image::render(Frame& frame) {
         m_resolved.clear();
     else if (m_resolved != *found.resolved)
         m_resolved = *found.resolved;
-    if (broken) reportOnce(*found.error);
 
     const bool ready = image && image->ready();
     const ImVec2 natural = found.natural;
@@ -289,6 +281,7 @@ void Image::render(Frame& frame) {
                           : loading ? Status::Loading
                                     : Status::None;
     publish(status, ready ? image->width() : 0, ready ? image->height() : 0);
+    tell(found.error);
     if (frame.characters()) return renderAlt(frame);
 
     // Lay out: one item of the computed size.
@@ -356,11 +349,11 @@ void Image::publish(Status status, double implicitWidth, double implicitHeight) 
     if (statusChanged) notify("status"); // last: a handler sees the new size
 }
 
-void Image::reportOnce(const std::string& message) {
-    // A lookup on the frames after the first: no copy of the message is made.
-    if (m_reported.contains(message)) return;
-    m_reported.insert(message);
-    luaui::reportError(message);
+void Image::tell(const std::string* error) {
+    if (!error) return m_told.clear();
+    if (m_told == *error) return; // no copy on the frames after the first
+    m_told = *error;
+    if (!emit("onError", m_told)) luaui::reportError("Image: " + m_told);
 }
 
 const std::string& Image::source() const { return m_source; }

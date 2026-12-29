@@ -2195,7 +2195,7 @@ decoded once per name (stb_image) and drawn as a texture. It's drawn at its natu
 Images are PNG or JPEG, at most 16384 pixels on a side and 256 MiB of pixels (4 bytes each, 8192 x 8192:
 `maxImageBytes`); a larger one is undecodable, found from its header before anything is decoded. On a
 device whose textures can't be that long (some phones and browsers: 4096 or 8192 pixels) a longer one is an error too. A
-missing or undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
+missing or undecodable file is told by `onError`, and drawn as a
 placeholder, 48dp unless sized, by the skin (`Skin::brokenImage`): under Material a `surfaceContainerHighest` box
 with a broken-image icon, under Fluent the standard control fill. A file that may be fine but couldn't be loaded at that
 moment (no memory for it, held by another program) is tried again after 1, 5 and 25 s; its `status` turns from `"error"` to
@@ -2208,12 +2208,16 @@ can say. `implicitWidth` and `implicitHeight` are the upright picture's. An orie
 |---|---|
 | `reload()` | Reads the file again, for one that was replaced under the same name. What is shown stays until the new one is there (or an error, when it is gone or broken). |
 
-**Signals:** `onStatusChanged(self, status)`, `onImplicitWidthChanged(self, w)`, `onImplicitHeightChanged(self, h)`
+**Signals:** `onError(self, message)` when the source can't be shown (`image 'app:/logo.png' not found`): once, until it
+was shown in between or the message is another. Without an `onError` the message is reported as a script error, in the
+error overlay, in a shipped app too: right for the app's own pictures, whose names are the script's, while a file of the user's
+may be gone at any time, so give its `Image` an `onError`. `onStatusChanged(self, status)`,
+`onImplicitWidthChanged(self, w)`, `onImplicitHeightChanged(self, h)`
 
 ```lua
 Image { source = "img/avatar.jpg", width = 96, height = 96, fillMode = "crop", rounding = 48 }
 Image { source = "app:/banner.png", width = "fill", height = 160, fillMode = "crop", rounding = 12,
-        onStatusChanged = function(self, status) if status == "error" then print("no banner") end end }
+        onError = function(self, message) print("no banner: " .. message) end }
 ```
 
 #### A picture of the user's
@@ -2235,7 +2239,7 @@ local openPhoto = async(function()
 end)
 
 Image { source = function() return shown.photo end, width = 96, height = 96, fillMode = "crop", rounding = 8,
-        onStatusChanged = function(_, status) if status == "error" then shown.photo = "" end end } -- deleted since
+        onError = function() shown.photo = "" end } -- deleted since
 ```
 
 - **It is kept in memory at about the size it is shown at**: a photo of 12 megapixels (48 MB) in 96 x 96 dp takes under
@@ -4199,7 +4203,7 @@ overlay's close emits `onOpenChanged(self, false)` also under a function binding
 | `TimePicker` | `onTimeChanged(self, time)`, `onRejected(self, text)` |
 | `Table` | `onRowClicked(self, row)` |
 | `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |
-| `Image` | `onStatusChanged(self, status)` |
+| `Image` | `onError(self, message)`, `onStatusChanged(self, status)` |
 | `DockSpace` | `onLayoutChanged(self, layout)` |
 | `AudioPlayer`, `Video` | `onEnded(self)`, `onError(self, message)` |
 | `Camera` | `onError(self, message)`, `onZoomChanged(self, zoom)` |

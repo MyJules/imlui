@@ -387,6 +387,29 @@ TEST_F(ImageFile, ReportsWhatCantBeShownOnce) {
     EXPECT_EQ(cache().decodeCount(), cases.size()) << "each tried once";
 }
 
+// The user's own doing, so the app's to handle: a file deleted before it was shown, and one while it is.
+TEST_F(ImageFile, AFileThatIsGoneIsTheScriptsToHandle) {
+    show("s = state { file = %s } seen = {}\n"
+         "root = Column { Image { id = 'img', source = function() return s.file end,\n"
+         "    onError = function(_, message) seen[#seen + 1] = message; s.file = '' end } }",
+         "deleted.png");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(image()->status(), Image::Status::None);
+    m_dir.write("last.png", picturePng(40, 20));
+    ASSERT_EQ(m_h.run("s.file = [==[" + address("last.png") + "]==]"), "");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(image()->status(), Image::Status::Ready);
+    std::filesystem::remove(m_dir.path() / "last.png");
+    ASSERT_EQ(m_h.run("img:reload()"), "");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(image()->status(), Image::Status::None);
+    EXPECT_EQ(m_h.run("assert(#seen == 2, #seen)\n"
+                      "assert(seen[1]:find('deleted.png', 1, true) and seen[1]:find('not found', 1, true), seen[1])\n"
+                      "assert(seen[2]:find('last.png', 1, true), seen[2])"),
+              "");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(ImageFile, OnlyTheStartOfAnotherFileIsRead) {
     m_dir.write("large.bin", std::string(3 << 20, 'x'));
     using Outcome = platform::AddressedFile::Outcome;
