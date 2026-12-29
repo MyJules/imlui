@@ -620,6 +620,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   context that is gone dropped a long press (`RichText::startPress`), and the leak suite read the private bytes with
   glibc's free pages still resident. To tell, run the test under `setarch -R` (no randomization): if it then always
   passes or always fails, the address decides.
+- **ThreadSanitizer** has no preset, but works here: `-DIMLUI_SANITIZERS=thread` with `clang-linux-debug` in a build folder
+  of its own. Run so on December 29, 2026: the camera's and the recording's tests, without a report.
 - **Videos** (`*DecoderTest.*`) need FFmpeg's libraries at run time and are skipped without. No root is needed for them
   either: `apt-get download` `libavformat62`, `libavcodec62` and what they depend on (`apt-get install -s` lists it),
   `dpkg -x` each into a folder, and run the tests with `LD_LIBRARY_PATH` naming its `usr/lib/x86_64-linux-gnu` and in
