@@ -1,9 +1,10 @@
 # The camera feature, an add-on (cmake/ImluiFeatures.cmake, imlui_feature()): its modules (the Camera element, the list
 # of cameras, what runs a camera that blocks), its files (resources.lua: its Lua part and editor definitions) and
 # linked.cpp, linked by a program that names `camera` in its FEATURES. DEPENDS video: a camera's picture is shown and
-# converted as a video's frames are.
-imlui_feature(camera DEPENDS video
-              DESCRIPTION "the Camera element (a live preview) and the list of cameras (Windows, Linux, Android, a browser's)"
+# converted as a video's frames are; audio, which that brings: how a recording gets its sound is part of what a
+# Stream says (backend.cppm). What records is the recording feature.
+imlui_feature(camera DEPENDS audio video
+              DESCRIPTION "the Camera element (a live preview, photos) and the list of cameras (Windows, Linux, Android, a browser's)"
               NAMES Camera cameras onCamerasChanged)
 
 # The system's cameras (backends/gui.cppm), only in a program with a window: a terminal shows none, and a test harness

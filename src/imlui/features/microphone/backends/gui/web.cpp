@@ -27,7 +27,7 @@ module imlui.features.microphone.backends.gui.platform;
 
 import std;
 
-import imlui.features.microphone.capture_clock;
+import imlui.features.audio.capture_clock;
 import imlui.features.audio.converter;
 import imlui.features.microphone.backend;
 import imlui.features.microphone.microphones;
@@ -104,7 +104,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_opened(int microphone,
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_microphone_samples(int microphone, const float* samples, int count) {
     using namespace imlui::microphone;
     if (const auto sink = backends::gui::sinkOf(microphone))
-        sink->samples(std::as_bytes(std::span{samples, static_cast<std::size_t>(count)}), captureNow());
+        sink->samples(std::as_bytes(std::span{samples, static_cast<std::size_t>(count)}), imlui::audio::captureNow());
 }
 
 /// `problem`: microphone.lib.js's fail(): 1 Failed, 2 Busy, 3 Unplugged, 4 Denied.

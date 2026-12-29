@@ -732,7 +732,12 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     busy, unplugged, stalled, refused, turned, their photos; [no real one](#a-real-camera)),
     `imlui_feature_microphone_tests` (`tests/features/microphone/`: the `Microphone` element and `microphones()` with
     made-up microphones (`fake_microphone.cppm`), the sound a recorder gets, whole and with its times, the clock, and
-    miniaudio's null device; [no real one](#a-real-microphone)). A feature
+    miniaudio's null device; [no real one](#a-real-microphone)) and `imlui_feature_recording_tests`
+    (`tests/features/recording/`: the recorder's clock, silence and ends with an encoder that notes what it gets
+    (`recorder_fakes.cppm`), the system's own encoder, whose files the video feature's decoder reads again: length, colors,
+    tone, a click seen and heard, the turn; on the GPU and in software, skipped where there is none; and that sound asks
+    for the `microphone` feature). `imlui_recording_sound_tests` has `Camera:record()` in scripts, in a program with
+    `recording` and `microphone`, both made up. A feature
     declared with `CONTROLS` also gets `<target>_skins`, the skin test kit with the feature, so its controls run under
     every linked skin ([The skin test kit](#the-skin-test-kit)); `REQUIRE_OWN` makes its FeatureLooks check fail for a
     skin without a look of its own (the charts', the calendar's, the color picker's, the table's, the docking's and the
@@ -752,8 +757,9 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
   - **Symbols.** The core-only program and the feature tests are linked with a map (`tests/link_maps/<target>.map` in
     the build folder), and `feature_isolation.link_map.<feature>` (`tests/link_map_check.cmake`; `notifications`,
     `charts`, `audio`, `filedialogs`, `markdown`, `calendar`, `colorpicker`, `table`, `docking`, `keyhints`,
-    `twemoji`, `textshaping`, `video`, `camera`, `microphone`; for the camera also SDL's camera drivers, for audio miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
-    appear in its own test program's map (so the check can't pass by matching nothing). The calendar's namespace is
+    `twemoji`, `textshaping`, `video`, `camera`, `microphone`, `recording`; for the camera also SDL's camera drivers, for audio miniaudio and SDL's audio, for twemoji its files' module, which holds the font) fails when the feature's namespace appears in the core-only map, and when it doesn't
+    appear in its own test program's map (so the check can't pass by matching nothing). `feature_isolation.camera_without_recording`
+    looks the same way for the recording feature's in the camera's test program. The calendar's namespace is
     the core date model's (`imlui::calendar`), so its patterns are its classes' (`CalendarLook`, `DatePicker`) as each
     ABI spells them.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
@@ -1036,10 +1042,13 @@ built with the tests and run by none, shows the computer's own:
 build/clang-debug/bin/imlui_camera_host                 # lists the cameras and their formats, none is turned on
 build/clang-debug/bin/imlui_camera_host on 5            # the first one's picture for 5 seconds: its light goes on
 build/clang-debug/bin/imlui_camera_host on 5 default photo C:/shots/me.jpg    # and a photo of it, after a second and a half
+build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4         # and 5 seconds of it as a video
+build/clang-debug/bin/imlui_camera_host on 5 default record C:/shots/me.mp4 sound   # with the default microphone; an id after that: another
 ```
 
 `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` keeps its window from taking the focus. What the camera does is logged as `camera_host:` lines.
 The photo is two files, a PNG or JPEG by the name's end: `me.jpg` as shown (a webcam's is mirrored) and `me-unmirrored.jpg`.
+A recording ends the program when its file is finished; the log says how long and large it is and whether the GPU encoded it.
 
 For Android it is an app, with a button for each camera and one that takes
 a photo, saved in the same two ways in the app's storage folder (the log says where). An emulator's own cameras are named when it starts, so that it
@@ -1409,7 +1418,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `video.pictures` (the pictures taken that a script holds), `camera.inUse` (the cameras elements use) and `camera.threads` (one per camera that is on, or not done yet, and the one that looks for them), `listModel.listeningStates`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `image.streams.released` (in a program with a `StreamTexture`), `video.frames` (one per `FramePresenter`), `video.threads` and `video.closing` (the decode threads of the players there are, and of closed ones not done yet), `video.pictures` (the pictures taken that a script holds), `camera.inUse` (the cameras elements use) and `camera.threads` (one per camera that is on, or not done yet, and the one that looks for them), `recording.threads` (the recordings that go on or whose file isn't finished), `listModel.listeningStates`,
 `saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.propNames`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
 `lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
 store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
@@ -1515,7 +1524,7 @@ pwsh tools/check.ps1 -NoSize   # no size stage
 | `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (about 1600 tests) |
 | `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Long`: 4000; `-LeakCycles <n>`); skipped with `-Quick` (unless `-LeakCycles` is given): `tests` already ran the suite at its default cycles | 1.5 min (1200 cycles; 300: 18 s) |
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
-| `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 15 links) |
+| `size` | `cmake --preset clang-ship`, build the size probes alone (`--target imlui_size_probes`), `ctest --preset clang-ship -L size -V`: the [size budget](#size-budget); skipped with `-NoSize` | 17 s / about 70 s (the library built for clang-ship, then 18 links) |
 | `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target: the definitions, the editor plugin, the sample UI tests and the whole repo's Lua (skipped when `lua-language-server` isn't on `PATH`) | 18 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning, but the stage counts the crashes (`N of M files crashed clang-tidy` in the Note column) and fails above `-TidyCrashLimit` (20) | 2 min (all files; 2 of 406 crashed: warnings) |
@@ -1546,8 +1555,8 @@ clang-debug` for those on a desktop.
 
 The binary-size work ([Architecture](architecture.md#binary-size), [Optional features](features.md)) is kept by a
 check, not by memory: `tests/size/` builds the smallest app (`probe.cpp`, made by `imlui_add_app` with Material and
-its icons) sixteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
-(`imlui_size_<feature>`) and with all fourteen (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
+its icons) eighteen times in a ship build: with no feature (`imlui_size_core`), with each feature alone
+(`imlui_size_<feature>`) and with all sixteen (`imlui_size_all`). The test `size.budget` (label `size`) weighs them
 against `tests/size/budget.cmake`: the core's and the full program's bytes, and what each feature adds to the core.
 
 - It fails when one is heavier than its budget by more than the margin: 1% for the core and the full program (at

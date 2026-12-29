@@ -2,7 +2,7 @@
 import std;
 import imlui;
 import imlui.embedded.imlui_web_microphone_page;
-import imlui.features.microphone.capture_clock;
+import imlui.features.audio.capture_clock;
 import imlui.features.microphone.microphones;
 import imlui.features.microphone.sound_sink;
 import imlui.test.web.lua_runner;
@@ -42,8 +42,7 @@ public:
                 peak = std::max(peak, std::abs(sample));
             }
         }
-        return std::format("{} {} {} {} {} {}", first, frames, time, imlui::microphone::captureNow() - end, missing,
-                           peak);
+        return std::format("{} {} {} {} {} {}", first, frames, time, imlui::audio::captureNow() - end, missing, peak);
     }
 
 private:

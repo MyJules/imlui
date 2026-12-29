@@ -17,7 +17,7 @@ module imlui.features.microphone.backends.gui.platform;
 
 import std;
 
-import imlui.features.microphone.capture_clock;
+import imlui.features.audio.capture_clock;
 import imlui.features.audio.converter;
 import imlui.features.microphone.backend;
 import imlui.features.microphone.sound_sink;
@@ -324,7 +324,8 @@ void Worker::onSamples(ma_device* device, void* /*out*/, const void* in, ma_uint
     auto& open = *static_cast<Open*>(device->pUserData);
     if (!in || open.closing) return;
     open.heard = true;
-    open.wanted.sink->samples({static_cast<const std::byte*>(in), std::size_t{frames} * open.frameBytes}, captureNow());
+    open.wanted.sink->samples({static_cast<const std::byte*>(in), std::size_t{frames} * open.frameBytes},
+                              audio::captureNow());
 }
 
 void Worker::onNotification(const ma_device_notification* notification) {

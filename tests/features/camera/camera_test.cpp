@@ -365,9 +365,9 @@ TEST_P(CameraPhotoTest, APhotoIsUprightAndMirroredAsItIsShown) {
         std::array<int, 4> quarters;
     };
     constexpr int l = leftLuma, r = rightLuma, c = cornerLuma;
-    for (const Turned& t : {Turned{video::Rotation::None, {c, r, l, r}}, Turned{video::Rotation::Clockwise90, {l, c, r, r}},
-                            Turned{video::Rotation::Clockwise180, {r, l, r, c}},
-                            Turned{video::Rotation::Clockwise270, {r, r, c, l}}})
+    for (const Turned& t :
+         {Turned{video::Rotation::None, {c, r, l, r}}, Turned{video::Rotation::Clockwise90, {l, c, r, r}},
+          Turned{video::Rotation::Clockwise180, {r, l, r, c}}, Turned{video::Rotation::Clockwise270, {r, r, c, l}}})
         for (const Facing facing : {Facing::Front, Facing::Back}) {
             const bool front = facing == Facing::Front;
             SCOPED_TRACE(std::format("turn {}, {}", std::to_underlying(t.rotation), front ? "front" : "back"));
@@ -531,12 +531,34 @@ TEST_F(CameraTest, AWrongPhotoOptionIsNamed) {
     run("c = Camera { width = 160 }; root = Column { c }");
     ASSERT_TRUE(until("c.status == 'running'"));
     const auto problem = [&](std::string_view options) { return m_h.run(std::format("c:capture({})", options)); };
-    EXPECT_NE(problem("{ mirrored = 'auto' }").find("bad argument #1 to 'Camera:capture' (CameraCaptureOptions.mirrored: "
-                                                    "true or false expected, got string \"auto\")"),
+    EXPECT_NE(problem("{ mirrored = 'auto' }")
+                  .find("bad argument #1 to 'Camera:capture' (CameraCaptureOptions.mirrored: "
+                        "true or false expected, got string \"auto\")"),
               std::string::npos)
         << problem("{ mirrored = 'auto' }");
     EXPECT_NE(problem("{ mirrored = 1 }").find("true or false expected, got number"), std::string::npos);
-    EXPECT_NE(problem("false").find("CameraCaptureOptions expected, got boolean"), std::string::npos) << problem("false");
+    EXPECT_NE(problem("false").find("CameraCaptureOptions expected, got boolean"), std::string::npos)
+        << problem("false");
+}
+
+// ---- a recording, without the feature that makes them (its own tests: features/recording)
+
+TEST_F(CameraTest, RecordingWithoutItsFeatureSaysSo) {
+    fake->plug(small("a"));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    for (const std::string_view call : {"record", "stopRecording"}) {
+        SCOPED_TRACE(call);
+        run(std::format("ok, failed = pcall(function() c:{}('C:/a.mp4') end)", call));
+        // At the caller's line, as the error of any name of a feature that isn't linked.
+        check(
+            std::format("not ok and failed:match('^[^:]+:%d+: Camera:{}: the recording feature isn\\'t linked in this "
+                        "program: add it to the program\\'s FEATURES')",
+                        call));
+        check("failed:find('FEATURES recording', 1, true) and not failed:find('camera.lua', 1, true)");
+    }
+    check("c.recording == nil and c.recordedTime == nil"); // what isn't there isn't false
+    check("c.status == 'running'");
 }
 
 // ---- which camera, which format

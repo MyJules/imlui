@@ -12,6 +12,7 @@ export module imlui.features.camera.backend;
 
 import std;
 
+import imlui.features.camera.recording;
 import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
 
@@ -92,6 +93,21 @@ public:
     /// A copy of the picture shown, whole and as the camera saw it (not mirrored); once Running there is one, though
     /// none was shown yet. Else why there is none.
     [[nodiscard]] virtual std::expected<video::ShownPicture, std::string> capture() const = 0;
+
+    // ---- for the recording feature (imlui.features.recording), which takes the one way or the other. A recording
+    // doesn't keep the camera on: who turns it off ends the recording first (imlui.features.camera.cameras).
+
+    /// Whether its frames come in the app's memory: a FrameStream's do, for the feature's recorder to take.
+    [[nodiscard]] virtual bool tappable() const { return false; }
+    /// Where they do: also gives each picture from now on to `tap`, on the camera's thread, until it wants no more.
+    virtual void tap(std::shared_ptr<FrameTap> /*tap*/) {}
+    /// Where they don't (a browser's), the system records. Why it can't; empty: it can. Asked before the user is asked
+    /// for the microphone.
+    [[nodiscard]] virtual std::string cannotRecord() const { return "recording isn't supported on this platform yet"; }
+    /// Starts to, once the stream is Running.
+    [[nodiscard]] virtual std::expected<std::shared_ptr<Recording>, std::string> record(RecordingPlan /*plan*/) {
+        return std::unexpected{cannotRecord()};
+    }
 };
 
 /// A system's cameras. Main thread.

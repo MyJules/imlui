@@ -59,9 +59,10 @@ constexpr bool libraryPacked = false;
 
 /// The mounts defaultConfig() makes for the library's files and the linked skins', icon packs' and features' (the
 /// tests link every skin, pack and feature imlui ships: Fluent, material and fluent, notifications, charts, audio,
-/// filedialogs, markdown, calendar, colorpicker, table, docking, keyhints, twemoji, video,
-/// camera and microphone): the library's two packages,
-/// Fluent's one, a package per pack and per feature that has files (markdown has none), or the archives imlui.pak,
+/// filedialogs, markdown, calendar, colorpicker, table, docking, keyhints, twemoji, video, camera, microphone and
+/// recording): the library's two packages,
+/// Fluent's one, a package per pack and per feature that has files (markdown and recording have none), or the archives
+/// imlui.pak,
 /// imlui_skin_fluent.pak, imlui_icons_material.pak, imlui_icons_fluent.pak, imlui_feature_notifications.pak,
 /// imlui_feature_charts.pak, imlui_feature_audio.pak, imlui_feature_filedialogs.pak, imlui_feature_calendar.pak,
 /// imlui_feature_colorpicker.pak, imlui_feature_table.pak, imlui_feature_docking.pak, imlui_feature_keyhints.pak,

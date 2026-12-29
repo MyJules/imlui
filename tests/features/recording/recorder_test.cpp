@@ -1,0 +1,560 @@
+// Tests for the recorder (imlui.features.recording.recorder) without a camera, a microphone or an encoder: the test
+// hands it pictures and sound with their times, and sees what an encoder gets of them (imlui.test.recorder_fakes): the
+// clock, what is left out, silence, each end, and what is left on the disk. And its parts: the sound track, the
+// pictures made ready for an encoder, the bit rates.
+#include <gtest/gtest.h>
+
+import std;
+
+import imlui.features.audio.capture;
+import imlui.features.camera.raw_picture;
+import imlui.features.camera.recording;
+import imlui.features.recording.bit_rates;
+import imlui.features.recording.nv12;
+import imlui.features.recording.recorder;
+import imlui.features.recording.sound_track;
+import imlui.features.video.convert;
+import imlui.features.video.frame;
+import imlui.features.video.planes;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
+import imlui.test.camera_pictures;
+import imlui.test.recorder_fakes;
+import imlui.test.temp_dir;
+
+using namespace imlui;
+using namespace imlui::camera;
+using namespace imlui::recording;
+using imlui::test::FakeEncoders;
+using imlui::test::FakeSound;
+
+namespace {
+
+using Outcome = std::expected<RecordedVideo, std::string>;
+
+constexpr double pictureStep = 0.04;
+constexpr std::size_t soundBlock = 480;
+
+class RecorderTest : public ::testing::Test {
+protected:
+    void SetUp() override { FakeEncoders::use(encoders); }
+    void TearDown() override {
+        recording.reset();
+        tap.reset();
+        waitForRecordings(std::chrono::seconds{5});
+        EXPECT_EQ(recordingThreads(), 0u);
+        setEncoderMaker({});
+        runPosted();
+        clearFrameRequests();
+        for (const auto& got : encoders->got)
+            EXPECT_EQ(got.wrong, "");
+    }
+
+    [[nodiscard]] std::string path(std::string_view name = "a.mp4") const {
+        const std::u8string text = (dir.path() / name).generic_u8string();
+        return {text.begin(), text.end()};
+    }
+    [[nodiscard]] static std::string text(const std::string& file) {
+        std::ifstream in{std::filesystem::path{std::u8string{file.begin(), file.end()}}, std::ios::binary};
+        return in ? std::string{std::istreambuf_iterator<char>{in}, {}} : "none";
+    }
+
+    std::expected<void, std::string> start(bool withSound, RecordingPlan plan = {}) {
+        if (plan.path.empty()) plan.path = path();
+        if (withSound) plan.sound = FakeSound::capture(sound);
+        plan.cancelled = cancel.get_token();
+        plan.finished = [this](Outcome made) {
+            const std::scoped_lock lock{mutex};
+            outcome = std::move(made);
+        };
+        auto started = startRecording(std::move(plan), 25);
+        if (!started) return std::unexpected{started.error()};
+        recording = started->recording;
+        tap = started->tap;
+        return {};
+    }
+    /// A gray picture of the camera at `time`, which arrives at once.
+    bool picture(double time, int gray = 100, int width = 32, int height = 16) {
+        if (rightGray) return halves(time, gray, *rightGray);
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width * height * 3 / 2), 128);
+        std::ranges::fill(std::span{pixels}.first(static_cast<std::size_t>(width * height)),
+                          static_cast<std::uint8_t>(gray));
+        const video::Frame frame{
+            .time = time,
+            .width = width,
+            .height = height,
+            .planes = {{{pixels.data(), width}, {pixels.data() + static_cast<std::ptrdiff_t>(width) * height, width}}},
+            .color = {.matrix = video::ColorMatrix::Bt601}};
+        return tap->frame(frame, clock + time);
+    }
+    /// One whose right half is another gray, turned as `rotation` says.
+    bool halves(double time, int left, int right) {
+        std::vector<std::uint8_t> pixels(32 * 24, 128);
+        for (std::size_t i = 0; i < 32 * 16; ++i)
+            pixels[i] = static_cast<std::uint8_t>(i % 32 < 16 ? left : right);
+        const video::Frame frame{.time = time,
+                                 .width = 32,
+                                 .height = 16,
+                                 .planes = {{{pixels.data(), 32}, {pixels.data() + 512, 32}}},
+                                 .color = {.matrix = video::ColorMatrix::Bt601},
+                                 .rotation = rotation};
+        return tap->frame(frame, clock + time);
+    }
+    [[nodiscard]] std::size_t pictures() const { return encoders->last().times.size(); }
+    /// The first picture that is recorded; its time.
+    double begin() {
+        double time = 0;
+        for (; pictures() == 0 && time < 100; time += pictureStep) {
+            EXPECT_TRUE(picture(time));
+            std::this_thread::sleep_for(std::chrono::milliseconds{2});
+        }
+        EXPECT_EQ(pictures(), 1u);
+        return time - pictureStep;
+    }
+    /// And one that the encoder gets before this returns.
+    void next(double time, int gray = 100) {
+        const std::size_t before = pictures();
+        EXPECT_TRUE(picture(time, gray));
+        EXPECT_TRUE(until([&] { return pictures() > before; })) << time;
+    }
+    static bool until(const std::function<bool()>& condition) {
+        for (int i = 0; i < 5000; ++i) {
+            if (condition()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        return false;
+    }
+    /// What became of it.
+    Outcome result() {
+        EXPECT_TRUE(until([&] {
+            const std::scoped_lock lock{mutex};
+            return outcome.has_value();
+        }));
+        const std::scoped_lock lock{mutex};
+        return outcome.value_or(std::unexpected{"nothing"});
+    }
+
+    static constexpr double clock = 5000; ///< of the machine as the camera's shows 0
+    test::TempDir dir;
+    std::shared_ptr<FakeEncoders> encoders = std::make_shared<FakeEncoders>();
+    std::shared_ptr<FakeSound> sound = std::make_shared<FakeSound>();
+    std::stop_source cancel;
+    std::optional<int> rightGray;
+    video::Rotation rotation = video::Rotation::None;
+    std::shared_ptr<Recording> recording;
+    std::shared_ptr<FrameTap> tap;
+    std::mutex mutex;
+    std::optional<Outcome> outcome;
+};
+
+} // namespace
+
+TEST_F(RecorderTest, PicturesKeepTheirTimesFromTheFirstOne) {
+    ASSERT_TRUE(start(false));
+    const double first = begin();
+    EXPECT_EQ(recording->time(), 0);
+    // Not even ones: a camera has fewer in the dark.
+    for (const double time : {0.04, 0.08, 0.2, 0.21, 0.3})
+        next(first + time);
+    EXPECT_TRUE(until([&] { return std::abs(recording->time() - 0.3) < 1e-6; }));
+    recording->end(EndedBy::Stopped, {});
+    EXPECT_FALSE(recording->going());
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    const FakeEncoders::Got got = encoders->last();
+    ASSERT_EQ(got.times.size(), 6u);
+    for (const auto& [time, expected] : std::views::zip(got.times, std::array{0.0, 0.04, 0.08, 0.2, 0.21, 0.3}))
+        EXPECT_NEAR(time, expected, 1e-6);
+    EXPECT_NEAR(got.duration, 0.39, 1e-6); // the last one as long as the one before it
+    EXPECT_NEAR(made->duration, 0.39, 1e-6);
+    EXPECT_EQ(got.plan.channels, 0);
+    EXPECT_EQ(got.plan.frameRate, 25);
+    EXPECT_EQ(made->path, path());
+    EXPECT_EQ(made->format, "mp4");
+    EXPECT_EQ(made->width, 32);
+    EXPECT_EQ(made->height, 16);
+    EXPECT_EQ(made->ended, EndedBy::Stopped);
+    EXPECT_EQ(text(path()), "pictures finished");
+    EXPECT_EQ(made->size, 17);
+    EXPECT_EQ(text(path() + ".partial"), "none");
+}
+
+TEST_F(RecorderTest, AClickIsHeardAsItIsSeen) {
+    ASSERT_TRUE(start(true));
+    // The microphone hears from the start; the click is at 1 second.
+    double heard = 0;
+    const auto hear = [&](double to) {
+        for (; heard < to; heard += 0.01)
+            sound->add(clock + heard, soundBlock, heard > 0.9999 ? 9000 : 1);
+    };
+    double time = 0;
+    for (int i = 0; i <= 50; ++i, time = i * pictureStep) {
+        hear(time);
+        EXPECT_TRUE(picture(time, time > 0.9999 ? 200 : 50));
+        EXPECT_TRUE(until([&] { return pictures() == 0 || recording->time() > 0 || i < 3; }));
+        std::this_thread::sleep_for(std::chrono::milliseconds{3});
+    }
+    hear(time + 0.2);
+    recording->end(EndedBy::Stopped, {});
+    ASSERT_TRUE(result());
+    const FakeEncoders::Got got = encoders->last();
+    const auto seen = static_cast<std::size_t>(std::ranges::find(got.grays, 200) - got.grays.begin());
+    ASSERT_LT(seen, got.times.size());
+    const auto loud = std::ranges::find(got.sound, 9000) - got.sound.begin();
+    EXPECT_NEAR(static_cast<double>(loud) / 48000, got.times[seen], 0.0011);
+    EXPECT_NEAR(static_cast<double>(got.sound.size()) / 48000, got.duration, 0.011);
+    EXPECT_EQ(std::ranges::count(got.sound, 0), 0) << "silence where there was sound";
+}
+
+TEST_F(RecorderTest, MissingSoundIsSilence) {
+    ASSERT_TRUE(start(true));
+    const double first = begin();
+    // Nothing for a second, then sound again.
+    for (double time = pictureStep; time < 1; time += pictureStep)
+        next(first + time);
+    const FakeEncoders::Got quiet = encoders->last();
+    EXPECT_GT(quiet.sound.size(), 48000u / 4); // silence was put there on the way
+    EXPECT_GE(quiet.leastAhead, -0.55);
+    sound->add(clock + first + 1, soundBlock, 7);
+    next(first + 1);
+    recording->end(EndedBy::Stopped, {});
+    ASSERT_TRUE(result());
+    const FakeEncoders::Got got = encoders->last();
+    EXPECT_NEAR(static_cast<double>(std::ranges::find(got.sound, 7) - got.sound.begin()) / 48000, 1, 0.001);
+    EXPECT_NEAR(static_cast<double>(got.sound.size()) / 48000, got.duration, 0.001); // both end together
+}
+
+TEST_F(RecorderTest, SoundWaitsForPicturesThatDoNotCome) {
+    ASSERT_TRUE(start(true));
+    const double first = begin();
+    for (int i = 0; i < 330; ++i) // 3.3 seconds
+        sound->add(clock + first + i * 0.01, soundBlock, 7);
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    EXPECT_LT(encoders->last().mostAhead, 0.52);
+    next(first + 2.9);
+    recording->end(EndedBy::Stopped, {});
+    ASSERT_TRUE(result());
+    EXPECT_EQ(std::ranges::count(encoders->last().sound, 0), 0) << "none was lost";
+    EXPECT_LT(encoders->last().duration, 2.9 + 0.5); // the last picture isn't seen for another 2.9
+}
+
+TEST_F(RecorderTest, ASlowEncoderLeavesPicturesOutAndHoldsNothingUp) {
+    ASSERT_TRUE(start(true));
+    const double first = begin();
+    encoders->with([](FakeEncoders& e) { e.manner.stuck = true; });
+    const auto before = std::chrono::steady_clock::now();
+    for (int i = 1; i <= 200; ++i) {
+        sound->add(clock + first + i * pictureStep, soundBlock * 4, 7);
+        EXPECT_TRUE(picture(first + i * pictureStep, i % 200));
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds{2});
+    encoders->with([](FakeEncoders& e) { e.manner.stuck = false; });
+    ASSERT_TRUE(until([&] { return pictures() >= 7; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds{50});
+    EXPECT_LE(pictures(), 8u); // the first, the one it was stuck with, the six that waited
+    next(first + 201 * pictureStep);
+    recording->end(EndedBy::Stopped, {});
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_NEAR(encoders->last().times.back(), 201 * pictureStep, 1e-6); // each still has its own time
+    EXPECT_NEAR(made->duration, encoders->last().duration, 1e-9);
+}
+
+TEST_F(RecorderTest, EachEndLeavesAWholeFileAndSaysWhy) {
+    for (const EndedBy why : {EndedBy::Stopped, EndedBy::Off, EndedBy::Changed, EndedBy::Lost}) {
+        outcome.reset();
+        encoders->with([](FakeEncoders& e) { e.got.clear(); });
+        ASSERT_TRUE(start(false));
+        next(begin() + 1);
+        recording->end(why, "because");
+        recording->end(EndedBy::Stopped, "too late");
+        const Outcome made = result();
+        ASSERT_TRUE(made) << made.error();
+        EXPECT_EQ(made->ended, why);
+        EXPECT_EQ(made->message, "because");
+        EXPECT_EQ(text(path()), "pictures finished"); // the one before was replaced
+        EXPECT_FALSE(tap->frame({}, 0));              // it wants no more
+        waitForRecordings(std::chrono::seconds{5});
+    }
+}
+
+TEST_F(RecorderTest, ACameraOfAnotherSizeEndsIt) {
+    ASSERT_TRUE(start(false));
+    next(begin() + 1);
+    EXPECT_FALSE(picture(10, 100, 64, 32));
+    EXPECT_FALSE(recording->going());
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->ended, EndedBy::Changed);
+    EXPECT_EQ(made->message, "the camera's pictures have another size now");
+    EXPECT_EQ(made->width, 32);
+}
+
+TEST_F(RecorderTest, APhoneTurnedMeanwhileKeepsTheTurnAndTheMirroringOfTheStart) {
+    rightGray = 200;
+    ASSERT_TRUE(start(false, {.mirrored = true}));
+    const double first = begin();
+    rotation = video::Rotation::Clockwise90;
+    next(first + 1);
+    EXPECT_TRUE(recording->going());
+    recording->end(EndedBy::Stopped, {});
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->width, 32);
+    const FakeEncoders::Got got = encoders->last();
+    EXPECT_EQ(got.plan.rotation, video::Rotation::None);
+    EXPECT_EQ(got.grays, (std::vector{200, 200})); // left and right swapped in both
+    EXPECT_EQ(got.graysRight, (std::vector{100, 100}));
+}
+
+TEST_F(RecorderTest, AMicrophoneThatGoesEndsItWithTheFile) {
+    ASSERT_TRUE(start(true));
+    next(begin() + 1);
+    sound->fail("the microphone was unplugged");
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_FALSE(recording->going());
+    EXPECT_EQ(made->ended, EndedBy::Lost);
+    EXPECT_EQ(made->message, "the sound ended: the microphone was unplugged");
+    EXPECT_EQ(text(path()), "pictures finished");
+}
+
+TEST_F(RecorderTest, AMicrophoneThatGoesWithTheCameraIsNotTheReason) {
+    ASSERT_TRUE(start(true));
+    next(begin() + 1);
+    sound->fail("the microphone went off");
+    std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    recording->end(EndedBy::Off, "in the background");
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->ended, EndedBy::Off);
+    EXPECT_EQ(made->message, "in the background");
+}
+
+TEST_F(RecorderTest, AFailureLeavesNoFile) {
+    const auto fails = [&](std::string FakeEncoders::Manner::* how, bool withSound, const std::string& expected) {
+        SCOPED_TRACE(expected);
+        outcome.reset();
+        encoders->with([&](FakeEncoders& e) {
+            e.got.clear();
+            e.manner = {};
+            e.manner.*how = "the disk is full";
+        });
+        ASSERT_TRUE(start(withSound));
+        for (int i = 0; i < 100 && recording->going(); ++i) {
+            sound->add(clock + i * pictureStep, soundBlock * 4, 7);
+            (void)picture(i * pictureStep);
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        recording->end(EndedBy::Stopped, {}); // of an encoder that fails at the end
+        const Outcome made = result();
+        ASSERT_FALSE(made);
+        EXPECT_EQ(made.error(), expected);
+        EXPECT_FALSE(recording->going());
+        EXPECT_TRUE(encoders->last().closed);
+        EXPECT_EQ(text(path()), "none");
+        EXPECT_EQ(text(path() + ".partial"), "none");
+        waitForRecordings(std::chrono::seconds{5});
+    };
+    fails(&FakeEncoders::Manner::failsToOpen, false, "the disk is full");
+    fails(&FakeEncoders::Manner::failsAtPicture, false, "the disk is full");
+    fails(&FakeEncoders::Manner::failsAtSound, true, "the disk is full");
+    fails(&FakeEncoders::Manner::failsToFinish, false, "the disk is full");
+    encoders->manner = {.none = "no encoder here"};
+    EXPECT_EQ(recorderUnsupported(), "no encoder here");
+    EXPECT_EQ(start(false).error(), "no encoder here");
+}
+
+TEST_F(RecorderTest, AFileThatIsThereStaysWhenTheNewOneFails) {
+    std::ofstream{dir.path() / "a.mp4"} << "before";
+    encoders->manner.failsToFinish = "no";
+    ASSERT_TRUE(start(false));
+    begin();
+    recording->end(EndedBy::Stopped, {});
+    ASSERT_FALSE(result());
+    EXPECT_EQ(text(path()), "before");
+}
+
+TEST_F(RecorderTest, AFolderThatIsNotThereIsAnError) {
+    ASSERT_TRUE(start(false, {.path = path("no/a.mp4")}));
+    for (int i = 0; i < 100 && recording->going(); ++i) {
+        (void)picture(i * pictureStep);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    EXPECT_EQ(result().error(), "no such folder");
+}
+
+TEST_F(RecorderTest, WithoutAPictureThereIsNoFile) {
+    ASSERT_TRUE(start(false));
+    recording->end(EndedBy::Stopped, {});
+    EXPECT_EQ(result().error(), "it was stopped before its first picture");
+    waitForRecordings(std::chrono::seconds{5});
+    outcome.reset();
+    ASSERT_TRUE(start(false));
+    recording->end(EndedBy::Lost, "the camera was unplugged");
+    EXPECT_EQ(result().error(), "it ended before its first picture: the camera was unplugged");
+    EXPECT_TRUE(encoders->got.empty());
+}
+
+TEST_F(RecorderTest, OnePictureIsARecording) {
+    ASSERT_TRUE(start(false));
+    begin();
+    recording->end(EndedBy::Stopped, {});
+    ASSERT_TRUE(result());
+    EXPECT_NEAR(encoders->last().duration, 1.0 / 25, 1e-9);
+}
+
+TEST_F(RecorderTest, ACancelledOneLeavesNothingAndSaysNothing) {
+    ASSERT_TRUE(start(true));
+    next(begin() + 1);
+    cancel.request_stop();
+    EXPECT_TRUE(until([&] { return !recording->going(); }));
+    waitForRecordings(std::chrono::seconds{5});
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(text(path()), "none");
+    EXPECT_EQ(text(path() + ".partial"), "none");
+}
+
+TEST_F(RecorderTest, TheSameFileTwiceIsRefusedWhileItIsWritten) {
+    ASSERT_TRUE(start(false));
+    begin();
+    const auto again = startRecording({.path = path()}, 25);
+    ASSERT_FALSE(again);
+    EXPECT_EQ(again.error(), std::format("the recording before to '{}' isn't finished yet", path()));
+}
+
+TEST_F(RecorderTest, TheProgramsEndFinishesTheFile) {
+    ASSERT_TRUE(start(false));
+    next(begin() + 1);
+    encoders->with([](FakeEncoders& e) { e.manner.perPicture = std::chrono::milliseconds{20}; });
+    for (int i = 0; i < 4; ++i)
+        EXPECT_TRUE(picture(20 + i));
+    shutdownRecordings();
+    EXPECT_EQ(recordingThreads(), 0u);
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->ended, EndedBy::Off);
+    EXPECT_EQ(text(path()), "pictures finished");
+    EXPECT_EQ(encoders->last().times.size(), 6u); // those that waited are in it
+}
+
+// ---- the sound track
+
+namespace {
+
+audio::SoundBlock blockAt(double time, std::initializer_list<std::int16_t> samples) {
+    const auto bytes = std::as_bytes(std::span{samples});
+    return {.time = time, .frames = samples.size(), .samples = {bytes.begin(), bytes.end()}};
+}
+
+} // namespace
+
+TEST(SoundTrackTest, BeginsWithTheRecording) {
+    std::vector<std::int16_t> out;
+    SoundTrack track{10, 1};
+    track.add(blockAt(10 - 5.0 / 48000, {1, 2, 3, 4}), out); // over before it
+    EXPECT_TRUE(out.empty());
+    track.add(blockAt(10 - 2.0 / 48000, {5, 6, 7, 8}), out);
+    EXPECT_EQ(out, (std::vector<std::int16_t>{7, 8}));
+    std::vector<std::int16_t> late;
+    SoundTrack other{10, 1};
+    other.add(blockAt(10 + 3.0 / 48000, {5, 6}), late);
+    EXPECT_EQ(late, (std::vector<std::int16_t>{0, 0, 0, 5, 6}));
+}
+
+TEST(SoundTrackTest, FollowsAClockThatIsOff) {
+    for (const double rate : {47990.0, 48010.0}) { // a sound card's, for 20 seconds
+        std::vector<std::int16_t> out;
+        SoundTrack track{0, 1};
+        for (int i = 0; i < 2000; ++i) {
+            audio::SoundBlock block{.time = i * 480 / rate, .frames = 480};
+            block.samples.resize(960);
+            track.add(block, out);
+            ASSERT_NEAR(track.until(), (i + 1) * 480 / rate, 0.0025);
+        }
+        EXPECT_EQ(track.until(), static_cast<double>(out.size()) / 48000);
+    }
+}
+
+TEST(SoundTrackTest, AGapIsSilenceAndWhatCameTwiceIsLeftOut) {
+    std::vector<std::int16_t> out;
+    SoundTrack track{0, 2};
+    track.add(blockAt(0, {1, 2}), out);
+    track.add(blockAt(0.1, {3, 4}), out);
+    ASSERT_EQ(out.size(), 2u * 4801);
+    EXPECT_EQ(out[2], 0);
+    EXPECT_EQ(out[9600], 3);
+    track.add(blockAt(0.01, {5, 6}), out);
+    EXPECT_EQ(out.size(), 2u * 4801);
+    track.silenceUntil(0.2, out);
+    EXPECT_EQ(out.size(), 2u * 9600);
+    track.silenceUntil(0.1, out);
+    EXPECT_EQ(out.size(), 2u * 9600);
+}
+
+// ---- pictures for an encoder
+
+TEST(EncoderPictureTest, EachLayoutAndColorIsTheSamePicture) {
+    using video::ColorMatrix;
+    for (const RawLayout layout : {RawLayout::Nv12, RawLayout::I420, RawLayout::Yv12, RawLayout::Yuy2, RawLayout::Rgba})
+        for (const int height : {16, 720}) { // BT.601 and BT.709
+            SCOPED_TRACE(std::format("layout {}, {} rows", std::to_underlying(layout), height));
+            const test::Picture p = test::twoColors(layout, 32, height, 8);
+            const auto frame = frameOf({.time = 3,
+                                        .width = 32,
+                                        .height = height,
+                                        .layout = layout,
+                                        .bytes = std::as_bytes(std::span{p.bytes}),
+                                        .stride = p.stride,
+                                        .color = {.matrix = ColorMatrix::Bt601, .fullRange = true}});
+            ASSERT_TRUE(frame) << frame.error();
+            const auto made = toNv12(*frame, false);
+            ASSERT_TRUE(made);
+            EXPECT_EQ(made->time, 3);
+            EXPECT_EQ(made->layout, video::PixelLayout::Nv12);
+            EXPECT_EQ(made->color.matrix, height == 720 ? ColorMatrix::Bt709 : ColorMatrix::Bt601);
+            EXPECT_FALSE(made->color.fullRange);
+            EXPECT_EQ(test::unlikeTwoColors(video::planesOf(*made), 5), "");
+            const auto swapped = toNv12(*frame, true);
+            const auto back = toNv12(video::planesOf(*swapped), true);
+            EXPECT_NE(test::unlikeTwoColors(video::planesOf(*swapped), 5), "");
+            EXPECT_EQ(back->pixels, made->pixels);
+        }
+}
+
+TEST(EncoderPictureTest, AnOddSideLosesItsLast) {
+    std::vector<std::uint8_t> luma(35);
+    std::iota(luma.begin(), luma.end(), std::uint8_t{20});
+    const std::vector<std::uint8_t> chroma(24, 128);
+    video::Frame frame{.width = 7,
+                       .height = 5,
+                       .planes = {{{luma.data(), 7}, {chroma.data(), 8}}},
+                       .color = {.matrix = video::ColorMatrix::Bt601}};
+    const auto made = toNv12(frame, false);
+    ASSERT_TRUE(made);
+    EXPECT_EQ(made->width, 6);
+    EXPECT_EQ(made->height, 4);
+    EXPECT_EQ(made->pixels.size(), 36u);
+    EXPECT_EQ(made->pixels[6], 27); // the second row's first
+    // Seen upright it is turned by a quarter: left and right are its top and bottom.
+    frame.rotation = video::Rotation::Clockwise90;
+    const auto turned = toNv12(frame, true);
+    EXPECT_EQ(turned->pixels[0], 41);
+    EXPECT_EQ(turned->pixels[18], 20);
+    EXPECT_FALSE(toNv12({.width = 1, .height = 5, .planes = {{{luma.data(), 7}, {chroma.data(), 8}}}}, false));
+    EXPECT_FALSE(toNv12({.width = 4, .height = 4}, false));
+}
+
+TEST(BitRatesTest, FollowTheSizeAndTheRate) {
+    EXPECT_NEAR(bitRates(Quality::Medium, 1280, 720, 30).video, 3'870'720, 1);
+    EXPECT_NEAR(bitRates(Quality::Low, 1280, 720, 30).video, 1'935'360, 1);
+    EXPECT_NEAR(bitRates(Quality::High, 1920, 1080, 60).video, 34'836'480, 1);
+    EXPECT_EQ(bitRates(Quality::Low, 160, 120, 15).video, 100'000); // the least
+    EXPECT_EQ(bitRates(2.5e6, 1280, 720, 30).video, 2'500'000);
+    EXPECT_EQ(bitRates(2.5e6, 1280, 720, 30).sound, 128'000);
+    EXPECT_EQ(bitRates(Quality::Low, 1280, 720, 30).sound, 96'000);
+    EXPECT_TRUE(isRecordingPath("C:/a/b.MP4"));
+    EXPECT_FALSE(isRecordingPath(".mp4"));
+    EXPECT_FALSE(isRecordingPath("a.mov"));
+    EXPECT_FALSE(isRecordingPath(std::string_view{"a\0.mp4", 6}));
+}

@@ -6,11 +6,11 @@
 // A block is never early, and often late by what the system was doing: the least late ones of the last second tell
 // where the source is, and the time follows them so slowly that neither a late block nor the few samples a sound card's
 // own clock gains or loses in a minute are seen in it.
-export module imlui.features.microphone.capture_clock;
+export module imlui.features.audio.capture_clock;
 
 import std;
 
-export namespace imlui::microphone {
+export namespace imlui::audio {
 
 /// Seconds on the clock that captured sound is timed with: std::chrono::steady_clock. Any thread.
 [[nodiscard]] double captureNow();
@@ -38,11 +38,11 @@ private:
     double m_missing = 0;
 };
 
-} // namespace imlui::microphone
+} // namespace imlui::audio
 
 module :private;
 
-namespace imlui::microphone {
+namespace imlui::audio {
 
 namespace {
 
@@ -93,4 +93,4 @@ double CaptureClock::at(double position, double now) {
 
 double CaptureClock::takeMissing() { return std::exchange(m_missing, 0.0); }
 
-} // namespace imlui::microphone
+} // namespace imlui::audio

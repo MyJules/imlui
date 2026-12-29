@@ -23,8 +23,9 @@ the in-app `Dialog`s and menus) is always there.
 | [`twemoji`](#twemoji) | Color emoji that look the same on every platform: the Twemoji font (CC BY 4.0, credit it) | 637 KB, almost all of it the font (a pak build: a 635 KB `.pak`) | all, in a window | — |
 | [`textshaping`](#textshaping) | Arabic, Hebrew, Devanagari and other complex scripts drawn right, right-to-left lines, joined emoji as one glyph (HarfBuzz, SheenBidi) | 428 KB | all, in a window | — |
 | [`video`](#video) | The `Video` element: files, resources and URLs, played by the system's decoders | 200 KB over `audio` | Windows, Linux with FFmpeg, Android, a browser | `audio` |
-| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 182 KB over `video` | Windows, Linux, Android, a browser | `video` |
-| [`microphone`](#microphone) | The `Microphone` element, a microphone that is on and how loud it is, and the list of microphones | 87 KB over `audio` | Windows, Linux, Android, a browser | `audio` |
+| [`camera`](#camera) | The `Camera` element, a camera's live picture, and the list of cameras | 181 KB over `video` | Windows, Linux, Android, a browser | `video` |
+| [`microphone`](#microphone) | The `Microphone` element, a microphone that is on and how loud it is, and the list of microphones | 99 KB over `audio` | Windows, Linux, Android, a browser | `audio` |
+| [`recording`](#recording) | `camera:record()`: a `Camera`'s picture, with a microphone's sound, to an MP4 file | 171 KB over `camera` | Windows | `camera` |
 
 *Adds*: what linking the feature adds to `imlui_smoke_host` built with `clang-ship` on Windows, with the Material and
 Fluent skins (December 2026): each feature alone with the core, its looks for those skins included. Features
@@ -61,9 +62,9 @@ picker; Windows' "all of them" is from before.
 
 *Depends on*: the features a feature brings with it (its `DEPENDS`), linked without being named. `video` isn't in the table
 above: on Windows it adds 200 KB to what `audio` does, on Android 180 KB (arm64), on the web 41 KB, where the
-browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 182 KB to what `video` does, on
-Android 156 KB, on the web 84 KB. Nor is `microphone`: on Windows it adds 87 KB to what `audio` does, on
-Android 72 KB, on the web 46 KB.
+browser is the player; Linux' decoder is to come. Nor is `camera`: on Windows it adds 181 KB to what `video` does (the size probes), on
+Android 156 KB, on the web 84 KB. Nor is `microphone`: on Windows it adds 99 KB to what `audio` does (12 KB of it for a recording's sound), on
+Android 72 KB, on the web 46 KB. Nor is `recording`: on Windows it adds 171 KB to what `camera` does.
 
 *Platforms*: where it does its job. Everywhere else it is still linked and its functions still run: `notify` returns
 `nil` where the platform has no notifications (macOS, iOS and a browser for now), so a script doesn't need a check per
@@ -556,7 +557,9 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
-- **Not there yet:** photos larger than the stream, recordings, zoom, flash and focus ([roadmap](roadmap.md#video-and-camera)).
+- **Recordings** are a feature of their own, [`recording`](#recording).
+- **Not there yet:** photos larger than the stream, zoom, flash and focus
+  ([roadmap](roadmap.md#video-and-camera)).
 
 ## microphone
 
@@ -584,7 +587,31 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES microphone PE
   does the same for an app. A terminal has none either.
 - **In C++** an app can have the samples themselves, each block with its time
   ([how](architecture.md#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone)): 48 kHz, mono or stereo, floats or 16 bits.
-- **Not there yet:** recordings ([roadmap](roadmap.md#video-and-camera)).
+- **For a recording's sound** name [`recording`](#recording) too.
+
+## recording
+
+[`camera:record(path, options?)`](elements.md#camera), `camera:stopRecording()`, `camera.recording` and
+`camera.recordedTime`: a [`Camera`](elements.md#camera)'s picture, and with it a microphone's sound, to an MP4 file. It
+brings `camera`. A feature of its own, so an app that shows a camera or takes photos carries none of it.
+
+```cmake
+imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES recording microphone
+              PERMISSIONS camera microphone)
+```
+
+- **Sound needs the [`microphone`](#microphone) feature too**, which this one doesn't bring: an app that records pictures
+  alone names `recording` and `PERMISSIONS camera`. There `record(path, { microphone = "default" })` fails and says what
+  to add.
+- **Without it** `camera:record()` and `camera:stopRecording()` raise "the recording feature isn't linked", with what to
+  add, and `camera.recording` and `camera.recordedTime` aren't there: they read as `nil`. The editor knows the four only
+  in a program that has the feature.
+- **On Windows so far.** Media Foundation writes H.264 and AAC with the system's own encoders, on the GPU where one does it (the log
+  says which it is). Windows N has none until its user installs the Media Feature Pack. Elsewhere the feature links and
+  `record()` fails with "recording isn't supported on this platform yet": Android, Linux and the web are
+  [to come](roadmap.md#video-and-camera).
+- **A file is whole or not there**: it has another name until it is finished. When the app goes to the background, or ends,
+  it waits a moment for that (2 and 5 seconds at most).
 
 ## Backends
 

@@ -4,6 +4,9 @@
 // foreground. So a page that is left, a list scrolled away and a minimized window turn it off, and it comes back with
 // them. In a terminal it is never on.
 //
+// In a program with the recording feature a `Camera` is one that records too, derived from this one
+// (imlui.features.recording.recording_camera): nothing here is for it but the protected part.
+//
 // What stands in the way is `status`, and gone by itself where it can be: a camera another app has is tried again after
 // a while, one that is plugged in is taken at once, and a permission granted later is followed.
 export module imlui.features.camera.camera;
@@ -18,6 +21,7 @@ import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
 import imlui.features.camera.formats;
 import imlui.features.camera.permission;
+import imlui.features.camera.recording;
 import imlui.features.video.awake;
 import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
@@ -70,7 +74,7 @@ struct CaptureOptions {
 /// Raw:     width, height (dp), __terminal
 /// Methods: capture({ mirrored }) -> a future of a Picture
 /// Signals: onError(self, message)
-class Camera final : public Element {
+class Camera : public Element {
 public:
     enum class Status {
         Off,      ///< not active, or not seen
@@ -84,6 +88,8 @@ public:
     };
 
     static void declare(TypeBuilder<Camera>& type);
+    /// The type's doc, for a type derived from it too: that one's doc isn't declared with the members.
+    static std::string doc();
 
     Camera();
 
@@ -119,6 +125,18 @@ public:
     /// The camera's picture of this moment, whole and upright, to keep.
     [[nodiscard]] Future<std::shared_ptr<const video::Picture>> capture(std::optional<CaptureOptions> options);
 
+protected:
+    /// The camera is about to go off, or be lost, or be another; also told while it is off. `message`: why, empty:
+    /// whyOff().
+    virtual void leaving(EndedBy /*why*/, const std::string& /*message*/) {}
+    /// Why it isn't on as far as the element is concerned; empty: it may be.
+    [[nodiscard]] std::string whyOff() const;
+    /// Why there is no picture of it; empty: it runs, and running() has it.
+    [[nodiscard]] std::string whyNotRunning() const;
+    [[nodiscard]] CameraUse* running() const { return m_use.get(); }
+    /// Whether its picture is shown with left and right swapped.
+    [[nodiscard]] bool mirrors() const;
+
 private:
     [[nodiscard]] Wish wish() const;
     /// Turned off, and nothing remembered of why it wasn't on.
@@ -134,7 +152,6 @@ private:
     [[nodiscard]] std::expected<video::ShownPicture, std::string> shownPicture() const;
     template <class T>
     void set(T Camera::* member, const T& value, std::string_view property);
-    [[nodiscard]] bool mirrors() const;
     [[nodiscard]] ImVec2 pictureSize(const imlui::Frame& frame, float width, float height) const;
     void renderAlt(const imlui::Frame& frame);
 
@@ -205,9 +222,10 @@ struct imlui::LuaFields<imlui::camera::CaptureOptions> {
     using T = imlui::camera::CaptureOptions;
     static constexpr std::string_view name = "CameraCaptureOptions";
     static constexpr std::string_view doc = "What `Camera`'s `capture()` takes.";
-    static constexpr std::tuple fields{field("mirrored", &T::mirrored)
-                                           .doc("`false`: as the camera saw it, so that text in it reads right; `true`: "
-                                                "left and right swapped. Left out: as the picture is shown.")};
+    static constexpr std::tuple fields{
+        field("mirrored", &T::mirrored)
+            .doc("`false`: as the camera saw it, so that text in it reads right; `true`: "
+                 "left and right swapped. Left out: as the picture is shown.")};
 };
 
 template <>
@@ -279,15 +297,18 @@ constexpr int unseenTicks = 2;
 
 } // namespace
 
+std::string Camera::doc() {
+    return "A camera's live picture, drawn like a `Video`'s: `Camera { \"front\" }`. The camera is on only while an "
+           "`active` one is seen: a hidden page, a `Camera` scrolled out of sight, a minimized window and an app in "
+           "the background turn it off, and it comes back by itself. Several show the same camera at once. The first "
+           "asks the user for the `camera` permission, which the app declares in its `PERMISSIONS`. Without a picture "
+           "it is an empty box; `status` says why. In a terminal it is its `alt`, and the camera stays off.\n"
+           "Natural size: the picture's pixels as dp (640 x 480 or the `resolution` before the first one); with only "
+           "`width` or `height` set, the other follows the aspect ratio.";
+}
+
 void Camera::declare(TypeBuilder<Camera>& type) {
-    type.doc(
-            "A camera's live picture, drawn like a `Video`'s: `Camera { \"front\" }`. The camera is on only while an "
-            "`active` one is seen: a hidden page, a `Camera` scrolled out of sight, a minimized window and an app in "
-            "the background turn it off, and it comes back by itself. Several show the same camera at once. The first "
-            "asks the user for the `camera` permission, which the app declares in its `PERMISSIONS`. Without a picture "
-            "it is an empty box; `status` says why. In a terminal it is its `alt`, and the camera stays off.\n"
-            "Natural size: the picture's pixels as dp (640 x 480 or the `resolution` before the first one); with only "
-            "`width` or `height` set, the other follows the aspect ratio.")
+    type.doc(doc())
         .property("device", &Camera::device, &Camera::setDevice)
         .doc("The positional value: which camera. `\"default\"` (default) is the system's first; `\"front\"` and "
              "`\"back\"` the first that looks there, or one of which it isn't known (a desktop's webcam); or the `id` "
@@ -329,12 +350,12 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .doc("Read-only: the pictures a second the camera says it gives; `0` without one, and when it doesn't say.")
         .defaultProperty("device")
         .method("capture", &Camera::capture, {"options"})
-        .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts off, "
-             "as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is mirrored if the "
-             "picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The future's value is a "
-             "`Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, `save(path)`, "
-             "`encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is off while the "
-             "element isn't seen.")
+        .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
+             "off, as large as the stream (`videoWidth` x `videoHeight`; ask for more with `resolution`). It is "
+             "mirrored if the picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
+             "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
+             "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
+             "off while the element isn't seen.")
         .signal<std::string>("onError", {"message"})
         .doc("Called when `status` becomes `\"denied\"`, `\"missing\"`, `\"busy\"` or `\"error\"`, with what is wrong. "
              "Without a handler an `\"error\"` is reported as a script error, and the others are written to the log.");
@@ -366,6 +387,7 @@ void Camera::tick(double now) {
 }
 
 void Camera::turnOff() {
+    leaving(EndedBy::Off, {});
     m_use.reset();
     m_failed = false;
     m_takeAsked = m_takeShown = false;
@@ -382,6 +404,7 @@ void Camera::clearPicture() {
 }
 
 void Camera::stand(Status status, const std::string& message) {
+    leaving(EndedBy::Lost, message);
     m_use.reset();
     clearPicture();
     m_problem = message;
@@ -441,6 +464,7 @@ void Camera::follow(double now) {
         }
         Device taken = *device;
         if (taken.facing == Facing::Unknown) taken.facing = wantedFacing(m_device);
+        if (m_use) leaving(EndedBy::Changed, "another camera was turned on");
         m_use = std::make_unique<CameraUse>(taken, wish());
     }
     // In each tick: a browser tells which camera it is, and where it looks, once it is allowed.
@@ -503,6 +527,7 @@ Wish Camera::wish() const {
 void Camera::setDevice(std::string device) {
     if (device == m_device) return;
     m_device = std::move(device);
+    leaving(EndedBy::Changed, "another camera was chosen");
     m_use.reset();
     m_failed = false;
 }
@@ -521,24 +546,34 @@ void Camera::setFrameRate(FrameRateChoice rate) {
 
 // ---- a photo
 
-std::expected<video::ShownPicture, std::string> Camera::shownPicture() const {
-    const auto none = [](std::string_view why) { return std::unexpected{std::string{why}}; };
-    if (m_terminal) return none("a terminal shows no camera");
-    if (!m_active) return none("the camera is off (active = false)");
-    if (!foreground()) return none("the camera is off while the app is in the background");
+std::string Camera::whyOff() const {
+    if (m_terminal) return "a terminal shows no camera";
+    if (!m_active) return "the camera is off (active = false)";
+    if (!foreground()) return "the camera is off while the app is in the background";
+    if (!m_seen || m_ticksUnseen > unseenTicks) return "the camera is off, as it is only on while the element is seen";
+    return {};
+}
+
+std::string Camera::whyNotRunning() const {
+    if (std::string off = whyOff(); !off.empty()) return off;
     switch (m_status) {
-    case Status::Off: return none("the camera is off, as it is only on while the element is seen");
-    case Status::Asking: return none("the user is still being asked for the camera");
+    case Status::Off: return "the camera is off, as it is only on while the element is seen";
+    case Status::Asking: return "the user is still being asked for the camera";
     case Status::Denied:
     case Status::Missing:
     case Status::Busy:
-    case Status::Error: return none(m_problem);
+    case Status::Error: return m_problem;
     case Status::Starting: break;
     case Status::Running:
-        if (m_use) return m_use->capture();
+        if (m_use) return {};
         break; // another device was set
     }
-    return none(video::noPictureYet);
+    return std::string{video::noPictureYet};
+}
+
+std::expected<video::ShownPicture, std::string> Camera::shownPicture() const {
+    if (std::string why = whyNotRunning(); !why.empty()) return std::unexpected{std::move(why)};
+    return m_use->capture();
 }
 
 Future<std::shared_ptr<const video::Picture>> Camera::capture(std::optional<CaptureOptions> options) {

@@ -147,9 +147,21 @@ runPart("language")
 -- after them, in the build's order) to add its functions to ui; a feature without files (C++ alone), or whose files
 -- hold no part (LinkedFeature::luaPart: twemoji's are a font and its license), has none; a missing part is an error.
 -- What the parts share for them: dsl.tickHooks (run by ui.__tick each frame), dsl.callbackLists (counted by
--- ui.__memory), and the record functions.
+-- ui.__memory), the record functions, and for what one of them has only with another feature, which it doesn't depend on
+-- (a Camera's record()): dsl.isLinked(feature) and dsl.notLinked(name, feature, level), the error of its use.
 local linkedFeatures, featureParts = {}, {}
 if native.features then linkedFeatures, featureParts = native.features() end
+function dsl.isLinked(feature)
+    for _, name in ipairs(linkedFeatures) do
+        if name == feature then return true end
+    end
+    return false
+end
+local function notLinked(name, feature, level)
+    error(("%s: the %s feature isn't linked in this program: add it to the program's FEATURES "
+        .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), level + 1)
+end
+dsl.notLinked = notLinked
 for _, name in ipairs(linkedFeatures) do
     if featureParts[name] then runModule("imlui._features." .. name) end
 end
@@ -161,10 +173,6 @@ function ui.features() return table.move(linkedFeatures, 1, #linkedFeatures, 1, 
 -- absent from a stand-in `imlui.native`: none), so a script that uses one its program doesn't link gets an error
 -- naming the feature, rather than "attempt to call a nil value". A linked feature's part has set its own names already.
 local featureOf = native.featureNames and native.featureNames() or {}
-local function notLinked(name, feature, level)
-    error(("%s: the %s feature isn't linked in this program: add it to the program's FEATURES "
-        .. "(imlui_add_app(<target> ... FEATURES %s))"):format(name, feature, feature), level + 1)
-end
 -- A stub stands for a function (`notify`) or a table (`audio`): calling it, or reading or setting a field of it, raises.
 -- Every unlinked name has one in ui, imlui's namespace, so `ui.DatePicker` says what to add. A name the app has made its
 -- own still reaches the app's, by the scripts' lookup order (the app's names before ui: dsl.appTypes' comment): a

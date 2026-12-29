@@ -11,8 +11,8 @@
 // the file's default is: an MP4's is read with its edit lists, of another file the first plays. Another track's samples
 // come only after a seek.
 //
-// mfplat.dll and mfreadwrite.dll are loaded at the first video, not linked: Windows N has neither until its user
-// installs the Media Feature Pack, and an app with videos must start there. d3d11.dll is loaded the same way.
+// Media Foundation's DLLs are loaded at the first video, not linked (imlui.features.video.windows_media): Windows N has
+// none. d3d11.dll is loaded the same way.
 //
 // The GPU decodes where it can: the reader gets a Direct3D 11 device (GpuDevice, one for all open videos, apart from
 // the renderer's) and has the system's decoders use it. Their pictures are textures of the decoder's, copied to memory
@@ -63,6 +63,7 @@ import imlui.features.audio.mixer;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.mp4_edits;
+import imlui.features.video.windows_media;
 import imlui.log;
 
 namespace imlui::video {
@@ -78,7 +79,6 @@ constexpr double never = -std::numeric_limits<double>::infinity();
 
 /// The functions of the two DLLs.
 struct MediaFoundation {
-    decltype(&::MFStartup) startup = nullptr;
     decltype(&::MFCreateSourceResolver) createSourceResolver = nullptr;
     decltype(&::MFCreateMediaType) createMediaType = nullptr;
     decltype(&::MFCreateMFByteStreamOnStream) createByteStream = nullptr;
@@ -88,7 +88,7 @@ struct MediaFoundation {
     decltype(&::MFCreateDXGIDeviceManager) createDeviceManager = nullptr;
 
     [[nodiscard]] bool complete() const {
-        return startup && createSourceResolver && createMediaType && createByteStream && createReader;
+        return createSourceResolver && createMediaType && createByteStream && createReader;
     }
 };
 
@@ -100,28 +100,15 @@ void find(HMODULE dll, const char* name, Fn& fn) {
 const MediaFoundation& mediaFoundation() {
     static const MediaFoundation loaded = [] {
         MediaFoundation mf;
-        const HMODULE platform = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        const HMODULE reader = LoadLibraryExW(L"mfreadwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        find(platform, "MFStartup", mf.startup);
-        find(platform, "MFCreateSourceResolver", mf.createSourceResolver);
-        find(platform, "MFCreateMediaType", mf.createMediaType);
-        find(platform, "MFCreateMFByteStreamOnStream", mf.createByteStream);
-        find(reader, "MFCreateSourceReaderFromMediaSource", mf.createReader);
-        find(platform, "MFCreateAttributes", mf.createAttributes);
-        find(platform, "MFCreateDXGIDeviceManager", mf.createDeviceManager);
+        findMediaFunction("MFCreateSourceResolver", mf.createSourceResolver);
+        findMediaFunction("MFCreateMediaType", mf.createMediaType);
+        findMediaFunction("MFCreateMFByteStreamOnStream", mf.createByteStream);
+        findMediaFunction("MFCreateSourceReaderFromMediaSource", mf.createReader);
+        findMediaFunction("MFCreateAttributes", mf.createAttributes);
+        findMediaFunction("MFCreateDXGIDeviceManager", mf.createDeviceManager);
         return mf;
     }();
     return loaded;
-}
-
-/// On the decode thread: it takes tens of milliseconds the first time.
-HRESULT ensureStarted() {
-    static const HRESULT started = [] {
-        CO_MTA_USAGE_COOKIE cookie = nullptr; // never given back
-        const HRESULT com = CoIncrementMTAUsage(&cookie);
-        return FAILED(com) ? com : mediaFoundation().startup(MF_VERSION, MFSTARTUP_FULL);
-    }();
-    return started;
 }
 
 std::string because(std::string_view what, HRESULT hr) {
@@ -817,7 +804,7 @@ std::expected<void, std::string> WindowsDecoder::connect(const MediaSource& sour
 }
 
 std::expected<MediaInfo, std::string> WindowsDecoder::open(const MediaSource& source) {
-    HRESULT hr = ensureStarted();
+    HRESULT hr = startMediaFoundation();
     if (FAILED(hr)) return std::unexpected{because("video isn't supported here: Media Foundation doesn't start", hr)};
     if (auto connected = connect(source); !connected) return std::unexpected{std::move(connected.error())};
 

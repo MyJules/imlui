@@ -3590,7 +3590,7 @@ Column {
 A camera's live picture as an element, drawn like a [`Video`](#video)'s. Part of the `camera`
 [feature](features.md#camera), which brings `video` and `audio`: a program has it when its build names `FEATURES
 camera`; elsewhere `Camera` raises "the camera feature isn't linked". **It works on Windows, Linux, Android and in a
-browser**. Recordings are [planned](roadmap.md#video-and-camera).
+browser**. Its `record()` is a feature of its own, [`recording`](features.md#recording).
 
 ```lua
 local camera = Camera { "front", width = "fill", height = "fill", fillMode = "crop", rounding = 16 }
@@ -3704,6 +3704,74 @@ Column {
   `onStatusChanged = function(self, status) if status == "running" then ... end end`. The first pictures of many
   webcams are dark, so waiting a second longer is worth it. The `Picture` stays when the camera goes off.
 
+**`record(path, options?)` records a video**, until `stopRecording()`: a future of what became of it. It is part of the
+`recording` [feature](features.md#recording), which brings `camera`: a program has it when its build names `FEATURES
+recording`. Elsewhere `record()` and `stopRecording()` raise "the recording feature isn't linked", and `recording` and
+`recordedTime` are `nil`. **On Windows so far**; on another system it fails with "recording isn't supported on this
+platform yet".
+
+```lua
+local camera = Camera { width = "fill", height = "fill" }
+local last = state { text = "" }
+
+local function clock(seconds) return ("%d:%02d"):format(seconds // 60, math.floor(seconds % 60)) end
+
+local record = async(function()
+    local ok, result = pcall(function()
+        return await(camera:record(folder .. "/clip.mp4", { microphone = "default" }))
+    end)
+    if not ok then
+        last.text = tostring(result) -- there is no file
+    elseif result.ended == "stopped" then
+        last.text = "Saved " .. result.path
+    else
+        last.text = "Saved up to where it ended: " .. result.message
+    end
+end)
+
+Column {
+    camera,
+    Button { text = function() return camera.recording and "Stop " .. clock(camera.recordedTime) or "Record" end,
+             enabled = function() return camera.status == "running" end,
+             onClicked = function() if camera.recording then camera:stopRecording() else record() end end },
+    Text { text = function() return last.text end },
+}
+```
+
+- **The file** is an MP4 with H.264 video and AAC sound, made by the system's encoders, on the GPU where it has one. `path`
+  is a full path that ends in `.mp4`, in a folder that is there. While it records, and until the file is whole, it is
+  `<path>.partial`; then it takes the name, in place of a file that had it. So there is a file that plays or none, but for
+  the partial one of a program that crashed.
+- **The future's value** is a `RecordedVideo`: `path`, `format` (`"mp4"`), `duration` (seconds), `size` (bytes), `width` and
+  `height` (upright), `ended` and `message`. It comes a moment after `stopRecording()`, when the file is finished.
+- **Meanwhile** `recording` is `true`, from the call on, and `recordedTime` counts the seconds that are in it. The preview goes on,
+  and `capture()` takes photos.
+- **Sound** is recorded when `microphone` names one, in the words of a [`Microphone`](#microphone)'s `device`:
+  `"default"` or an `id` of [`microphones()`](lua-api.md#microphones). It needs `FEATURES recording microphone` and
+  `microphone` in the app's `PERMISSIONS`; without the `microphone` feature the call fails and says so. The microphone is on for the
+  recording alone, and the user is asked for it then: the recording begins once they answered, and fails if they refuse
+  (call it again without `microphone` for one without sound).
+- **`quality`** is `"low"`, `"medium"` (as it is) or `"high"`: about 2, 4 or 8 million bits a second at 1280 x 720 and 30 pictures a
+  second (15, 30 or 60 MB a minute), in proportion for other sizes and rates. A number is the picture's bits a second.
+- **`mirrored`** is `capture()`'s: left out, as the picture is shown when the recording starts; `false`, as the camera saw it, in
+  which text reads right.
+- **The size and the rate** are the stream's (`resolution`, `frameRate`). A phone's recording stays upright as the phone was held
+  when it began. When the encoder can't keep up, pictures are left out, never sound, and the preview isn't held up.
+
+**A recording doesn't keep the camera on**: the camera is on only while it is seen, whatever it does. When it goes off the
+recording ends with it, with a file that plays, and `ended` says why:
+
+| `ended` | |
+|---|---|
+| `"stopped"` | `stopRecording()`. |
+| `"off"` | The camera went off: the element wasn't seen any more or not `active`, the window was minimized, the app went to the background or ended. |
+| `"changed"` | Another `device`, or another size or rate, was set, or the camera changed its pictures' size. |
+| `"lost"` | The camera or the microphone failed or was unplugged. |
+
+The future fails only when there is no file: the camera isn't `"running"`, it is recording already, the microphone that was
+asked for is missing, refused or silent, the folder isn't there, the disk is full, or it was stopped before its first
+picture. `recording:cancel()` on the future ends it and leaves no file.
+
 Its natural size is the picture's pixels as dp, upright; until the first one the `resolution` asked for, or 640 x 480.
 Afterwards it keeps its size, off or on. With only `width` or `height` set the other follows the aspect ratio.
 
@@ -3721,8 +3789,11 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `currentDevice` | string, read-only | `""` | The `id` of the camera that is on. |
 | `videoWidth`, `videoHeight` | integer, read-only | `0` | The picture's pixels, upright; `0` without one. |
 | `videoFrameRate` | number, read-only | `0` | The pictures a second the camera says it gives; `0` when it doesn't say. |
+| `recording` | bool, read-only | `false` | A `record()` goes on. With the `recording` feature. |
+| `recordedTime` | number, read-only | `0` | The seconds recorded so far; `0` when it doesn't record. With the `recording` feature. |
 
 **Methods:** `capture(options?)` (above): `mirrored`, `true` or `false`; left out, as the picture is shown.
+`record(path, options?)` (above): `microphone`, `quality`, `mirrored`. `stopRecording()` ends it; without one it does nothing. Both with the `recording` feature.
 
 | Signal | Description |
 |---|---|
@@ -3733,7 +3804,7 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 A microphone that is on, and how loud it is: a non-visual element, to put anywhere in the tree, whose `level` a meter
 binds to. Part of the `microphone` [feature](features.md#microphone) (`FEATURES microphone`); elsewhere `Microphone` raises
 "the microphone feature isn't linked". It works on Windows, Linux, Android and in a browser. It records nothing and plays nothing:
-recordings are [planned](roadmap.md#video-and-camera).
+a [`Camera`](#camera)'s `record()` does, and turns the microphone on by itself.
 
 ```lua
 local microphone = Microphone { active = false }

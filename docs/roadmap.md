@@ -82,10 +82,10 @@ and the web ([Size budget](development.md#size-budget)). Left:
 
 ## Video and camera
 
-Planned (2026-12-24), steps 1 to 8 built: three optional features, `video` (a [`Video`](elements.md#video) element that
-plays files and URLs, on Windows, Linux, Android and the web), `camera` (a `Camera` element: preview, photos,
-recording), on top of the video feature, and `microphone` (a [`Microphone`](elements.md#microphone) element, and the
-sound for a recording), on top of `audio`.
+Planned (2026-12-24), steps 1 to 8 built, 9 on Windows: four optional features, `video` (a [`Video`](elements.md#video) element that
+plays files and URLs, on Windows, Linux, Android and the web), `camera` (a `Camera` element: preview, photos), on
+top of the video feature, `microphone` (a [`Microphone`](elements.md#microphone) element, and the sound for a recording),
+on top of `audio`, and `recording` (a `Camera`'s `record()`), on top of `camera`.
 *Decided*:
 
 - **The system's codecs, none bundled.** Media Foundation on Windows, MediaCodec on Android, the browser's on the
@@ -219,7 +219,15 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    - **`permission("microphone")` in a browser** always says `"granted"`, as the camera's.
    - **A phone that gives silence** because another app has the microphone: Android tells it
      (`AudioRecordingCallback`), imlui doesn't ask.
-9. **Recording**: video with sound to MP4 through the system's encoders.
+9. **Recording**, a feature of its own (`recording`, on `camera`): video with sound to MP4 through the system's encoders.
+   Done on Windows ([changelog](changelog.md),
+   [Architecture](architecture.md#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)): [`Camera`](elements.md#camera)'s
+   `record()`, and all of it that isn't a system's. Tried with made-up cameras and microphones, the GPU's encoder and the software one. Not
+   tried: a real camera and microphone (whether sound and picture are together there), an hour, a full disk, an Intel, AMD or
+   Qualcomm GPU, Windows N. Left:
+   - **Android** (`MediaCodec` and `MediaMuxer`), **Linux** (the system's FFmpeg) and **the web** (`MediaRecorder`,
+     with a way to the microphone's own `MediaStream`): `record()` fails there with a message.
+   - **Pausing a recording**, if it is asked for.
 10. **Saving to the gallery**: Android's MediaStore, the Pictures and Videos folders on the desktop, a download on the
     web.
 11. **Zoom, flash and focus**: imlui's own camera code on Android; on the desktop zoom is a crop.
