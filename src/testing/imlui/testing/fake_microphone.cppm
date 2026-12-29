@@ -1,7 +1,8 @@
-// Microphones for the tests, without one: a MicrophoneBackend whose microphones are plugged in and out, are busy, ask
+// Microphones for tests, without one, behind imlui.testing.made_up_microphones, which is what an app's tests use, and
+// in imlui's own: a MicrophoneBackend whose microphones are plugged in and out, are busy, ask
 // first and fail as the test says, and give samples the test can recognize, in the formats sound cards have, 10 ms at a
 // time from a thread. What takes them is the real thing: imlui.features.microphone.sound_sink.
-export module imlui.test.fake_microphone;
+export module imlui.testing.fake_microphone;
 
 import std;
 
@@ -11,7 +12,7 @@ import imlui.features.microphone.backend;
 import imlui.features.microphone.sound_sink;
 import imlui.runtime.main_thread;
 
-export namespace imlui::test {
+export namespace imlui::testing {
 
 /// One microphone, as the test sets it up and sees what became of it.
 struct FakeMicrophone {
@@ -42,13 +43,14 @@ struct FakeMicrophone {
 /// The computer. Everything under the mutex.
 class FakeMicrophones {
 public:
+    /// Plugs one in. One of the same id is replaced by it, and goes on if it is on.
     void plug(FakeMicrophone microphone);
     void unplug(const std::string& id);
-    /// Changes a microphone, or reads it.
+    /// Changes a microphone, or reads it. Throws std::invalid_argument for one that was never plugged in, as unplug() does.
     template <class F>
     auto with(const std::string& id, F&& f) {
         const std::scoped_lock lock{m_mutex};
-        return f(m_all.at(id));
+        return f(known(id));
     }
     [[nodiscard]] int on(const std::string& id) {
         return with(id, [](const FakeMicrophone& m) { return m.on; });
@@ -62,7 +64,8 @@ public:
 private:
     friend class FakeBackend;
 
-    void tell(); ///< under the mutex
+    [[nodiscard]] FakeMicrophone& known(const std::string& id); ///< under the mutex
+    void tell();                                                ///< too
     void run(const std::stop_token& stop, const std::string& id, microphone::SoundSink& sink);
 
     std::mutex m_mutex;
@@ -72,11 +75,11 @@ private:
     bool m_listHeld = false;
 };
 
-} // namespace imlui::test
+} // namespace imlui::testing
 
 module :private;
 
-namespace imlui::test {
+namespace imlui::testing {
 
 using microphone::MicrophoneProblem;
 using microphone::SampleFormat;
@@ -127,14 +130,23 @@ void FakeMicrophones::plug(FakeMicrophone microphone) {
     const std::string id = microphone.device.id;
     std::erase(m_plugged, id);
     m_plugged.push_back(id);
+    if (const auto old = m_all.find(id); old != m_all.end()) microphone.on = old->second.on;
     m_all.insert_or_assign(id, std::move(microphone));
     tell();
 }
 
 void FakeMicrophones::unplug(const std::string& id) {
     const std::scoped_lock lock{m_mutex};
+    (void)known(id);
     std::erase(m_plugged, id);
     tell();
+}
+
+FakeMicrophone& FakeMicrophones::known(const std::string& id) {
+    const auto it = m_all.find(id);
+    if (it == m_all.end())
+        throw std::invalid_argument{std::format("no made-up microphone '{}' was plugged in", id)};
+    return it->second;
 }
 
 void FakeMicrophones::holdList(bool hold) {
@@ -225,4 +237,4 @@ std::unique_ptr<microphone::MicrophoneBackend> FakeMicrophones::backend(std::sha
     return std::make_unique<FakeBackend>(std::move(microphones));
 }
 
-} // namespace imlui::test
+} // namespace imlui::testing

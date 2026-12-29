@@ -1371,6 +1371,20 @@ TEST_F(ImageElement, ReportsAMissingFileOnceAndDrawsAPlaceholder) {
     EXPECT_EQ(m_h.images().decodeCount(), 1u);
 }
 
+// With an onError the script has the message, and the error overlay stays away: a Video's rule, a resource's name too.
+TEST_F(ImageElement, TellsOnErrorInsteadOfTheOverlay) {
+    show(R"(
+        seen = {}
+        root = Column { Image { id = "img", source = "nope.png",
+                                onError = function(self, message) seen[#seen + 1] = self.status .. ": " .. message end } })");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(m_h.run(R"(assert(#seen == 1 and seen[1] == "error: image 'app:/nope.png' not found", seen[1]))"), "");
+    ASSERT_EQ(m_h.run(R"(img.source = "/../bad.png")"), "");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(m_h.run(R"(assert(#seen == 2, #seen))"), "");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 // fillMode takes the FillMode names; Lua reads back what it wrote.
 TEST_F(ImageElement, TakesTheFillModeNames) {
     show(R"(root = Column { Image { id = "img", source = "rgba_4x2.png", fillMode = "fit" } })");

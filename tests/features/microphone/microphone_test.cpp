@@ -1,5 +1,5 @@
 // Tests for the Microphone element (imlui.features.microphone.microphone) in scripts and for microphones(), with
-// made-up microphones (imlui.test.fake_microphone) behind the real SoundSink: which one it takes, when it is on, the
+// made-up microphones (imlui.testing.fake_microphone) behind the real SoundSink: which one it takes, when it is on, the
 // permission, what goes wrong, microphones plugged in and out, the level, and the sound a recorder gets. The system's
 // own backend is tried on miniaudio's null device. No test here can reach a real microphone: the system's come only
 // with a window.
@@ -8,25 +8,25 @@
 import std;
 
 import imlui.app.permissions;
-import imlui.features.microphone.backends.gui.platform;
 import imlui.features.audio.capture_clock;
 import imlui.features.audio.converter;
 import imlui.features.microphone.backend;
+import imlui.features.microphone.backends.gui.platform;
 import imlui.features.microphone.microphones;
 import imlui.features.microphone.sound_sink;
 import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
-import imlui.test.fake_microphone;
+import imlui.testing.fake_microphone;
 import imlui.testing.headless_frame;
 
 using namespace imlui;
 using namespace imlui::microphone;
 using imlui::audio::CaptureClock;
 using imlui::audio::captureNow;
-using imlui::test::FakeMicrophone;
-using imlui::test::FakeMicrophones;
+using imlui::testing::FakeMicrophone;
+using imlui::testing::FakeMicrophones;
 
 namespace {
 
@@ -475,7 +475,7 @@ TEST_F(MicrophoneTest, ARecorderGetsAllOfItInOrderOnAThreadOfItsOwn) {
         for (std::size_t i = 0; i < block.frames; ++i) {
             std::int16_t sample = 0;
             std::memcpy(&sample, block.samples.data() + i * 2, 2);
-            ASSERT_NEAR(sample, test::countedSample(next + i) * 32767, 2) << "frame " << next + i;
+            ASSERT_NEAR(sample, imlui::testing::countedSample(next + i) * 32767, 2) << "frame " << next + i;
         }
         next += block.frames;
     }
@@ -552,8 +552,8 @@ namespace {
 std::vector<std::byte> counted(SampleFormat format, int channels, std::uint64_t first, std::size_t frames) {
     std::vector<float> samples;
     for (std::size_t i = 0; i < frames; ++i)
-        samples.insert(samples.end(), static_cast<std::size_t>(channels), test::countedSample(first + i));
-    return test::encoded(format, samples);
+        samples.insert(samples.end(), static_cast<std::size_t>(channels), imlui::testing::countedSample(first + i));
+    return imlui::testing::encoded(format, samples);
 }
 
 std::vector<float> floats(const SoundBlock& block) {
@@ -581,9 +581,9 @@ TEST(SoundSinkTest, EveryFormatBecomesTheOneAskedFor) {
             ASSERT_EQ((*block)->frames, 480u);
             const std::vector<float> got = floats(**block);
             ASSERT_EQ(got.size(), 960u);
-            const float most = channels == 4 ? got[0] / test::countedSample(0) : 1; // folded to two: a gain
+            const float most = channels == 4 ? got[0] / imlui::testing::countedSample(0) : 1; // folded to two: a gain
             for (std::size_t i = 0; i < 480; ++i) {
-                ASSERT_NEAR(got[i * 2], test::countedSample(i) * most, 0.01F) << i;
+                ASSERT_NEAR(got[i * 2], imlui::testing::countedSample(i) * most, 0.01F) << i;
                 ASSERT_EQ(got[i * 2], got[i * 2 + 1]);
             }
             const auto small = mono->read(std::chrono::milliseconds{0});

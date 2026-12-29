@@ -196,6 +196,7 @@ private:
 } // namespace
 
 std::expected<std::unique_ptr<ItemWriter>, std::string> makeItem(const NewItem& item) {
+    if (!item.testFolder.empty()) return std::unexpected{std::string{noTestFolder}};
     auto writer = std::make_unique<PendingItem>(item.album);
     if (std::string error = writer->make(item); !error.empty()) return std::unexpected{std::move(error)};
     return writer;

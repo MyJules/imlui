@@ -789,6 +789,33 @@ TEST(LuaDefinitions, SeveralResultsAreListed) {
     EXPECT_EQ(compileError(text, "types.lua"), "");
 }
 
+namespace {
+
+class Keyed final : public Element {
+public:
+    static void declare(TypeBuilder<Keyed>& type) {
+        type.property("keys", &Keyed::keys, &Keyed::setKeys).defaultProperty("keys");
+    }
+    [[nodiscard]] const std::variant<std::string, std::vector<std::string>>& keys() const { return m_keys; }
+    void setKeys(std::variant<std::string, std::vector<std::string>> keys) { m_keys = std::move(keys); }
+    void render(Frame&) override {}
+
+private:
+    std::variant<std::string, std::vector<std::string>> m_keys;
+};
+
+} // namespace
+
+// `Keyed { { "F11", "F" } }`: the table a constructor takes is its props, never the list itself. Offered as one, LuaLS
+// rejected the list in the first place ("Cannot assign table to string").
+TEST(LuaDefinitions, AConstructorDoesNotTakeAListForItsTable) {
+    TypeRegistry registry;
+    registry.registerType<Keyed>("Keyed");
+    const std::string text = luaTypeDefinitions(registry);
+    EXPECT_NE(text.find("---@field keys? string|string[]"), std::string::npos) << text;
+    EXPECT_NE(text.find("---@param props? KeyedProps|string\n"), std::string::npos) << text;
+}
+
 TEST(LuaDefinitions, FlowsDecideOptionalFields) {
     TypeRegistry registry;
     registry.registerSingleton("searcher", std::make_shared<Searcher>());

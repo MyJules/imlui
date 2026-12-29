@@ -4,7 +4,7 @@
 //
 // Without a backend there are no cameras: in a terminal, in a test harness, and with IMLUI_CAMERA=none in the
 // environment. The platform's comes only with the app's window (imlui.features.camera.backends.gui), so a test never
-// reaches a real camera; it sets a backend of its own.
+// reaches a real camera; it sets a backend of its own, which stays whatever the window or the UI tests' runner do.
 // Main thread only.
 export module imlui.features.camera.cameras;
 
@@ -22,8 +22,12 @@ import imlui.runtime.frame_request;
 
 export namespace imlui::camera {
 
-/// The backend from now on; null: none. The one before is shut down, its cameras off.
+/// The program's own cameras from now on (a test's made-up ones), in place of the platform's whenever its window comes;
+/// null: none, until usePlatformBackend(). The backend before is shut down, its cameras off.
 void setBackend(std::unique_ptr<Backend> backend);
+/// The platform's cameras from now on, as `make` gives them; null: none. Nothing changes while the program has set its
+/// own.
+void usePlatformBackend(std::unique_ptr<Backend> (*make)());
 /// Backend::unsupported() of the one in use; "" without one.
 [[nodiscard]] std::string unsupported();
 
@@ -144,6 +148,7 @@ namespace {
 
 struct Cameras {
     std::unique_ptr<Backend> backend;
+    bool ownBackend = false; ///< setBackend()'s, not the platform's
     bool watching = false;
     std::optional<std::vector<Device>> devices;
     std::uint64_t version = 0;
@@ -334,10 +339,17 @@ void setBackend(std::unique_ptr<Backend> backend) {
         camera->fail({.problem = Problem::Unplugged, .message = "there is no camera"});
     if (all.backend) all.backend->shutdown();
     all.backend = std::move(backend);
+    all.ownBackend = all.backend != nullptr;
     all.watching = false;
     if (all.devices) ++all.version;
     all.devices.reset();
     requestFrame();
+}
+
+void usePlatformBackend(std::unique_ptr<Backend> (*make)()) {
+    if (cameras().ownBackend) return;
+    setBackend(make ? make() : nullptr);
+    cameras().ownBackend = false;
 }
 
 std::string unsupported() { return cameras().backend ? cameras().backend->unsupported() : std::string{}; }

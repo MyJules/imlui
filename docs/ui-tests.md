@@ -48,8 +48,8 @@ For every test the runner:
 3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-ins for `openAppSettings()`
    and the file dialogs (`native.injectOpenAppSettings(true)`, `native.injectFileDialogs(true)`: nothing in a test opens
    the OS's settings or a dialog), and gives the test an empty clipboard of its own (`native.injectClipboard(true)`:
-   the user's is neither read nor changed). What the app saves to the user's gallery is only noted
-   (`native.injectGallery(true)`). A URL (a `Link`, `openUrl()`) is not opened, in `--watch` too. The date pickers
+   the user's is neither read nor changed). What the app saves to the user's gallery goes to a temporary folder
+   ([`native.injectGallery`](lua-api.md#native)). A URL (a `Link`, `openUrl()`) is not opened, in `--watch` too. The date pickers
    get no preferences from the OS (`native.injectDatePreferences({})`), so they write English dates, `MM/dd/yyyy` and
    the 12-hour clock unless the app sets its own ([`dateLocale`](lua-api.md#datelocalet---locale)). Sounds play
    unheard, on the app's clock (see **Sound** below);
@@ -115,10 +115,12 @@ default, for itself alone (the next test starts silent again):
   the file or of the test, before the sound starts. A computer without a sound device plays nothing.
 
 **Microphones.** With the [microphone feature](features.md#microphone) linked, a test never reaches a real one either:
-`microphones()` is empty and a `Microphone`'s `status` is `"missing"`.
+`microphones()` is empty and a `Microphone`'s `status` is `"missing"`, until it is given
+[made-up ones](#made-up-cameras-and-microphones).
 
 **Cameras.** With the [camera feature](features.md#camera) linked, a test never reaches a real one, headless or in
-`--watch`: `cameras()` is empty and a `Camera`'s `status` is `"missing"`. The permission is
+`--watch`: `cameras()` is empty and a `Camera`'s `status` is `"missing"`, until it is given
+[made-up ones](#made-up-cameras-and-microphones). The permission is
 [`native.injectPermission`](lua-api.md#native)'s.
 
 ## Setting it up in an app
@@ -219,6 +221,71 @@ the first didn't (another folder, another mount point) is logged once as a warni
 data:/ <- directory '...' for <test>, which isn't applied: ...`); mounting the same folder at the same point in every
 `setUp`, as an app's install code does, is the normal case and silent.
 
+### Made-up cameras and microphones
+
+An app with a [`Camera`](elements.md#camera) or a [`Microphone`](elements.md#microphone) is tested with ones that aren't
+there. Two libraries have them, apart from `imlui::testing` as each brings its feature:
+
+```cmake
+target_link_libraries(myapp_uitests PRIVATE imlui::testing_camera imlui::testing_microphone)
+```
+
+```cpp
+import imlui.testing.made_up_cameras;
+import imlui.testing.made_up_microphones;
+
+tests.setUp([](imlui::testing::TestHost& host) {
+    install(host);
+    host.registerSingleton("madeUpCameras", std::make_shared<imlui::testing::MadeUpCameras>());
+    host.registerSingleton("madeUpMicrophones", std::make_shared<imlui::testing::MadeUpMicrophones>());
+});
+```
+
+Every test then starts with none and plugs in what it needs:
+
+```lua
+test("the light has a switch where there is one", function(t)
+    madeUpCameras:plug { id = "back", facing = "back", maxZoom = 8, hasTorch = true, canFocus = true,
+                         formats = { { width = 640, height = 480, frameRate = 30 } } }
+    t:waitUntil(function() return camera.status == "running" end, 10000) -- it works in real time
+    t:click("light")
+    t:waitUntil(function() return madeUpCameras:controls("back").torch end)
+    madeUpCameras:unplug("back")
+    t:waitUntil(function() return camera.status == "missing" end, 10000)
+end)
+```
+
+| `MadeUpCameras` | |
+|---|---|
+| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it neither zooms by itself nor has a light nor focuses. |
+| `unplug(id)` | |
+| `setBusy(id, busy)` | Another program has it: it can't be turned on (`status` `"busy"`). One that is on stays on. |
+| `setDark(id, dark)` | It is too dark for a picture without its light: `capture { flash = "auto" }` uses it. |
+| `isOn(id)` | Whether it is on. |
+| `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y } }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is a place of the picture, from (0, 0) at the top left to (1, 1), nil for none. |
+
+| `MadeUpMicrophones` | |
+|---|---|
+| `plug { id, name, default, loudness }` | Plugs one in; one of the same `id` is replaced, so this changes its `loudness` too: of the steady tone it hears, from 0 (silence) to 1, and 0.5 when it isn't said. Nobody else hears it. |
+| `unplug(id)`, `setBusy(id, busy)`, `isOn(id)` | As a camera's. |
+
+An `id` that was never plugged in is an error. The pictures have a dark left half and a light right half, at the format's
+rate, so a mirrored preview is told from one that isn't; what takes them, and records them, is what runs in the app.
+
+**In a program with a window** (the app with made-up cameras, to look at it or to take its pictures) one object made before
+`run()` does the same: the system's cameras stay out for as long as it is there.
+
+```cpp
+imlui::Engine engine{...};
+imlui::testing::MadeUpCameras cameras;
+cameras.plug({.id = "desk", .name = "Desk camera"});
+return engine.run();
+```
+
+For cameras that these can't make up (pictures of your own, a camera that stalls) write a `camera::Backend`
+([how](architecture.md#camera-feature-srcimluifeaturescamera-target-imluifeature_camera)) and give it to
+`camera::setBackend()` in the `setUp`: it stays too, for the tests after it as well, until another is set or null is.
+
 The library `imlui::testing` exists whichever way imlui is added: with `add_subdirectory` or `FetchContent` (as a
 subproject it is built only when a target links it), and from an installed imlui (`find_package`), which ships it with
 its files and the helpers.
@@ -232,7 +299,8 @@ Test files get completion, hover docs and diagnostics in the editor like the app
 [Editor support](extending.md#editor-support-lua-definitions)): `imlui_add_ui_tests` copies `uitest.lua`, the
 definitions of `test`, `expect`, `t`'s methods and the matchers, into the folder of the app's Lua definitions, the one
 `imlui_add_lua_definitions(<app> ... LUARC ...)` writes and the app's `.luarc.json` reads. So when the app sets up its
-definitions before calling `imlui_add_ui_tests`, nothing else is needed: a misspelled `t:clik`, a matcher that doesn't
+definitions before calling `imlui_add_ui_tests`, nothing else is needed but the names your `setUp` registers, in a file of
+your own that isn't embedded (`---@meta`, then `---@type uitest.MadeUpCameras` over `madeUpCameras = nil`): a misspelled `t:clik`, a matcher that doesn't
 exist or `t:wait("soon")` is underlined, and the app's own globals, ids and singletons (from `types.lua`) are known in
 the test files as in the app. `LUA_DEFINITIONS <dir>` names another folder, `LUA_DEFINITIONS NONE` copies nothing.
 
@@ -332,7 +400,7 @@ hidden page.
 | *(a phone's bars)* | No `t:` action: `native.injectSafeArea(top, right, bottom, left)` (dp) gives the app the [safe area](elements.md#the-safe-area) of a phone from the next frame on, and `t:frames(1)` lays it out there; `t:resize(411, 914)` with `native.injectSafeArea(48, 0, 24, 0)` is a portrait phone with gesture navigation. `t:resize(914, 411)` with `native.injectSafeArea(24, 48, 0, 48)` is the same phone in landscape, its camera cutout on the left and three-button navigation on the right (a [`NavigationSuite`](elements.md#navigationsuite) shows its rail there). Each test starts without. |
 | *(a phone's keyboard)* | No `t:` action: `native.injectKeyboard(300)` brings up an [on-screen keyboard](elements.md#the-on-screen-keyboard) 300dp high from the next frame on: the content lays out above it, and the field being typed in (`t:click` it first) scrolls into view, as on a phone; `native.injectKeyboard(nil)` takes it down. Each test starts without. |
 | *(a phone's settings)* | No `t:` action: the runner records [`openAppSettings(name)`](lua-api.md#permissions) instead of opening the OS's settings page (`native.injectOpenAppSettings(true)`, on for every test, headless and in watch mode), and it returns `true`. `native.openedAppSettings()` is what it was asked for, oldest first (`{ "location", false }`: `false` for no name); each test starts with an empty list, and `native.injectOpenAppSettings(true)` empties it. `native.injectOpenAppSettings(false)` would open the real page again. A name it doesn't know still raises. |
-| *(the gallery)* | No `t:` action: [`saveToGallery()`](lua-api.md#saving-to-the-gallery) puts nothing anywhere (`native.injectGallery(true)`, on for every test of an app with `FEATURES gallery`), and its future is done. `native.savedToGallery()` lists what was saved: `{ path, name, album, size }`. A file has to be there, as in the app. |
+| *(the gallery)* | No `t:` action: [`saveToGallery()`](lua-api.md#saving-to-the-gallery) puts it in a temporary folder of the test's (the runner calls [`native.injectGallery`](lua-api.md#native) for every test of an app with `FEATURES gallery`), where an `Image` or a `Video` finds it by its `path`. `native.savedToGallery()` lists what was saved: `{ path, name, album, size }`. A file has to be there, as in the app. |
 | *(file dialogs)* | No `t:` action: [`pickFile()`](lua-api.md#file-dialogs-and-the-users-files) and the others show nothing and wait for the test (`native.injectFileDialogs(true)`, on for every test of an app with `FEATURES filedialogs`). `native.openFileDialog()` is what was asked for (`{ kind = "save", name = "notes.txt", filters = {...} }`, `nil` when none is open), `native.answerFileDialog(path)` picks a path, or a list of them; `native.answerFileDialog(nil)` cancels, `native.answerFileDialog(nil, "why")` fails. The same in the terminal. A test that wants [imlui's own picker](terminal.md#file-dialogs) there calls `native.injectFileDialogs(false)` first, and drives it with keys and clicks; its buttons are found with `within = { type = "Dialog", has = { type = "ListView" } }`. (In a window that would open the system's.) |
 | *(clipboard)* | No `t:` action: a test sets and reads [the clipboard](lua-api.md#clipboard) with the same functions as the app (`setClipboardText("x")`, then `t:press("Ctrl+V")` in a field). It is the test's own (`native.injectClipboard(true)`, on for every test), never the user's, and starts empty. |
 | `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |

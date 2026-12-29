@@ -47,9 +47,10 @@ int versionFn(lua::State* state) {
     return 1;
 }
 
-// microphoneNone(): tests: there are no microphones here, so none is turned on (the UI tests' runner).
+// microphoneNone(): tests: the system's microphones aren't here, so none is turned on (the UI tests' runner). The made-up
+// ones a test's setUp chose are.
 int noneFn(lua::State*) {
-    setMicrophoneBackend(nullptr);
+    usePlatformMicrophones(nullptr);
     return 0;
 }
 

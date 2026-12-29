@@ -24,7 +24,9 @@ std::string galleryUtf8(const fs::path& path) {
 
 /// The folder for `item`, made when it isn't there.
 std::expected<fs::path, std::string> folderFor(const NewItem& item) {
-    std::optional<fs::path> folder = userFolder(item.kind);
+    std::optional<fs::path> folder = item.testFolder.empty()
+                                         ? userFolder(item.kind)
+                                         : item.testFolder / (item.kind == Kind::Picture ? "Pictures" : "Videos");
     if (!folder)
         return std::unexpected{std::format("the system names no folder for {}",
                                            item.kind == Kind::Picture ? "pictures" : "videos")};

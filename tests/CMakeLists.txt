@@ -412,26 +412,25 @@ if(WIN32)
 endif()
 target_compile_definitions(imlui_feature_video_tests PRIVATE
                            IMLUI_VIDEO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/features/video/data")
-# Camera: a made-up camera (fake_camera.cppm) through the threads, the queue and the presenter to the element; which
+# Camera: a made-up camera (imlui.testing.fake_camera, imlui_testing_camera) through the threads, the queue and the presenter to the element; which
 # format is taken; each raw format to a frame. Never a real one: the system's come only with a window
 # (imlui.features.camera.backends.gui), and IMLUI_CAMERA=none shuts them out there too.
 imlui_add_feature_tests(imlui_feature_camera_tests FEATURE camera SKINS material fluent
                         SOURCES features/camera/camera_test.cpp features/camera/formats_test.cpp
                                 features/camera/raw_picture_test.cpp features/camera/phone_camera_test.cpp
                                 features/camera/upright_picture_test.cpp features/camera/frame_listener_test.cpp
-                        LINKS imlui_test_support)
+                                features/camera/made_up_cameras_test.cpp
+                        LINKS imlui_test_support imlui_testing_camera)
 target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                   FILES features/camera/camera_pictures.cppm
-                                                        features/camera/fake_camera.cppm
                                                         features/video/fake_shader.cppm
                                                         features/video/log_capture.cppm)
-# Microphone: made-up microphones (fake_microphone.cppm) through the converter and the clock to the element and a
+# Microphone: made-up microphones (imlui.testing.fake_microphone, imlui_testing_microphone) through the converter and the clock to the element and a
 # recorder. Never a real one: the system's come only with a window (imlui.features.microphone.backends.gui), and
 # IMLUI_MICROPHONE=none shuts them out there too.
 imlui_add_feature_tests(imlui_feature_microphone_tests FEATURE microphone SKINS material fluent
-                        SOURCES features/microphone/microphone_test.cpp LINKS imlui_test_support)
-target_sources(imlui_feature_microphone_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
-                                                      FILES features/microphone/fake_microphone.cppm)
+                        SOURCES features/microphone/microphone_test.cpp features/microphone/made_up_microphones_test.cpp
+                        LINKS imlui_test_support imlui_testing_microphone)
 # Recording, without the microphone feature, which it doesn't bring: the recorder with an encoder that notes what it gets
 # (recorder_fakes.cppm), the platform's own encoders with what the test makes, read again by the video decoder, and what
 # Camera:record() says to an app that asks for sound.
@@ -439,10 +438,9 @@ imlui_add_feature_tests(imlui_feature_recording_tests FEATURE recording SKINS ma
                         SOURCES features/recording/recorder_test.cpp features/recording/codec_input_test.cpp
                                 features/recording/whole_mp4_test.cpp features/recording/platform_encoder_test.cpp
                                 features/recording/without_microphone_test.cpp
-                        LINKS imlui_test_support)
+                        LINKS imlui_test_support imlui_testing_camera)
 target_sources(imlui_feature_recording_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                      FILES features/camera/camera_pictures.cppm
-                                                           features/camera/fake_camera.cppm
                                                            features/recording/recorder_fakes.cppm
                                                            features/video/log_capture.cppm)
 if(LINUX) # what its FFmpeg may do to a recording
@@ -452,12 +450,11 @@ endif()
 # And with it, as an app that records sound has the two: Camera:record() in scripts, with made-up cameras and
 # microphones.
 add_executable(imlui_recording_sound_tests features/recording/recording_test.cpp)
-target_link_libraries(imlui_recording_sound_tests PRIVATE imlui imlui_testing imlui_test_support ext::gtest_main)
+target_link_libraries(imlui_recording_sound_tests PRIVATE imlui imlui_testing imlui_testing_camera
+                                                          imlui_testing_microphone imlui_test_support ext::gtest_main)
 target_sources(imlui_recording_sound_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                    FILES features/camera/camera_pictures.cppm
-                                                         features/camera/fake_camera.cppm
-                                                         features/recording/recorder_fakes.cppm
-                                                         features/microphone/fake_microphone.cppm)
+                                                         features/recording/recorder_fakes.cppm)
 imlui_set_features(imlui_recording_sound_tests recording microphone)
 imlui_set_skins(imlui_recording_sound_tests material)
 imlui_set_warnings(imlui_recording_sound_tests)
@@ -911,6 +908,9 @@ endif()
 # The UI test runner end to end (ui_app/CMakeLists.txt): a small app and its scripted UI tests, through
 # imlui_add_ui_tests (label `uitest`), and a runner whose tests fail on purpose.
 add_subdirectory(ui_app)
+
+# Made-up cameras and microphones in an app's UI tests (devices_app/CMakeLists.txt).
+add_subdirectory(devices_app)
 
 # The fuzz targets and their corpus replay tests (fuzz/CMakeLists.txt, label `fuzz`).
 add_subdirectory(fuzz)

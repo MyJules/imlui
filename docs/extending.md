@@ -3092,7 +3092,17 @@ The feature looks imlui ships:
 For what an app wants to know of a [`Camera`](elements.md#camera)'s picture and imlui doesn't tell: the QR code in it, where
 a face is, what color something has. An `imlui::camera::FrameListener` (module
 `imlui.features.camera.frame_listener`, with `FEATURES camera`) is given the pictures in memory, on a thread of its own,
-and Lua says which `Camera`'s they are:
+and Lua says which `Camera`'s they are.
+
+The program finds the module by its `FEATURES camera`. A library of yours that imports it (the app's C++ apart from its
+`main.cpp`, for the tests to link too) links the feature itself, or the compiler doesn't find the module; the
+program still names the feature:
+
+```cmake
+add_library(my_app_native STATIC)
+target_sources(my_app_native PUBLIC FILE_SET CXX_MODULES FILES src/meter.cppm)
+target_link_libraries(my_app_native PUBLIC imlui::feature_camera) # and with it imlui::imlui
+```
 
 ```cpp
 import std;

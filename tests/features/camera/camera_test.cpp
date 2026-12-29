@@ -1,5 +1,5 @@
 // Tests for the Camera element (imlui.features.camera.camera) in scripts and for cameras(), with made-up cameras
-// (imlui.test.fake_camera) behind the real threads, queue and presenter: which camera and format it takes, when it is
+// (imlui.testing.fake_camera) behind the real threads, queue and presenter: which camera and format it takes, when it is
 // on, the permission, what goes wrong, cameras plugged in and out, how the picture is drawn. No test here can reach a
 // real camera: the platform's isn't linked.
 #include <gtest/gtest.h>
@@ -22,20 +22,20 @@ import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
-import imlui.test.fake_camera;
 import imlui.test.fake_shader;
 import imlui.test.log_capture;
 import imlui.test.temp_dir;
+import imlui.testing.fake_camera;
 import imlui.testing.headless_frame;
 import imlui.testing.rasterizer;
 
 using namespace imlui;
 using namespace imlui::camera;
-using imlui::test::cornerLuma;
-using imlui::test::FakeCamera;
-using imlui::test::FakeCameras;
-using imlui::test::leftLuma;
-using imlui::test::rightLuma;
+using imlui::testing::cornerLuma;
+using imlui::testing::FakeCamera;
+using imlui::testing::FakeCameras;
+using imlui::testing::leftLuma;
+using imlui::testing::rightLuma;
 
 namespace {
 

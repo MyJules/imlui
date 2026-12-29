@@ -1,5 +1,5 @@
 // Tests for Camera:record() in a program that links the recording feature and not the microphone's: it records without
-// sound, and says what to add when it is asked for some. With a made-up camera (imlui.test.fake_camera) and an encoder
+// sound, and says what to add when it is asked for some. With a made-up camera (imlui.testing.fake_camera) and an encoder
 // that notes what it gets (imlui.test.recorder_fakes).
 #include <gtest/gtest.h>
 
@@ -13,13 +13,13 @@ import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
-import imlui.test.fake_camera;
 import imlui.test.recorder_fakes;
 import imlui.test.temp_dir;
+import imlui.testing.fake_camera;
 import imlui.testing.headless_frame;
 
 using namespace imlui;
-using imlui::test::FakeCameras;
+using imlui::testing::FakeCameras;
 using imlui::test::FakeEncoders;
 
 namespace {

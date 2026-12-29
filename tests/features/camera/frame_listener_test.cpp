@@ -1,5 +1,5 @@
 // Tests for FrameListener (imlui.features.camera.frame_listener) as an app has it: an object of the app's whose property
-// a script gives to a Camera, with made-up cameras (imlui.test.fake_camera) behind the real threads. What it gets and
+// a script gives to a Camera, with made-up cameras (imlui.testing.fake_camera) behind the real threads. What it gets and
 // when, how often, what a slow one misses, what it is told, and every way it can go: with the element, the camera, the
 // script, from another thread and out of its own call.
 #include <gtest/gtest.h>
@@ -20,7 +20,7 @@ import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
-import imlui.test.fake_camera;
+import imlui.testing.fake_camera;
 import imlui.testing.headless_frame;
 import imlui.types.live;
 import imlui.types.script_object;
@@ -28,11 +28,11 @@ import imlui.types.type_builder;
 
 using namespace imlui;
 using namespace imlui::camera;
-using imlui::test::cornerLuma;
-using imlui::test::FakeCamera;
-using imlui::test::FakeCameras;
-using imlui::test::leftLuma;
-using imlui::test::rightLuma;
+using imlui::testing::cornerLuma;
+using imlui::testing::FakeCamera;
+using imlui::testing::FakeCameras;
+using imlui::testing::leftLuma;
+using imlui::testing::rightLuma;
 
 namespace {
 
@@ -512,7 +512,7 @@ TEST_F(FrameListenerTest, DestroyedInItsOwnCallThatIsTheLast) {
     const std::shared_ptr<FrameReceiver> receiver = own.listener->receiver();
     std::shared_ptr<PictureTap> tap = receiver->follow(&own, false);
     ASSERT_TRUE(tap);
-    const std::vector<std::byte> pixels = imlui::test::fakePixels(RawLayout::Nv12, 16, 12, 1, 2, 3);
+    const std::vector<std::byte> pixels = imlui::testing::fakePixels(RawLayout::Nv12, 16, 12, 1, 2, 3);
     const auto picture = frameOf({.width = 16, .height = 12, .layout = RawLayout::Nv12, .bytes = pixels});
     ASSERT_TRUE(picture);
     EXPECT_TRUE(tap->frame(*picture, 1));
@@ -527,7 +527,7 @@ TEST_F(FrameListenerTest, ComingAndGoingFromManyThreadsAtOnce) {
     fake->plug(watched("a"));
     std::atomic<int> alive = 0;
     begin("root = Column {}");
-    const std::vector<std::byte> pixels = imlui::test::fakePixels(RawLayout::Nv12, 16, 12, 1, 2, 3);
+    const std::vector<std::byte> pixels = imlui::testing::fakePixels(RawLayout::Nv12, 16, 12, 1, 2, 3);
     const auto picture = frameOf({.width = 16, .height = 12, .layout = RawLayout::Nv12, .bytes = pixels});
     ASSERT_TRUE(picture);
     for (int round = 0; round < 100; ++round) {
@@ -602,7 +602,7 @@ TEST_F(FrameListenerTest, AStreamThatHasItsPicturesElsewhereAsksWhenOneIsDue) {
     const std::shared_ptr<PictureTap> tap = camera.taps.front();
     EXPECT_FALSE(tap->over());
     EXPECT_EQ(tap->due(100), 640);
-    const std::vector<std::byte> pixels = imlui::test::fakePixels(RawLayout::Rgba, 16, 12, 10, 20, 10);
+    const std::vector<std::byte> pixels = imlui::testing::fakePixels(RawLayout::Rgba, 16, 12, 10, 20, 10);
     const auto picture = frameOf({.width = 16, .height = 12, .layout = RawLayout::Rgba, .bytes = pixels});
     ASSERT_TRUE(picture);
     EXPECT_TRUE(tap->frame(*picture, 100));

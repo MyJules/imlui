@@ -1,5 +1,5 @@
-// Tests for Camera:record() in scripts, with made-up cameras and microphones (imlui.test.fake_camera,
-// imlui.test.fake_microphone) behind the real threads and an encoder that notes what it gets
+// Tests for Camera:record() in scripts, with made-up cameras and microphones (imlui.testing.fake_camera,
+// imlui.testing.fake_microphone) behind the real threads and an encoder that notes what it gets
 // (imlui.test.recorder_fakes): what an app sees while it records and gets at the end, each way a recording ends, its
 // sound and the permission for it, what goes wrong; one with the platform's own encoder; and a browser's shape, whose
 // stream records itself. No test here can reach a real camera or microphone: the platform's aren't linked.
@@ -29,10 +29,10 @@ import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
-import imlui.test.fake_camera;
-import imlui.test.fake_microphone;
 import imlui.test.recorder_fakes;
 import imlui.test.temp_dir;
+import imlui.testing.fake_camera;
+import imlui.testing.fake_microphone;
 import imlui.testing.headless_frame;
 import imlui.types.script_object;
 import imlui.types.type_builder;
@@ -40,11 +40,11 @@ import imlui.types.type_builder;
 using namespace imlui;
 using namespace imlui::camera;
 using namespace imlui::recording;
-using imlui::test::FakeCamera;
-using imlui::test::FakeCameras;
+using imlui::testing::FakeCamera;
+using imlui::testing::FakeCameras;
 using imlui::test::FakeEncoders;
-using imlui::test::FakeMicrophone;
-using imlui::test::FakeMicrophones;
+using imlui::testing::FakeMicrophone;
+using imlui::testing::FakeMicrophones;
 
 namespace {
 

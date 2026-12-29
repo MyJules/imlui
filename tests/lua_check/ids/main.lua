@@ -19,6 +19,9 @@ local wrong = title.wrap -- expect: assign-type-mismatch
 
 return Column {
     title,
+    Shortcut { { "F11", "F" }, onActivated = print },
+    Shortcut { "F5", onActivated = print },
+    Shortcut { keys = { "Ctrl+Q", 5 } }, -- expect: assign-type-mismatch
     Card { id = "card", title = "x" },
     Button { text = "Go", onClicked = function() title.text = "clicked" end },
     Text { text = status.text },

@@ -3,7 +3,8 @@
 //
 // Without a backend there are none: in a terminal, in a test harness, in a run that takes a screenshot (--screenshot),
 // and with IMLUI_MICROPHONE=none in the environment. The platform's comes only with the app's window
-// (imlui.features.microphone.backends.gui), so a test never reaches a real microphone; it sets a backend of its own.
+// (imlui.features.microphone.backends.gui), so a test never reaches a real microphone; it sets a backend of its own,
+// which stays whatever the window or the UI tests' runner do.
 // Main thread only.
 export module imlui.features.microphone.microphones;
 
@@ -17,8 +18,12 @@ import imlui.runtime.frame_request;
 
 export namespace imlui::microphone {
 
-/// The backend from now on; null: none. The one before is shut down, its microphones off.
+/// The program's own microphones from now on (a test's made-up ones), in place of the platform's whenever its window
+/// comes; null: none, until usePlatformMicrophones(). The backend before is shut down, its microphones off.
 void setMicrophoneBackend(std::unique_ptr<MicrophoneBackend> backend);
+/// The platform's microphones from now on, as `make` gives them; null: none. Nothing changes while the program has set
+/// its own.
+void usePlatformMicrophones(std::unique_ptr<MicrophoneBackend> (*make)());
 /// MicrophoneBackend::unsupported() of the one in use; "" without one.
 [[nodiscard]] std::string microphonesUnsupported();
 
@@ -117,6 +122,7 @@ namespace {
 
 struct Microphones {
     std::unique_ptr<MicrophoneBackend> backend;
+    bool ownBackend = false; ///< setMicrophoneBackend()'s, not the platform's
     bool watching = false;
     std::optional<std::vector<MicrophoneDevice>> devices;
     std::uint64_t version = 0;
@@ -206,10 +212,17 @@ void setMicrophoneBackend(std::unique_ptr<MicrophoneBackend> backend) {
         microphone->fail({.problem = MicrophoneProblem::Unplugged, .message = std::string{noneThere}});
     if (own.backend) own.backend->shutdown();
     own.backend = std::move(backend);
+    own.ownBackend = own.backend != nullptr;
     own.watching = false;
     if (own.devices) ++own.version;
     own.devices.reset();
     requestFrame();
+}
+
+void usePlatformMicrophones(std::unique_ptr<MicrophoneBackend> (*make)()) {
+    if (all().ownBackend) return;
+    setMicrophoneBackend(make ? make() : nullptr);
+    all().ownBackend = false;
 }
 
 std::string microphonesUnsupported() { return all().backend ? all().backend->unsupported() : std::string{}; }

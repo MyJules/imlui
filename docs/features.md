@@ -554,7 +554,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   where the renderer can. Uncompressed pictures are preferred to JPEGs of the same size and rate. A camera that gives
   neither of these isn't listed, and the log says so.
 - **In a test there is no camera**: UI tests, headless ones and in `--watch`, see none
-  ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_CAMERA=none` in the environment does the same for an app, for a run that mustn't
+  but the [made-up ones](ui-tests.md#made-up-cameras-and-microphones) you give them. `IMLUI_CAMERA=none` in the environment does the same for an app, for a run that mustn't
   turn one on.
 - **An app with its own SDL** ([one it added before imlui](getting-started.md)) gets no cameras: the drivers are compiled
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
@@ -591,7 +591,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES microphone PE
   sound and the other silence, without being told; so it is too when the user has switched the microphone off for all
   apps (Android 12 and later).
 - **In a test there is no microphone**: UI tests see none, headless and in `--watch`, nor does a run that takes a
-  screenshot (`--screenshot`) ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_MICROPHONE=none` in the environment
+  screenshot (`--screenshot`), but the [made-up ones](ui-tests.md#made-up-cameras-and-microphones) you give them. `IMLUI_MICROPHONE=none` in the environment
   does the same for an app. A terminal has none either.
 - **In C++** an app can have the samples themselves, each block with its time
   ([how](architecture.md#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone)): 48 kHz, mono or stereo, floats or 16 bits.
@@ -647,7 +647,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera galler
   that only shows a camera, or records to its own folder, carries none of it.
 - **No permission** on any platform: from Android 10 on, the oldest imlui runs on, an app may add to the shared pictures
   and videos. It can't see or change the others there, and this feature doesn't look at them.
-- **In a test nothing is saved**, only noted ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_GALLERY_DIR=<folder>` in the
+- **A test saves to a temporary folder** of its own ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_GALLERY_DIR=<folder>` in the
   environment has Windows and Linux use that folder's `Pictures` and `Videos` instead of the user's.
 - **Not there:** the photos the user has (to pick one: [`filedialogs`](#filedialogs)), deleting, the date and place in
   the file (EXIF), sharing.

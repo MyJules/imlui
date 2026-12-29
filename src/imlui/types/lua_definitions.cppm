@@ -230,6 +230,26 @@ std::string rawPropType(const std::string& self, const TypeInfo::RawProperty& p,
     return propType(self, false, type);
 }
 
+/// What a constructor takes in place of its table: its default property's `type` without the lists (`string|string[]`:
+/// `string`). A list is a table, which is read as the props (the list goes in it, as its first value); offered here, the
+/// server would check the props' positional values against the list's items.
+std::string withoutLists(std::string_view type) {
+    std::string out;
+    int depth = 0;
+    std::size_t from = 0;
+    for (std::size_t i = 0; i <= type.size(); ++i) {
+        if (i < type.size() && (type[i] != '|' || depth > 0)) {
+            if (std::string_view{"({<"}.contains(type[i])) ++depth;
+            if (std::string_view{")}>"}.contains(type[i])) --depth;
+            continue;
+        }
+        if (const std::string_view one = type.substr(from, i - from); !one.ends_with("[]"))
+            out.append(out.empty() ? "" : "|").append(one);
+        from = i + 1;
+    }
+    return out;
+}
+
 /// One `connect` overload: a signal of a type, and the handler type its `fn` gets.
 struct Connectable {
     std::string type;    ///< the target's class
@@ -280,7 +300,9 @@ std::string elementDefinitions(const std::string& name, const TypeInfo& info, Lu
 
     std::string props = name + "Props";
     if (const TypeInfo::Property* p = info.findProperty(info.defaultProperty()))
-        props += "|" + LuaTypes::grouped(LuaTypes::required(describe(p->luaType, named, Flow::Input)));
+        if (const std::string value = withoutLists(LuaTypes::required(describe(p->luaType, named, Flow::Input)));
+            !value.empty())
+            props += "|" + LuaTypes::grouped(value);
     out += doc;
     out += "---@param props? " + props + "\n";
     out += "---@return " + name + "\n";
