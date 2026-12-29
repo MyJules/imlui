@@ -10,6 +10,10 @@
 // The muxer starts once it knows both formats, which each encoder tells with its first output. What the other gave
 // before waits here: no more than the recorder lets the sound and the pictures be apart.
 //
+// AAC begins with what only primes a decoder, 2048 samples with Android's own encoder, and neither the codec nor the
+// muxer says so: a player would have all the sound 43 ms after its picture. Those two packets are left out. The others
+// follow each other without a gap, so their times are counted: the codec's own are those of its input buffers.
+//
 // The muxer writes through a file that is open already, on a thread of its own, and Android 10's doesn't say when a
 // write failed: at the end the file is as long as what was put into it, or it isn't whole.
 module;
@@ -48,7 +52,7 @@ constexpr std::chrono::seconds stuckAfter{8};
 constexpr std::int32_t keyFrameEvery = 2;
 /// The muxer's offsets have 32 bits and the NDK has no way to ask for more: past 4 GB it drops what it gets. A
 /// recording ends before that, with room for the file's index.
-constexpr std::int64_t mostBytes = 4'000'000'000;
+constexpr std::int64_t mostBytes = 3'900'000'000;
 
 constexpr const char* pictureMime = "video/avc";
 constexpr const char* soundMime = "audio/mp4a-latm";
@@ -63,6 +67,10 @@ constexpr std::int32_t standardBt601Ntsc = 4;
 constexpr std::int32_t transferSdr = 3;
 constexpr std::int32_t rangeLimited = 2;
 constexpr std::int32_t aacLowComplexity = 2;
+
+/// Of a packet of AAC-LC, for one channel.
+constexpr std::int64_t samplesOfPacket = 1024;
+constexpr std::int64_t primingPackets = 2;
 
 struct EncoderDeleter {
     void operator()(AMediaFormat* format) const { AMediaFormat_delete(format); }
@@ -110,10 +118,11 @@ private:
     int m_number = -1;
 };
 
-/// Android's own encoder of H.264, in software, which every device has; the second name is Android 10's.
-EncodingCodec softwareEncoder() {
-    EncodingCodec codec{AMediaCodec_createCodecByName("c2.android.avc.encoder")};
-    if (!codec) codec.reset(AMediaCodec_createCodecByName("OMX.google.h264.encoder"));
+/// One of Android's own encoders, in software, which every device has: by its name, or the one Android 10 may have it
+/// under.
+EncodingCodec softwareEncoder(const char* name, const char* before) {
+    EncodingCodec codec{AMediaCodec_createCodecByName(name)};
+    if (!codec) codec.reset(AMediaCodec_createCodecByName(before));
     return codec;
 }
 
@@ -152,11 +161,12 @@ public:
 private:
     /// One of the file's two, from its encoder on.
     struct Track {
-        EncodingCodec codec{};  ///< none: not there
-        TrackFormat format{};   ///< the encoder's, as soon as it told it
-        std::size_t number = 0; ///< the muxer's
-        std::int64_t last = -1; ///< the last sample's time
-        bool ended = false;     ///< it gave its last
+        EncodingCodec codec{};    ///< none: not there
+        TrackFormat format{};     ///< the encoder's, as soon as it told it
+        std::size_t number = 0;   ///< the muxer's
+        std::int64_t last = -1;   ///< the last sample's time
+        std::int64_t packets = 0; ///< the encoder gave so far
+        bool ended = false;       ///< it gave its last
         [[nodiscard]] bool there() const { return codec != nullptr; }
     };
     /// What an encoder gave before the muxer could start.
@@ -225,8 +235,9 @@ Done AndroidEncoder::openPictures() {
     std::string why;
     for (const bool software : {!m_gpu, m_gpu})
         for (const std::int32_t colors : {semiPlanarYuv420, planarYuv420, flexibleYuv420}) {
-            Done started = startPictures(
-                software ? softwareEncoder() : EncodingCodec{AMediaCodec_createEncoderByType(pictureMime)}, colors);
+            Done started = startPictures(software ? softwareEncoder("c2.android.avc.encoder", "OMX.google.h264.encoder")
+                                                  : EncodingCodec{AMediaCodec_createEncoderByType(pictureMime)},
+                                         colors);
             if (!started) {
                 if (why.empty()) why = std::move(started.error()); // the wanted one's own reason
                 continue;
@@ -283,7 +294,9 @@ Done AndroidEncoder::startPictures(EncodingCodec codec, std::int32_t colors) {
 }
 
 Done AndroidEncoder::openSound() {
-    EncodingCodec codec{AMediaCodec_createEncoderByType(soundMime)};
+    // Android's own, whose priming is known (primingPackets); it is little work.
+    EncodingCodec codec = softwareEncoder("c2.android.aac.encoder", "OMX.google.aac.encoder");
+    if (!codec) codec.reset(AMediaCodec_createEncoderByType(soundMime));
     if (!codec) return std::unexpected{std::string{"Android has no encoder for AAC"}};
     const TrackFormat format{AMediaFormat_new()};
     AMediaFormat* const f = format.get();
@@ -351,8 +364,12 @@ std::expected<bool, std::string> AndroidEncoder::take(Track& track, std::int64_t
         track.ended = (about.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
         Done written;
         // The codec's configuration is in its format too.
-        if (about.size > 0 && (about.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) == 0) {
+        if (about.size > 0 && (about.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) == 0 &&
+            (track.packets++ >= primingPackets || &track == &m_pictures)) {
             about.flags &= ~std::uint32_t{AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM}; // said on its own (finish())
+            if (&track == &m_sound)
+                about.presentationTimeUs = (track.packets - 1 - primingPackets) * samplesOfPacket *
+                                           static_cast<std::int64_t>(microseconds) / audio::mixRate;
             track.last = about.presentationTimeUs;
             if (m_started) {
                 written = put(track, buffer, about);
