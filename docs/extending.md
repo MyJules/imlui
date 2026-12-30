@@ -3095,13 +3095,14 @@ a face is, what color something has. An `imlui::camera::FrameListener` (module
 and Lua says which `Camera`'s they are.
 
 The program finds the module by its `FEATURES camera`. A library of yours that imports it (the app's C++ apart from its
-`main.cpp`, for the tests to link too) links the feature itself, or the compiler doesn't find the module; the
-program still names the feature:
+`main.cpp`, for the tests to link too) links the feature itself, or the compiler doesn't find the module, and
+`imlui::imlui` as well: a feature's target brings imlui's modules, not its files and `defaultConfig()`. The program still
+names the feature:
 
 ```cmake
 add_library(my_app_native STATIC)
 target_sources(my_app_native PUBLIC FILE_SET CXX_MODULES FILES src/meter.cppm)
-target_link_libraries(my_app_native PUBLIC imlui::feature_camera) # and with it imlui::imlui
+target_link_libraries(my_app_native PUBLIC imlui::imlui imlui::feature_camera)
 ```
 
 ```cpp

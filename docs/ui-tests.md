@@ -39,7 +39,8 @@ For every test the runner:
    temporary folder, removed afterwards. The folder is empty when the app loads, so each test sees the app's first
    run: its [`savedState`](lua-api.md#savedstatefile-defaults---proxy)s have their defaults (a `setUp` can
    [store files](#setting-it-up-in-an-app) for a test of the app's next run). What one saved can be
-   read with `ui.storage.read("settings.lua")` after `t:wait(1100)` (a change is saved 1 second after the last one)
+   read with `ui.storage.read("settings.lua")` after [`t:quit()`](#t) (the app quits), after `t:wait(1100)` (a change
+   is saved 1 second after the last one)
    or after `native.injectLifecycle("background")` and `t:frames(1)`. `ApplicationWindow { persist = true }` does
    nothing: the harness has no window;
 2. mounts the app's files and the test files (in a packed build their own archives next to the executable, the
@@ -260,7 +261,7 @@ end)
 | `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it neither zooms by itself nor has a light nor focuses. |
 | `unplug(id)` | |
 | `setBusy(id, busy)` | Another program has it: it can't be turned on (`status` `"busy"`). One that is on stays on. |
-| `setDark(id, dark)` | It is too dark for a picture without its light: `capture { flash = "auto" }` uses it. |
+| `setDark(id, dark)` | It is dark where it looks: `capture { flash = "auto" }` uses its light, and the picture is nearly black (see below). |
 | `isOn(id)` | Whether it is on. |
 | `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y } }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is a place of the picture, from (0, 0) at the top left to (1, 1), nil for none. |
 
@@ -270,7 +271,17 @@ end)
 | `unplug(id)`, `setBusy(id, busy)`, `isOn(id)` | As a camera's. |
 
 An `id` that was never plugged in is an error. The pictures have a dark left half and a light right half, at the format's
-rate, so a mirrored preview is told from one that isn't; what takes them, and records them, is what runs in the app.
+rate, so a mirrored preview is told from one that isn't; what takes them, and records them, is what runs in the app. How bright
+they are, of 255, for an app that looks at them itself (a [`frameListener`](extending.md#reading-a-cameras-pictures-in-your-own-c)):
+
+| | Left half | Right half |
+|---|---|---|
+| As plugged in | 60 | 180 |
+| After `setDark(id, true)` | 5 | 15 |
+| With its light on (`torch`, a flash), dark or not, from the fourth picture | 230 | 230 |
+
+In C++ the words for `facing` and `focus` are `imlui::testing::Facing` (`Front`, `Back`, `Unknown`) and
+`imlui::testing::PicturePoint`, from the same module.
 
 **In a program with a window** (the app with made-up cameras, to look at it or to take its pictures) one object made before
 `run()` does the same: the system's cameras stay out for as long as it is there.
@@ -396,11 +407,12 @@ hidden page.
 | `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). A `Text` with `spans`: their texts, one after the other (the `text` of a query too). |
 | `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large; [in the terminal](#watching-in-the-terminal) the app alone). The app's own writes to `window.width` and `window.height` resize the headless display too. Every test starts at the runner's size (`--size`). |
 | `t:setDate(when, opts?)` | Sets the wall clock (`os.time`, `os.date`; see **Time** in [How it runs](#how-it-runs)): `when` is the Unix time, or a date `"YYYY-MM-DD"`, `"YYYY-MM-DDTHH:MM"` or `"YYYY-MM-DDTHH:MM:SS"` (a space for the `T` too) in the zone's local time, or with a zone of its own after it (`"Z"`, `"+01:00"`, `"-0530"`); `nil` keeps the instant. `opts.utcOffset` (seconds east of UTC) is the time zone from then on, `opts.zone` the name `%Z` shows (default `"UTC"`, `"UTC+01:00"`, ...). It goes on moving with the app's clock. Each test starts at 2026-01-15 12:00:00 UTC, in UTC. The app's entry script ran before the test, at the default date. |
+| `t:quit()` | What the app does when it quits: its [`onQuit`](lua-api.md#onquitfn---stop) callbacks run in order, then every [`savedState`](lua-api.md#savedstatefile-defaults---proxy) is written, by the engine's own code. The window and the app's state stay and the test goes on: see [What an app saves when it quits](#what-an-app-saves-when-it-quits). Once per test. |
 | *(a phone's lifecycle)* | No `t:` action: `native.injectLifecycle("background")` (or `"foreground"`, `"lowMemory"`, `"terminating"`; a second argument delays it, in ms of the simulated clock) runs the app's [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) hooks and imlui's pending saves before the next frame (`t:frames(1)`), as the app does on a phone; then check what it saved with `ui.storage.read`. Frames go on as the test renders them: the harness has no background state. In watch mode too: the injected event runs the app's part alone (`EngineConfig::injectedLifecycleKeepsFrames`), so the window keeps rendering between a background and a foreground. |
 | *(a phone's bars)* | No `t:` action: `native.injectSafeArea(top, right, bottom, left)` (dp) gives the app the [safe area](elements.md#the-safe-area) of a phone from the next frame on, and `t:frames(1)` lays it out there; `t:resize(411, 914)` with `native.injectSafeArea(48, 0, 24, 0)` is a portrait phone with gesture navigation. `t:resize(914, 411)` with `native.injectSafeArea(24, 48, 0, 48)` is the same phone in landscape, its camera cutout on the left and three-button navigation on the right (a [`NavigationSuite`](elements.md#navigationsuite) shows its rail there). Each test starts without. |
 | *(a phone's keyboard)* | No `t:` action: `native.injectKeyboard(300)` brings up an [on-screen keyboard](elements.md#the-on-screen-keyboard) 300dp high from the next frame on: the content lays out above it, and the field being typed in (`t:click` it first) scrolls into view, as on a phone; `native.injectKeyboard(nil)` takes it down. Each test starts without. |
 | *(a phone's settings)* | No `t:` action: the runner records [`openAppSettings(name)`](lua-api.md#permissions) instead of opening the OS's settings page (`native.injectOpenAppSettings(true)`, on for every test, headless and in watch mode), and it returns `true`. `native.openedAppSettings()` is what it was asked for, oldest first (`{ "location", false }`: `false` for no name); each test starts with an empty list, and `native.injectOpenAppSettings(true)` empties it. `native.injectOpenAppSettings(false)` would open the real page again. A name it doesn't know still raises. |
-| *(the gallery)* | No `t:` action: [`saveToGallery()`](lua-api.md#saving-to-the-gallery) puts it in a temporary folder of the test's (the runner calls [`native.injectGallery`](lua-api.md#native) for every test of an app with `FEATURES gallery`), where an `Image` or a `Video` finds it by its `path`. `native.savedToGallery()` lists what was saved: `{ path, name, album, size }`. A file has to be there, as in the app. |
+| *(the gallery)* | No `t:` action: [`saveToGallery()`](lua-api.md#saving-to-the-gallery) puts it in a temporary folder of the test's (the runner calls [`native.injectGallery`](lua-api.md#native) for every test of an app with `FEATURES gallery`), where an `Image` or a `Video` finds it by its `path`. `native.savedToGallery()` lists what was saved: `{ path, name, album, size }`. A file has to be there, as in the app, and with `move = true` it is gone from its place afterwards. |
 | *(file dialogs)* | No `t:` action: [`pickFile()`](lua-api.md#file-dialogs-and-the-users-files) and the others show nothing and wait for the test (`native.injectFileDialogs(true)`, on for every test of an app with `FEATURES filedialogs`). `native.openFileDialog()` is what was asked for (`{ kind = "save", name = "notes.txt", filters = {...} }`, `nil` when none is open), `native.answerFileDialog(path)` picks a path, or a list of them; `native.answerFileDialog(nil)` cancels, `native.answerFileDialog(nil, "why")` fails. The same in the terminal. A test that wants [imlui's own picker](terminal.md#file-dialogs) there calls `native.injectFileDialogs(false)` first, and drives it with keys and clicks; its buttons are found with `within = { type = "Dialog", has = { type = "ListView" } }`. (In a window that would open the system's.) |
 | *(clipboard)* | No `t:` action: a test sets and reads [the clipboard](lua-api.md#clipboard) with the same functions as the app (`setClipboardText("x")`, then `t:press("Ctrl+V")` in a field). It is the test's own (`native.injectClipboard(true)`, on for every test), never the user's, and starts empty. |
 | `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |
@@ -411,6 +423,32 @@ hidden page.
 
 `t`'s methods are called from the test function itself (not from a timer, a handler or an `async` function), since
 each one renders frames.
+
+### What an app saves when it quits
+
+`t:quit()` runs the app's end as the engine does once its loop is over: the [`onQuit`](lua-api.md#onquitfn---stop)
+callbacks in the order they were added, then the [`savedState`](lua-api.md#savedstatefile-defaults---proxy)s, with what
+the callbacks changed. The window and the state stay, so the test then reads what was saved, `window` and the elements:
+
+```lua
+test("the draft and the settings are kept", function(t)
+    t:type("editor", "Dear Ann")
+    t:click("darkMode")
+    t:quit()
+    expect(ui.storage.read("draft.txt")):eq("Dear Ann")
+    expect(ui.storage.read("settings.lua")):contains("dark = true")
+end)
+```
+
+- **An error in a callback** is reported, the other callbacks and the saves still run, and the test fails there, before
+  its next line. `t:expectError("disk full", function() t:quit() end)` expects one.
+- **Once per test**: an app quits once, so a second `t:quit()` in the same test fails it. The next test is an app of its
+  own, which can quit again.
+- **It renders no frame**, and doesn't close anything: `t:frames`, `t:click` and the rest work after it. A change to a
+  `savedState` made after it is saved as any other (1 second later).
+- **In `--watch`** the engine's own function runs, between two frames, which also saves the window of an
+  `ApplicationWindow { persist = true }`. The callbacks don't run again when the run ends.
+- To test how the app starts with what it saved, [store the files](#setting-it-up-in-an-app) in a `setUp`.
 
 ### `expect`
 

@@ -1,9 +1,10 @@
-// onQuit(fn): callbacks the engine runs once its frame loop ended (ui.__quit), and window.normalWidth/normalHeight,
+// onQuit(fn): callbacks the engine runs once its frame loop ended (runQuitHooks: ui.__quit), and window.normalWidth/normalHeight,
 // what an app saves there. The engine's call is covered by the smoke tests (smoke_run.cmake checks the smoke app's onQuit line).
 #include <gtest/gtest.h>
 
 import std;
 
+import imlui.app.lifecycle;
 import imlui.lua.errors;
 import imlui.test.headless_frame;
 import imlui.ui.window_controls;
@@ -42,9 +43,14 @@ TEST_F(OnQuitTest, RunsEachCallbackOnceInOrderAndAFailureDoesntStopTheOthers) {
         root = Column {})");
     m_h.renderFrames("root", 2);
     check("#seen == 0"); // frames don't run them
-    run("ui.__quit()");
+    runQuitHooks(m_h.state());
     check("table.concat(seen, ',') == 'a,b'");
     EXPECT_TRUE(hasError("quit exploded"));
+}
+
+TEST_F(OnQuitTest, NoStateNothingToRun) {
+    runQuitHooks(nullptr); // an app whose script never loaded
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 TEST_F(OnQuitTest, RejectsAnythingButAFunction) {

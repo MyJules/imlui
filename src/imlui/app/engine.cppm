@@ -169,6 +169,13 @@ public:
     /// the Engine, and what it refers to, must outlive main() (make it `static`).
     int run();
 
+    /// The app's part of its end, as run() does it once the loop is over, the window and the state still there: the
+    /// remembered window saved, the script's onQuit callbacks and its savedStates (imlui.app.lifecycle's
+    /// runQuitHooks). Once per loaded script: not again at the end of the loop, nor after the OS's terminating event.
+    /// Between frames. Public for the UI tests' `t:quit()` in watch mode, after which the frames go on; an app quits
+    /// with requestQuit().
+    void runQuitCallbacks();
+
 private:
     /// run() with SDL and the ImGui context started: loads the script and opens the window with the renderer it asks
     /// for, ready for step(). False when no renderer started.
@@ -186,9 +193,6 @@ private:
     /// Undoes what openWindow() and the loop set up (wake handlers, timers, posts, the Lua state, the window, the
     /// background pool). run() calls it however the loop leaves; a second call does nothing harmful.
     void shutdown();
-    /// Runs the script's onQuit callbacks (ui.__quit): the loop ended, the window and the state are still there. Once
-    /// per run: not again after the OS's terminating event ran them.
-    void runQuitCallbacks();
     /// A lifecycle event from the window (imlui.app.lifecycle's handleLifecycle, and the engine's part: a full frame on
     /// the foreground, the onQuit callbacks and the quit on terminating). Called between frames, from the event poll.
     void onLifecycle(Lifecycle event);
@@ -277,7 +281,7 @@ private:
     int m_tickRef = lua::noRef;
     int m_overlayRef = lua::noRef;
     bool m_quit = false;
-    bool m_quitCallbacksRan = false; ///< runQuitCallbacks() ran this run
+    bool m_quitCallbacksRan = false; ///< runQuitCallbacks() ran for the script that is loaded
     bool m_rendering = false;        ///< inside renderFrame()
     int m_framesRendered = 0; ///< counted only for EngineConfig::exitAfterFrames
     bool m_reload = false;
@@ -1011,13 +1015,7 @@ void Engine::refreshSystemLanguages() {
 void Engine::runQuitCallbacks() {
     m_windowMemory.save();
     if (!m_state || std::exchange(m_quitCallbacksRan, true)) return;
-    lua::StackGuard guard{m_state};
-    constexpr std::string_view quit = R"(local quit = require("imlui").__quit; if quit then quit() end)";
-    if (lua::loadbuffer(m_state, quit, "=imlui.quit") != lua::ok) {
-        luaui::reportError(std::string{lua::tostring(m_state, -1)});
-        return;
-    }
-    luaui::safeCall(m_state, 0, 0);
+    runQuitHooks(m_state);
 }
 
 void Engine::endSetupWork() {
@@ -1444,6 +1442,7 @@ void Engine::reloadNow() {
     });
     if (!ok) return;
     m_reloadFresh = false;
+    m_quitCallbacksRan = false; // the new script's haven't
 
     applyRootWindowProps(state, root, *loadedNames);
 

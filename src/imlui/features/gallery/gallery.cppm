@@ -123,8 +123,13 @@ std::optional<Outcome> save(NewItem& item, const Source& source, const std::shar
     if (ec) return std::unexpected{ec.message()};
     if (size == 0) return std::unexpected{std::string{"the file is empty"}};
     if (const auto made = fs::last_write_time(file.path, ec); !ec) item.made = made;
-    if (file.move && !noted && !fs::is_symlink(file.path, ec)) // a link is only its name
-        if (std::optional<GalleryItem> moved = moveIn(file.path, item)) return std::move(*moved);
+    if (file.move && !fs::is_symlink(file.path, ec)) { // a link is only its name
+        if (std::optional<GalleryItem> moved = moveIn(file.path, item)) {
+            Outcome outcome = std::move(*moved);
+            note(outcome, size);
+            return outcome;
+        }
+    }
     std::ifstream in{file.path, std::ios::binary};
     if (!in) return std::unexpected{std::string{"the file can't be read"}};
     auto writer = makeItem(item);
@@ -133,7 +138,7 @@ std::optional<Outcome> save(NewItem& item, const Source& source, const std::shar
     in.close();
     if (outcome) note(*outcome, size);
     // One that can't be removed stays where the app has it: the user has theirs.
-    if (file.move && !noted && outcome && *outcome) fs::remove(file.path, ec);
+    if (file.move && outcome && *outcome) fs::remove(file.path, ec);
     return outcome;
 }
 

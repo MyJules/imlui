@@ -878,12 +878,14 @@ add_test(NAME android.constants
 
 # The web page's JavaScript (web/imlui.lib.js) in Node.js with the browser's parts faked, where there is a node: what the
 # C++ tests can't reach, as the library's functions only exist in an Emscripten build.
-find_program(IMLUI_NODE node DOC "Node.js, for the web.library test")
+find_program(IMLUI_NODE node DOC "Node.js, for the web.library and web.server tests")
 mark_as_advanced(IMLUI_NODE)
 if(IMLUI_NODE)
     add_test(NAME web.library
              COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/web_library_test.mjs
                      ${PROJECT_SOURCE_DIR}/web/imlui.lib.js)
+    # And what the browser tests' server says each file is.
+    add_test(NAME web.server COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/web/serve_test.mjs)
 endif()
 
 # The notifications on Linux, through a D-Bus session and a notification server of the test's own, where the machine has

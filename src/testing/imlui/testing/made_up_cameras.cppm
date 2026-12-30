@@ -18,6 +18,10 @@ import imlui.types.type_builder;
 
 export namespace imlui::testing {
 
+// What MadeUpCamera and MadeUpCameraControls are made of, for who can't name camera::'s without its internal module.
+using camera::Facing;
+using camera::PicturePoint;
+
 /// A size and rate a camera has. Not camera::Format: clang 22.1.7 crashes on a second module that converts that one.
 struct MadeUpFormat {
     int width = 0;
@@ -31,7 +35,7 @@ struct MadeUpFormat {
 struct MadeUpCamera {
     std::string id{};
     std::string name{}; ///< for the user to read; empty: the id
-    camera::Facing facing = camera::Facing::Unknown;
+    Facing facing = Facing::Unknown;
     std::vector<MadeUpFormat> formats{{.width = 1280, .height = 720, .frameRate = 30}};
     double minZoom = 1; ///< by itself; both 1: it doesn't zoom, and the element enlarges its pictures
     double maxZoom = 1;
@@ -45,7 +49,7 @@ struct MadeUpCamera {
 struct MadeUpCameraControls {
     double zoom = 1; ///< the camera's own: 1 where the element enlarges its pictures
     bool torch = false;
-    std::optional<camera::PicturePoint> focus{}; ///< from the picture's top left (0, 0) to its bottom right (1, 1)
+    std::optional<PicturePoint> focus{}; ///< from the picture's top left (0, 0) to its bottom right (1, 1)
 
     bool operator==(const MadeUpCameraControls&) const = default;
 };
@@ -65,7 +69,8 @@ public:
     void unplug(const std::string& id);
     /// Another program has it: it can't be turned on. One that is on stays on.
     void setBusy(const std::string& id, bool busy);
-    /// It is too dark for a picture without its light: `flash = "auto"` uses it.
+    /// It is dark where it looks: its pictures are nearly black, halves and all, until its light is on (all bright, a
+    /// few pictures later), and `flash = "auto"` uses it.
     void setDark(const std::string& id, bool dark);
     [[nodiscard]] bool isOn(const std::string& id) const;
     [[nodiscard]] MadeUpCameraControls controls(const std::string& id) const;

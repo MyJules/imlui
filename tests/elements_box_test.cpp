@@ -52,10 +52,25 @@ private:
     ImVec2 m_pos{-1.0f, -1.0f};
 };
 
+/// Fills the width, and the height with `height = "fill"`; records what it was given.
+class Filler final : public Element {
+public:
+    static void declare(TypeBuilder<Filler>& type) { type.fillsWidth(); }
+    void render(Frame& frame) override {
+        m_size = {frame.resolvedWidth(0.0f), frame.resolvedHeight(1.0f)};
+        ImGui::Dummy(m_size);
+    }
+    [[nodiscard]] ImVec2 size() const { return m_size; }
+
+private:
+    ImVec2 m_size;
+};
+
 class BoxTest : public ::testing::Test {
 protected:
     void SetUp() override {
         m_h.registerType<Probe>("Probe");
+        m_h.registerType<Filler>("Filler");
         m_h.registerType<test::LastItemProbe>("Last");
         luaui::clearErrors();
     }
@@ -308,6 +323,96 @@ TEST_F(BoxTest, ABoxSmallerThanItsChildIsPlacedInFull) {
         EXPECT_FLOAT_EQ(probe("target").pos().x, lastMin("outer").x + 300.0f - 12.0f - 48.0f);
         EXPECT_FLOAT_EQ(probe("target").pos().y, lastMin("outer").y + 200.0f - 12.0f - 48.0f);
     }
+}
+
+// The others are anchored in the size it takes, whichever comes first and whether its size is known before it renders:
+// a 42 dp disc behind a button's 48 dp touch target was centered in the 42 dp the box asked for, 3 dp off the button.
+TEST_F(BoxTest, ChildrenAreAnchoredInTheSizeALargerOneGivesTheBox) {
+    int n = 0;
+    for (const bool intrinsic : {true, false}) {
+        for (const bool largerFirst : {true, false}) {
+            SCOPED_TRACE(std::format("{} {}", intrinsic, largerFirst));
+            const std::string id = std::format("b{}", n++);
+            const std::string larger =
+                std::format("Probe {{ id = '{}Larger', w = 48, h = 52, intrinsic = {} }},", id, intrinsic);
+            run(std::format(R"(
+                root = Column {{ spacing = 0, Last {{ id = "{0}", Box {{ width = 42, height = 42, {1}
+                    Probe {{ id = "{0}Disc", w = 42, h = 42, intrinsic = {3}, anchor = "center" }},
+                    Probe {{ id = "{0}Corner", w = 10, h = 10, intrinsic = {3}, anchor = "bottomRight", margin = 2 }},
+                    Probe {{ id = "{0}Badge", w = 10, h = 10, intrinsic = {3}, anchor = "topRight", margin = -4 }},
+                    Filler {{ id = "{0}Fill", height = "fill", marginLeft = 1 }}, {2} }} }} }})",
+                            id, largerFirst ? larger : "", largerFirst ? "" : larger, intrinsic));
+            EXPECT_LE(renderWhileRequested("root"), 4);
+            const ImVec2 o = lastMin(id);
+            const auto at = [&](std::string_view child) {
+                const ImVec2 pos = probe(id + std::string{child}).pos();
+                return std::pair{pos.x - o.x, pos.y - o.y};
+            };
+            EXPECT_EQ(at("Larger"), (std::pair{0.0f, 0.0f}));
+            EXPECT_EQ(at("Disc"), (std::pair{3.0f, 5.0f}));
+            EXPECT_EQ(at("Corner"), (std::pair{36.0f, 40.0f}));
+            EXPECT_EQ(at("Badge"), (std::pair{42.0f, -4.0f}));
+            EXPECT_FLOAT_EQ(m_h.instance<Filler>(id + "Fill")->size().x, 47.0f);
+            EXPECT_FLOAT_EQ(m_h.instance<Filler>(id + "Fill")->size().y, 52.0f);
+            EXPECT_FLOAT_EQ(lastSize(id).x, 48.0f);
+            EXPECT_FLOAT_EQ(lastSize(id).y, 52.0f);
+        }
+    }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// With padding too: the area they are anchored in is the size the box takes less it. Without a height, the box is as
+// tall as its tallest child, and as wide as its widest.
+TEST_F(BoxTest, ALargerChildInABoxWithPadding) {
+    for (const std::string_view height : {"height = 40,", ""}) {
+        SCOPED_TRACE(height);
+        run(std::format(R"(
+            root = Column {{ spacing = 0, Last {{ id = "box", Box {{ width = 40, {} padding = 4,
+                Probe {{ id = "disc", w = 20, h = 20, intrinsic = true, anchor = "center" }},
+                Probe {{ id = "larger", w = 60, h = 60, intrinsic = true }} }} }} }})",
+                        height));
+        EXPECT_LE(renderWhileRequested("root"), 2);
+        const ImVec2 o = lastMin("box"), size = lastSize("box");
+        EXPECT_FLOAT_EQ(probe("larger").pos().x - o.x, 4.0f);
+        EXPECT_FLOAT_EQ(probe("larger").pos().y - o.y, 4.0f);
+        EXPECT_FLOAT_EQ(size.x, 64.0f);
+        EXPECT_FLOAT_EQ(probe("disc").pos().x - o.x, (size.x - 20.0f) / 2.0f);
+        EXPECT_FLOAT_EQ(probe("disc").pos().y - o.y, (size.y - 20.0f) / 2.0f);
+    }
+}
+
+// What follows the box's size doesn't keep it: when the larger child goes, or gets smaller, the box is as it says
+// again.
+TEST_F(BoxTest, ABoxIsItsOwnSizeAgainWithoutTheLargerChild) {
+    for (const bool intrinsic : {true, false}) {
+        SCOPED_TRACE(intrinsic);
+        const auto id = [&](std::string_view name) { return std::format("{}{}", name, intrinsic); };
+        run(std::format(R"(
+            s = state {{ shown = true, w = 60 }}
+            root = Column {{ spacing = 0, Last {{ id = "box{0}", Box {{ width = 40, height = 40,
+                Filler {{ id = "fill{0}", height = "fill" }},
+                Probe {{ id = "disc{0}", w = 20, h = 20, intrinsic = {0}, anchor = "center" }},
+                Probe {{ w = function() return s.w end, h = 60, intrinsic = {0},
+                         visible = function() return s.shown end }} }} }} }})",
+                        intrinsic));
+        renderWhileRequested("root");
+        const auto expect = [&](float w, float h) {
+            EXPECT_FLOAT_EQ(lastSize(id("box")).x, w);
+            EXPECT_FLOAT_EQ(lastSize(id("box")).y, h);
+            EXPECT_FLOAT_EQ(m_h.instance<Filler>(id("fill"))->size().x, w);
+            EXPECT_FLOAT_EQ(m_h.instance<Filler>(id("fill"))->size().y, h);
+            EXPECT_FLOAT_EQ(probe(id("disc")).pos().x - lastMin(id("box")).x, (w - 20.0f) / 2.0f);
+            EXPECT_FLOAT_EQ(probe(id("disc")).pos().y - lastMin(id("box")).y, (h - 20.0f) / 2.0f);
+        };
+        expect(60.0f, 60.0f);
+        run("s.w = 50");
+        renderWhileRequested("root");
+        expect(50.0f, 60.0f);
+        run("s.shown = false");
+        renderWhileRequested("root");
+        expect(40.0f, 40.0f);
+    }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
 // A layer past the box's edge takes the mouse where it overhangs (inside the window's clip).

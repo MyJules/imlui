@@ -65,6 +65,9 @@ public:
         /// The next test's setUp, as its Lua state is made (scriptReloading(), after advance() moved on to it): after
         /// the last frame of the test before, so that test's state never sees the singletons it replaces.
         std::function<void()> next;
+        /// The test asked the app to quit (t:quit): its end, as the Engine runs it, before the next frame. The window
+        /// and the state stay.
+        std::function<void()> quit;
         /// The test that ended (finish()) failed after all: script errors were reported after its verdict.
         std::function<void(const Test&, const std::string& message)> late;
         /// In the terminal, a frame was drawn: ImGui::GetDrawData() holds it.
@@ -135,6 +138,8 @@ public:
     /// In the terminal, whose size a program can't change: lays the app out at that size (dp) until the next test.
     /// False in a window.
     bool resizeTerminal(double width, double height);
+    /// The app quits, as far as its script can tell (t:quit, Callbacks::quit): done by the next frame.
+    void quit();
     /// The user stopped the run (Escape).
     void stop();
     /// Moves the app clock `seconds` forward at once (imlui::advanceClock): the rest of a t:wait longer than
@@ -232,6 +237,7 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .method("placeCursor", &WatchSession::placeCursor, {"x", "y"})
         .method("releaseCursor", &WatchSession::releaseCursor)
         .method("resizeTerminal", &WatchSession::resizeTerminal, {"width", "height"})
+        .method("quit", &WatchSession::quit)
         .method("stop", &WatchSession::stop)
         .method("skipAhead", &WatchSession::skipAhead, {"seconds"});
 }
@@ -368,6 +374,10 @@ bool WatchSession::resizeTerminal(double width, double height) {
     m_watch.width = static_cast<int>(width);
     m_watch.height = static_cast<int>(height);
     return true;
+}
+
+void WatchSession::quit() {
+    if (m_callbacks.quit) m_callbacks.quit();
 }
 
 void WatchSession::stop() { releaseCursor(); }

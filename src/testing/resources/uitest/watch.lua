@@ -18,6 +18,8 @@
                        sleeps that long, then skips the app's clock ahead by the rest (session:skipAhead), so the
                        timers due by then fire at the next frame, as headless; the caption says so
          "sleep", s    s seconds of the real clock (a poll waiting for background work), a frame, the next step
+         "quit"        the Engine's own end of the app (session:quit) between this frame and the next, then the next
+                       step; an error in it fails the test as any other
          "action"      (uitest.holdActions) the pointer glides to the action's point with its target outlined, for
                        the --slow time or until the step key; then the action runs
          "pass"/"fail" reported to the session; a failure pauses (unless --no-pause) until the user continues;
@@ -237,6 +239,8 @@ local function step(now)
             note = { text = ("wait %s (skipping ahead)"):format(duration(arg)), seq = action and action.seq,
                      label = ("wait %s (skipped ahead)"):format(duration(arg)), untilTime = math.huge }
         end
+    elseif what == "quit" then
+        session:quit()
     elseif what == "action" then
         local p = uitest.pointer
         held = { action = uitest.lastAction, start = now, fromX = pointerX or (p and p.x), fromY = pointerY or (p and p.y) }

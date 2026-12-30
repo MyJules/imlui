@@ -34,6 +34,7 @@ expect_test.lua::app script error\nexpect_test.lua::never ends\nexpect_test.lua:
 expect_test.lua::expects an error that never comes\nexpect_test.lua::expects one error and gets another\n\
 held_input_test.lua::fails with a finger and a drop held\nheld_input_test.lua::starts with nothing held\n\
 query_test.lua::ambiguous query\nquery_test.lua::no element matches\n\
+quit_test.lua::an onQuit callback raises\nquit_test.lua::quits twice\n\
 snapshot_test.lua::differs from its golden image\nsnapshot_test.lua::has no golden image\n")
 if(NOT list STREQUAL ids)
     message(FATAL_ERROR "--list printed\n${list}\nexpected\n${ids}")
@@ -90,6 +91,14 @@ Button#explode \"Fail\", Button#pick \"Pick\", Button#pick \"Pick\", Button#pick
 query or pick one with index")
 run_exe(out 1 --filter "no element matches")
 expect_line("${out}" "t:click: no element matches { text = \"Nope\", type = \"Button\" } after 1000 ms")
+
+# t:quit: an error in an onQuit callback, reported before what the test does next; a second call.
+run_exe(out 1 --filter "an onQuit callback raises")
+expect_line("${out}" "script error:")
+expect_line("${out}" "the onQuit callback failed")
+expect_no_line("${out}" "expected 42")
+run_exe(out 1 --filter "quits twice")
+expect_line("${out}" "quit_test.lua:11: t:quit: the app has quit in this test already (an app quits once)")
 
 # --repeat: a test that passes on some runs and fails on others is FLAKY (40 coin flips: all alike 1 in 2^39).
 execute_process(COMMAND ${CMAKE_COMMAND} -E env IMLUI_UI_FLAKY=1 ${EXE} --repeat 40 --filter "a coin flip"
@@ -150,10 +159,10 @@ run_exe(out 0 --filter "same golden: a b" --snapshots "${update_dir}" --repeat 2
 unset(ENV{IMLUI_UI_SAME_GOLDEN})
 file(REMOVE_RECURSE "${update_dir}")
 
-# All of them: two pass, thirteen fail.
+# All of them: two pass, fifteen fail.
 run_exe(out 1)
-expect_line("${out}" "[==========] Running 15 UI tests.")
+expect_line("${out}" "[==========] Running 17 UI tests.")
 expect_line("${out}" "[  PASSED  ] 2 tests.")
-expect_line("${out}" "[  FAILED  ] 13 tests, listed below:")
+expect_line("${out}" "[  FAILED  ] 15 tests, listed below:")
 expect_no_line("${out}" "[  FAILED  ] expect_test.lua::passes")
 expect_line("${out}" "[       OK ] held_input_test.lua::starts with nothing held")

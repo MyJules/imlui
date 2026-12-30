@@ -21,6 +21,8 @@ inline constexpr std::uint8_t leftLuma = 60;
 inline constexpr std::uint8_t rightLuma = 180;
 /// Its top left quarter, with FakeCamera::marked.
 inline constexpr std::uint8_t cornerLuma = 230;
+/// Of all that, what a FakeCamera::dark one's pictures have: a twelfth, so 5 and 15.
+inline constexpr std::uint8_t darkness = 12;
 
 /// One camera, as the test sets it up and sees what became of it.
 struct FakeCamera {
@@ -38,7 +40,7 @@ struct FakeCamera {
     bool framed =
         false; ///< every picture's outer quarters are `cornerLuma`: the middle half of each side has the halves
     camera::Abilities abilities{};
-    bool dark = false; ///< its pictures are too dark without its light
+    bool dark = false; ///< its pictures are, by `darkness`, and it says so; with its light, until `litAfter`
     int litAfter = 3;  ///< pictures it takes to get used to its light; before, and without it, they are as they are
     std::optional<double> flash{}; ///< paced: they are `cornerLuma` all over from then on (audio::captureNow())
 
@@ -242,6 +244,9 @@ public:
             const bool light = own.now.light;
             own.lit = light ? own.lit + 1 : 0;
             m_exposure = {.dark = own.dark && !light, .lit = own.lit > own.litAfter};
+            if (own.dark)
+                for (std::uint8_t* luma : {&left, &right, &corner})
+                    *luma /= darkness;
             if (m_exposure.lit) left = right = corner = cornerLuma;
             if (own.paced) raw.time = audio::captureNow();
             if (own.flash && raw.time >= *own.flash) left = right = corner = cornerLuma;

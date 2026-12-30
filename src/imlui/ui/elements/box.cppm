@@ -25,6 +25,10 @@
 // window's inner rect, half its padding in from its edge), like anything drawn there: it shows where that window has
 // room around the box.
 //
+// A child larger than the box makes the box as large (childrenArea()): the others are anchored in that size, and a fill
+// fills it. What doesn't fill is laid out in the size the box asks for all the same (a text wraps there), so no size
+// that makes the box comes from the size it makes, and the box is its own size again when the larger child goes.
+//
 // Padding (Padding): the children's area is the box less its padding; their anchors and margins place them in it. The
 // box's own size (its width, a fixed or fill height, or the tallest child with its margins) includes the padding.
 export module imlui.ui.elements.box;
@@ -37,6 +41,7 @@ import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.props;
 import imlui.types.type_builder;
 import imlui.runtime.draw_transform;
 import imlui.runtime.item_size;
@@ -147,6 +152,55 @@ private:
 /// The box's height prop in pixels: > 0 fixed, < 0 a fill, 0 automatic.
 float heightProp(const Frame& frame) { return frame.size("height"); }
 
+/// Whether the child fills the height left for it.
+bool fillsHeight(const Frame::Child& child) { return sizeProp(child.node(), "height") < 0.0f; }
+
+/// Less than this past the box is a sum's rounding, not a larger child.
+constexpr float roundingSlack = 0.01f;
+
+/// The children's area: the box less its padding.
+struct ChildrenArea {
+    ImVec2 size;
+    bool known = true; ///< every child's size was
+};
+
+/// `declared`, or as large as a child that is larger and doesn't overhang. `autoHeight`: as high as the tallest child
+/// with its margins. `sizeOf(child, width)`: a child's size in that width, when it is known.
+template <class SizeOf>
+ChildrenArea childrenArea(const Frame& frame, const Insets& in, ImVec2 declared, bool autoHeight, SizeOf&& sizeOf) {
+    ChildrenArea out{.size = declared};
+    ImVec2& area = out.size;
+    const auto reach = [](float& side, float end) {
+        if (end > side + roundingSlack) side = end;
+    };
+    const auto measure = [&](float fillWidth) {
+        area.y = declared.y;
+        frame.forEachChild([&](Frame::Child& c) {
+            if (!c.isVisual()) return;
+            const BoxPlacement p = placementOf(frame, c.node());
+            const bool fills = c.fillsWidth();
+            const float width = std::max(0.0f, (fills ? fillWidth : declared.x) - p.left - p.right);
+            const std::optional<ImVec2> size = sizeOf(c, width);
+            if (!size) out.known = false;
+            // A fill's last size is the box's own: only one that says it needs more makes the box larger.
+            const std::optional<ImVec2> wide = fills ? c.intrinsicSize(width) : size;
+            if (wide && !p.overhangs()) reach(area.x, p.left + wide->x - in.right);
+            if (!size) return;
+            if (autoHeight)
+                area.y = std::max(area.y, size->y + p.top + p.bottom);
+            else if (!p.overhangs() && !fillsHeight(c))
+                reach(area.y, p.top + size->y - in.bottom);
+        });
+    };
+    measure(declared.x);
+    // The fills are as wide as that, and another height maybe.
+    if (const float width = area.x; width > declared.x) {
+        measure(width);
+        area.x = width;
+    }
+    return out;
+}
+
 } // namespace
 
 std::optional<Anchor> anchorNamed(std::string_view name) {
@@ -182,20 +236,17 @@ void Box::render(Frame& frame) {
     const float hp = heightProp(frame);
     const bool autoHeight = hp == 0.0f;
 
-    // The height first: fixed, a fill, or the tallest child with its margins (expected sizes, read before rendering:
-    // the layout cache gets another frame when one was stale).
-    float boxH = autoHeight ? 0.0f : std::max(0.0f, frame.resolvedHeight(0.0f) - top - in.bottom);
-    if (autoHeight) {
-        frame.forEachChild([&](Frame::Child& c) {
-            if (!c.isVisual()) return;
-            const BoxPlacement p = placementOf(frame, c.node());
-            const float areaW = std::max(0.0f, boxW - p.left - p.right);
-            if (const std::optional<ImVec2> s = c.expectedSize(areaW)) {
-                boxH = std::max(boxH, s->y + p.top + p.bottom);
-                layout::assumeHeight(c.id(), s->y);
-            }
-        });
-    }
+    // The height: fixed, a fill, or the tallest child's with its margins; then what a larger child makes of both.
+    // (Expected sizes, read before rendering: the layout cache gets another frame when one was stale.)
+    const float boxH = autoHeight ? 0.0f : std::max(0.0f, frame.resolvedHeight(0.0f) - top - in.bottom);
+    const ImVec2 area = childrenArea(frame, in, {boxW, boxH}, autoHeight, [&](Frame::Child& c, float width) {
+                            const std::optional<ImVec2> size = c.expectedSize(width);
+                            if (!size) return size;
+                            const bool measured = !c.intrinsicSize(width);
+                            if (measured && !c.fillsWidth()) layout::assumeWidth(c.id(), size->x);
+                            if (autoHeight || (measured && !fillsHeight(c))) layout::assumeHeight(c.id(), size->y);
+                            return size;
+                        }).size;
 
     const ImGuiChildFlags childFlags = ImGuiChildFlags_NavFlattened;
     const ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
@@ -216,27 +267,29 @@ void Box::render(Frame& frame) {
         const bool inlineLayer = std::exchange(inlineFree, false);
         const BoxPlacement p = placementOf(frame, c.node());
         const ContentExtentGuard keepExtent{p.overhangs()};
+        const ImVec2 f = anchorFactors(p.anchor);
         const float areaX = start.x + p.left, areaY = start.y + p.top;
-        const float areaW = std::max(0.0f, boxW - p.left - p.right);
+        const float areaW = std::max(0.0f, area.x - p.left - p.right);
+        const float areaH = std::max(0.0f, area.y - p.top - p.bottom);
+        // Where a larger child made the box larger, one that doesn't fill has the room it would have without that, at
+        // its anchor.
+        const float childW = c.fillsWidth() ? areaW : std::max(0.0f, boxW - p.left - p.right);
+        const float childH = fillsHeight(c) ? areaH : std::max(0.0f, boxH - p.top - p.bottom);
+
+        const std::optional<ImVec2> size = c.expectedSize(childW);
+        layout::Box room = layout::boxTo(areaX + childW + (areaW - childW) * f.x);
         // Without a height of its own, the area has no bottom: a fill height inside reaches the window's (less the
         // box's bottom padding).
-        const std::optional<float> areaBottom =
-            autoHeight ? fillBottom : std::optional<float>{std::max(areaY, start.y + boxH - p.bottom)};
-        const float areaH = autoHeight ? std::max(0.0f, boxH - p.top - p.bottom) : *areaBottom - areaY;
-
-        const std::optional<ImVec2> size = c.expectedSize(areaW);
-        layout::Box area = layout::boxTo(areaX + areaW);
-        area.bottom = areaBottom;
+        room.bottom = autoHeight ? fillBottom : std::optional<float>{areaY + childH + (areaH - childH) * f.y};
         // Placed by its own width unless it fills: an aligned stack aligns in its widest child (see the top).
-        area.placedBySize = !c.fillsWidth();
+        room.placedBySize = !c.fillsWidth();
         if (!size) {
             // Its first frame: measured unseen at the area's top-left, placed on the next (requested) frame.
             ImGui::SetCursorScreenPos({areaX, areaY});
-            const layout::BoxScope box{area};
+            const layout::BoxScope box{room};
             c.renderUnseen();
             return;
         }
-        const ImVec2 f = anchorFactors(p.anchor);
         // Its anchor and a later layer's window and extent go by that size: another frame when it renders at another
         // (a fill in a box that got lower would reach out of it, and push what comes after the box away).
         if (!inlineLayer || f.x > 0.0f) layout::assumeWidth(c.id(), size->x);
@@ -245,7 +298,7 @@ void Box::render(Frame& frame) {
                          areaY + std::floor(std::max(0.0f, areaH - size->y) * f.y)};
         ImGui::SetCursorScreenPos(pos);
         if (inlineLayer) {
-            const layout::BoxScope box{area};
+            const layout::BoxScope box{room};
             if (!c.render()) ImGui::Dummy({0.0f, 0.0f});
             return;
         }
@@ -278,7 +331,7 @@ void Box::render(Frame& frame) {
                 // overlap.
                 draw::setLayerBound(c.id(), {outerMin.x, outerMin.y, outerMax.x, outerMax.y});
                 {
-                    const layout::BoxScope box{area};
+                    const layout::BoxScope box{room};
                     if (!c.render()) ImGui::Dummy({0.0f, 0.0f});
                 }
                 draw::setLayerBound(0, {});
@@ -294,7 +347,7 @@ void Box::render(Frame& frame) {
 
     // The box's extent: the layers overlap, so the cursor goes back to its top-left.
     ImGui::SetCursorScreenPos(corner);
-    ImGui::Dummy({std::max(1.0f, in.left + boxW + in.right), std::max(1.0f, top + boxH + in.bottom)});
+    ImGui::Dummy({std::max(1.0f, in.left + area.x + in.right), std::max(1.0f, top + area.y + in.bottom)});
 }
 
 std::optional<ImVec2> Box::intrinsicSize(const Frame& frame, float maxWidth) {
@@ -304,23 +357,11 @@ std::optional<ImVec2> Box::intrinsicSize(const Frame& frame, float maxWidth) {
     const Insets in = insets(frame);
     const float top = std::trunc(in.top);
     const float boxW = std::max(0.0f, frame.widthIn(maxWidth, 0.0f) - in.left - in.right);
-    float boxH = std::max(0.0f, hp - top - in.bottom);
-    ImVec2 reach{0.0f, 0.0f}; // of the children: one larger than the box counts in full, as where it renders
-    bool known = true;
-    frame.forEachChild([&](Frame::Child& c) {
-        if (!c.isVisual() || !known) return;
-        const BoxPlacement p = placementOf(frame, c.node());
-        const std::optional<ImVec2> s = c.intrinsicSize(std::max(0.0f, boxW - p.left - p.right));
-        if (!s) {
-            known = hp != 0.0f; // only a box as tall as its children needs them all
-            return;
-        }
-        if (hp == 0.0f) boxH = std::max(boxH, s->y + p.top + p.bottom);
-        if (!p.overhangs()) reach = {std::max(reach.x, p.left + s->x), std::max(reach.y, p.top + s->y)};
-    });
-    if (!known) return std::nullopt;
-    return ImVec2{std::max({1.0f, in.left + boxW + in.right, in.left + reach.x}),
-                  std::max({1.0f, top + boxH + in.bottom, top + reach.y})};
+    const float boxH = std::max(0.0f, hp - top - in.bottom);
+    const ChildrenArea area = childrenArea(frame, in, {boxW, boxH}, hp == 0.0f,
+                                           [](const Frame::Child& c, float width) { return c.intrinsicSize(width); });
+    if (hp == 0.0f && !area.known) return std::nullopt; // only a box as tall as its children needs them all
+    return ImVec2{std::max(1.0f, in.left + area.size.x + in.right), std::max(1.0f, top + area.size.y + in.bottom)};
 }
 
 } // namespace imlui

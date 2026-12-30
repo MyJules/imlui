@@ -1,5 +1,5 @@
 // uitest (src/testing/resources/uitest/init.lua): the Lua library of scripted UI tests. A small runner here drives it
-// through its step protocol as the imlui_testing runner does (frames / idle / pass / fail), on headless frames
+// through its step protocol as the imlui_testing runner does (frames / idle / quit / pass / fail), on headless frames
 // (tests/support/headless_frame.cppm): the app is app:/main.lua, the test file test:/app_test.lua, both in memory, and
 // the library is read from its source folder.
 #include <gtest/gtest.h>
@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import lua;
+import imlui.app.lifecycle;
 import imlui.lua.errors;
 import imlui.resources;
 import imlui.resources.directory_mount;
@@ -88,6 +89,8 @@ protected:
             } else if (kind == "idle") {
                 m_h->advanceTime(number);
                 m_h->renderFrame("root");
+            } else if (kind == "quit") {
+                runQuitHooks(state);
             } else {
                 return {kind, text};
             }
@@ -481,6 +484,43 @@ end)
     expectFail("holds", "boom");
     m_h->renderFrame("root");
     EXPECT_FALSE(ImGui::GetIO().MouseDown[0]);
+}
+
+// t:quit asks the runner for the app's end ("quit"), once per test, and the test goes on.
+TEST_F(UitestLuaTest, Quit) {
+    loadOk(counterApp, R"lua(
+local seen = {}
+onQuit(function() seen[#seen + 1] = "a" end)
+onQuit(function() seen[#seen + 1] = "b" end)
+test("quits", function(t)
+    t:quit()
+    expect(seen):eq({ "a", "b" })
+    t:click("inc")
+    expect(s.count):eq(1)
+end)
+test("quits again", function(t)
+    t:quit()
+    expect(seen):eq({ "a", "b", "a", "b" })
+end)
+test("twice", function(t)
+    t:quit()
+    t:quit() -- the second
+end)
+test("from a timer", function(t)
+    local ok, err
+    ui.setTimeout(function() ok, err = pcall(t.quit, t) end, 10)
+    t:wait(20)
+    expect(ok):eq(false)
+    expect(tostring(err)):contains("t:quit: call it from the test function itself")
+    expect(seen):eq({})
+end)
+)lua");
+    expectPass("from a timer");
+    expectPass("quits");
+    EXPECT_EQ(eval("require('uitest').lastAction.label"), R"(click "inc")");
+    expectPass("quits again"); // the same state here: once is per test, not per state
+    EXPECT_EQ(eval("require('uitest').lastAction.label"), "quit");
+    expectFail("twice", at("-- the second") + "t:quit: the app has quit in this test already (an app quits once)");
 }
 
 // Every action records itself (uitest.lastAction, uitest.pointer) for a runner that shows it, the watch mode.

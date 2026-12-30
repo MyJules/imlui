@@ -104,6 +104,9 @@ function __uitest_watch:releaseCursor() end
 ---@return boolean
 function __uitest_watch:resizeTerminal(width, height) end
 
+---The app quits, as far as its script can tell (`t:quit`): done by the next frame.
+function __uitest_watch:quit() end
+
 ---The user stopped the run (Escape).
 function __uitest_watch:stop() end
 

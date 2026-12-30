@@ -34,6 +34,7 @@ import imgui;
 import lua;
 import imlui.app.config;
 import imlui.app.engine;
+import imlui.app.lifecycle;
 import imlui.log;
 import imlui.lua.design_table;
 import imlui.lua.errors;
@@ -968,6 +969,10 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
                 h.advanceTime(amount);
             }
             if (!renderFrame()) return frameFailure();
+        } else if (what == "quit") {
+            // t:quit: what the Engine runs when its loop ends, between two frames as there. No frame of its own.
+            runQuitHooks(h.state());
+            if (!unexpectedErrors().empty()) return frameFailure();
         } else {
             return fail("uitest.step: unknown step '" + what + "'");
         }
@@ -1107,6 +1112,11 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                                          warnedLateMount = true;
                                          break;
                                      }
+                                 },
+                             // t:quit: the Engine's own end of the loop, once the frame the driver runs in is over.
+                             .quit =
+                                 [&] {
+                                     if (engine) engine->post([engine] { engine->runQuitCallbacks(); });
                                  },
                              .late =
                                  [&out](const WatchSession::Test& t, const std::string& message) {

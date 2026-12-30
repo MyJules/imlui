@@ -14,7 +14,7 @@ test("what is saved to the gallery is the test's own", function(t)
         { path = item.path, name = item.name, album = "ui_test_app", size = 5 },
     })
     expect(readFile(item.path)):eq("a cat")
-    expect(ui.storage.exists("cat.png")):eq(true)
+    expect(ui.storage.exists("cat.png")):eq(false) -- moved
 end)
 
 test("nothing is noted for the next test", function(t)

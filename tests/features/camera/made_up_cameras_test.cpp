@@ -6,10 +6,13 @@ import std;
 
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
+import imlui.features.camera.frame_listener;
 import imlui.lua.errors;
 import imlui.runtime.main_thread;
 import imlui.testing.headless_frame;
 import imlui.testing.made_up_cameras;
+import imlui.types.script_object;
+import imlui.types.type_builder;
 
 using namespace imlui;
 using imlui::testing::MadeUpCameras;
@@ -49,6 +52,24 @@ public:
 };
 std::unique_ptr<camera::Backend> platform() { return std::make_unique<Platform>(); }
 
+/// An app's own look at the pictures: how bright the last one was, from 0 to 1.
+class Meter final : public ScriptObject {
+public:
+    static void declare(TypeBuilder<Meter>& type) {
+        type.property("listener", &Meter::listener).property("brightness", &Meter::brightness);
+    }
+    [[nodiscard]] const camera::FrameListener& listener() const { return m_listener; }
+    [[nodiscard]] double brightness() const { return m_brightness; }
+
+private:
+    std::atomic<double> m_brightness = -1;
+    camera::FrameListener m_listener{
+        {.perSecond = camera::everyFrame, .frame = [this](const camera::CameraFrame& frame) {
+             const auto sum = std::ranges::fold_left(frame.grey, std::uint64_t{0}, std::plus{});
+             m_brightness = static_cast<double>(sum) / (255.0 * static_cast<double>(frame.grey.size()));
+         }}};
+};
+
 } // namespace
 
 TEST_F(MadeUpCamerasTest, AScriptPlugsThemIn) {
@@ -76,6 +97,24 @@ TEST_F(MadeUpCamerasTest, AScriptPlugsThemIn) {
     ASSERT_TRUE(until("c.status == 'busy' and not madeUp:isOn('back')")); // the other one, of which no side is known
     run("madeUp:unplug('lid')");
     ASSERT_TRUE(until("c.status == 'missing'"));
+}
+
+// What an app that looks at the pictures itself sees of setDark(): a dark picture, unless the camera's light is on.
+TEST_F(MadeUpCamerasTest, ADarkOnesPictureIsDark) {
+    m_h.types().registerSingleton("madeUp", m_cameras);
+    m_h.types().registerSingleton("meter", std::make_shared<Meter>());
+    run(R"(
+        madeUp:plug { id = "a", hasTorch = true, formats = { { width = 32, height = 24, frameRate = 60 } } }
+        root = Column { Camera { id = "c", width = 160, height = 120, frameListener = meter.listener } })");
+    ASSERT_TRUE(until("meter.brightness > 0.4 and meter.brightness < 0.6"));
+    run("madeUp:setDark('a', true)");
+    ASSERT_TRUE(until("meter.brightness < 0.1"));
+    run("c.torch = true");
+    ASSERT_TRUE(until("meter.brightness > 0.8"));
+    run("c.torch = false");
+    ASSERT_TRUE(until("meter.brightness < 0.1"));
+    run("madeUp:setDark('a', false)");
+    ASSERT_TRUE(until("meter.brightness > 0.4 and meter.brightness < 0.6"));
 }
 
 TEST_F(MadeUpCamerasTest, SaysWhatIsWrong) {

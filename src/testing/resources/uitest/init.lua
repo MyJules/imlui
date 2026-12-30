@@ -33,6 +33,8 @@
                                 "idle", seconds advance the clock by `seconds` without rendering, render one frame,
                                                 step again (headless, a frame the app asked for right away is
                                                 rendered first, within the `seconds`, when they hold a frame)
+                                "quit"          run what the app runs when it quits (the onQuit callbacks, then the
+                                                saved states) outside of a frame, then step again
                                 "pass"
                                 "fail", message the file:line of the failing call and why; for an unexpected error,
                                                 the error and a traceback
@@ -43,10 +45,10 @@
 
       uitest.lastAction       the last action a test started, recorded by every action of `t` (headless too):
                                 { kind = "click" | "doubleClick" | "hover" | "drag" | "drop" | "scroll" | "press" |
-                                         "type" | "fill",
+                                         "type" | "fill" | "quit",
                                   label = 'click "increment"' (how a caption shows it),
-                                  target = '"increment"' (the target as the label names it; nil for press, and for
-                                           type without a target),
+                                  target = '"increment"' (the target as the label names it; nil for press, quit,
+                                           and for type without a target),
                                   rect = { x, y, width, height } (the target's, dp; nil without a target),
                                   x, y = where the mouse goes, window pixels (nil without a target),
                                   toX, toY = where a drag ends, window pixels,
@@ -729,6 +731,7 @@ end
 local function actionLabel(a)
     local k = a.kind
     if k == "press" then return "press " .. a.keys end
+    if k == "quit" then return "quit" end
     if k == "type" then return "type " .. quote(a.text) .. (a.target and (" into " .. a.target) or "") end
     if k == "fill" then return "fill " .. a.target .. " with " .. quote(a.text) end
     if k == "scroll" then return ("scroll %s over %s"):format(show(a.dy), a.target) end
@@ -1076,6 +1079,22 @@ function T:expectError(text, fn)
     local taken = errors:finish()
     if #taken == 0 then fail("t:expectError: no script error containing " .. show(text) .. " was reported") end
     return taken
+end
+
+--- What the app does when it quits: its onQuit callbacks run in order, then every savedState is written, by the
+--- engine's own code for the end of its loop. The window and the app's state stay, so the test goes on and checks what
+--- was saved. An error in a callback fails the test (t:expectError expects one). An app quits once: a second call in
+--- the same test fails.
+function T:quit()
+    local run = runningTest()
+    if run == nil then
+        fail("t:quit: call it from the test function itself (not from a timer, a handler or an async function)")
+    end
+    ---@cast run -nil (fail raises)
+    if run.quit then fail("t:quit: the app has quit in this test already (an app quits once)") end
+    run.quit = true
+    announce("t:quit", { kind = "quit" })
+    yieldStep("t:quit", "quit")
 end
 
 --- Resizes the window to `width` x `height` dp (window.width and window.height, as the app writes them) and renders
