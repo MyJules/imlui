@@ -465,13 +465,10 @@ TEST_F(RecorderTest, AGpuThatFailsAtOnceHandsOverToSoftware) {
 }
 
 TEST_F(RecorderTest, WithoutSoftwareEitherItSaysBoth) {
-    encoders->manner = {.failsAtPicture = "no", .gpu = true};
+    encoders->manner = {.failsAtPicture = "no", .gpu = true, .softwareFailsToOpen = "none here"};
     ASSERT_TRUE(start(false));
     for (int i = 0; i < 100 && recording->going(); ++i) {
         (void)picture(i * pictureStep);
-        encoders->with([](FakeEncoders& e) {
-            if (!e.got.empty()) e.manner.failsToOpen = "none here";
-        });
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
     EXPECT_EQ(result().error(), "no; then, in software: none here");

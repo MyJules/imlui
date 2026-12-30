@@ -40,6 +40,7 @@ public:
         std::size_t failsAfter = 0; ///< pictures that go well before failsAtPicture
         bool gpu = false;           ///< the encoders are the GPU's, but where software is asked for
         bool softwareWorks = false; ///< and only those fail
+        std::string softwareFailsToOpen{};
         std::string cannotRescue{};
         bool rescuesHalf = false;                ///< the file isn't whole then, which nobody says
         std::chrono::milliseconds opens{0};      ///< open() takes this long
@@ -197,6 +198,7 @@ private:
         FakeEncoders::Manner how = m_all->with([](const FakeEncoders& e) { return e.manner; });
         if (how.softwareWorks && !m_gpu)
             how.failsToOpen = how.failsAtPicture = how.failsAtSound = how.failsToFinish = "";
+        if (!how.softwareFailsToOpen.empty() && !m_gpu) how.failsToOpen = how.softwareFailsToOpen;
         return how;
     }
     void own(const std::function<void(FakeEncoders::Got&)>& f) {
