@@ -12,9 +12,9 @@ recordingTrouble = nil
 ---@class RecordingFiles
 recordingFiles = {}
 
----Whether this system has an encoder.
----@return boolean
-function recordingFiles:canRecord() end
+---Why this system has no encoder; "": it has one.
+---@return string
+function recordingFiles:cannotRecord() end
 
 ---@param path string
 ---@return boolean

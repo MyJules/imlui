@@ -1025,9 +1025,10 @@ adb push build/android-x86_64/bin/imlui_feature_video_tests /data/local/tmp/imlu
 adb shell "cd /data/local/tmp/imlui && chmod 755 imlui_feature_video_tests && ./imlui_feature_video_tests"
 ```
 
-Such a program has no Java, with which Android reads a URL: the tests that need it are skipped. For those the decoder's
-tests are an app as well (`imlui_video_tests_app`, `tests/features/video/android_app.cpp`), which uses the same pushed
-clips, takes GoogleTest's arguments from a system property (91 characters at most) and writes what it prints to a file:
+Such a program has no Java, with which Android reads a URL and opens a `content://` address: the tests that need it are
+skipped or not in it (`ContentAddress.*`). For those the decoder's tests are an app as well (`imlui_video_tests_app`,
+`tests/features/video/android_app.cpp`), which uses the same pushed clips, takes GoogleTest's arguments from a system
+property (91 characters at most) and writes what it prints to a file:
 
 ```sh
 cmake --build build/android-x86_64 --target imlui_video_tests_app_apk

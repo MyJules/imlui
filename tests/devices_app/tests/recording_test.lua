@@ -1,4 +1,6 @@
--- Recordings that fail in an app's UI tests, with the system's own encoder: a system without one runs none of them.
+-- Recordings that fail in an app's UI tests, with the system's own encoder. A system without one has a test of that
+-- instead (ui_tests.watch_recordings is skipped there, as the C++ tests are).
+local noEncoder = recordingFiles:cannotRecord()
 local folder
 
 local function plugIn(t)
@@ -21,7 +23,19 @@ local function outcome(t)
     return t:text("clip")
 end
 
-if recordingFiles:canRecord() then
+if noEncoder ~= "" then
+    test("without an encoder a recording says what is missing", function(t)
+        plugIn(t)
+        print(noEncoder)
+        for _, broken in ipairs { false, true } do
+            recordingTrouble:setEncoderBroken(broken)
+            recordingTrouble:setDiskFull(broken)
+            t:click("record")
+            expect(outcome(t)):eq("not saved: Camera:record: " .. noEncoder)
+            expect(recordingFiles:exists(folder .. "/clip.mp4")):eq(false)
+        end
+    end)
+else
     test("the encoder fails and the file is kept", function(t)
         plugIn(t)
         recordSome(t)

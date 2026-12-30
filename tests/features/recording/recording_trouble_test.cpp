@@ -7,6 +7,7 @@ import std;
 
 import imlui.features.camera.backend;
 import imlui.features.camera.cameras;
+import imlui.features.recording.platform_encoder;
 import imlui.features.recording.recorder;
 import imlui.features.recording.whole_mp4;
 import imlui.lua.errors;
@@ -28,6 +29,9 @@ class RecordingTroubleTest : public ::testing::Test {
 protected:
     void SetUp() override {
         if (const std::string why = recorderUnsupported(); !why.empty()) GTEST_SKIP() << why;
+        show();
+    }
+    void show() {
         m_cameras.plug({.id = "a", .formats = {{.width = 320, .height = 240, .frameRate = 30}}});
         m_h.types().registerSingleton("trouble", m_trouble);
         run("c = Camera { width = 160 }; root = Column { c }");
@@ -67,6 +71,18 @@ protected:
     imlui::testing::HeadlessFrame m_h{{.width = 400, .height = 300, .builtins = true, .checkProps = true}};
 };
 
+/// On every system, whose own encoder is left out where it has one.
+class RecordingTroubleWithoutEncoderTest : public RecordingTroubleTest {
+protected:
+    void SetUp() override {
+        if (recorderUnsupported().empty())
+            setEncoderMaker([](PlatformEncoderOptions) -> MadeEncoder {
+                return std::unexpected{std::string{"there is no encoder"}};
+            });
+        show();
+    }
+};
+
 } // namespace
 
 TEST_F(RecordingTroubleTest, AfterTheFirstPicturesThereIsAFileWithThem) {
@@ -104,4 +120,17 @@ TEST_F(RecordingTroubleTest, TheLastOneMadeCountsAndItsEndIsTheEnd) {
     run("c:stopRecording()");
     ASSERT_TRUE(until("r or failed"));
     run("assert(not failed, failed); assert(r.ended == 'stopped' and r.message == '')");
+}
+
+TEST_F(RecordingTroubleWithoutEncoderTest, ARecordingSaysWhatIsMissing) {
+    const std::string why = recorderUnsupported();
+    for (const bool broken : {false, true}) {
+        SCOPED_TRACE(broken);
+        m_trouble->setEncoderBroken(broken);
+        m_trouble->setDiskFull(broken);
+        record();
+        ASSERT_TRUE(until("r or failed"));
+        run(std::format("assert(failed == [[Camera:record: {}]], failed); assert(not c.recording)", why));
+        EXPECT_TRUE(std::filesystem::is_empty(m_dir.path()));
+    }
 }

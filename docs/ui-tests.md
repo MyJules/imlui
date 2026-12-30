@@ -336,7 +336,7 @@ file that plays, with all that was recorded (a real encoder that fails takes up 
 begins meanwhile, or that has no picture yet (wait for `camera.recordedTime > 0`), leaves none. A GPU's encoder isn't replaced
 by the one in software here, as a real one that fails in the first second is: the recording always fails. The real disk's
 free space isn't looked at while there is a `RecordingTrouble`. On a system without an encoder (Linux without
-FFmpeg) every `record()` fails, as in the app. In a browser it does nothing: the browser records there.
+FFmpeg) `RecordingTrouble` changes nothing: every `record()` fails and says what is missing, as in the app. In a browser it does nothing: the browser records there.
 
 The library `imlui::testing` exists whichever way imlui is added: with `add_subdirectory` or `FetchContent` (as a
 subproject it is built only when a target links it), and from an installed imlui (`find_package`), which ships it with

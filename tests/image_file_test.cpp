@@ -188,6 +188,29 @@ protected:
 
 } // namespace
 
+/// SDL takes a content:// address the app may not open for the file with descriptor 0, and closes that
+/// (docs/architecture.md): imlui has none of the functions that open one so.
+/// tests/features/video/content_address_test.cpp tries it, on Android.
+TEST(FileAddress, OnlyContentFileOpensAContentAddress) {
+    int files = 0;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator{std::filesystem::path{IMLUI_DOCS_DIR} / ".." / "src"}) {
+        const auto ending = entry.path().extension();
+        if (ending != ".cpp" && ending != ".cppm") continue;
+        ++files;
+        std::ifstream in{entry.path()};
+        int number = 0;
+        for (std::string line; std::getline(in, line);) {
+            ++number;
+            const std::string code = line.substr(0, line.find("//"));
+            for (const char* opener : {"SDL_IOFromFile", "SDL_LoadFile", "SDL_SaveFile", "SDL_AsyncIOFromFile"})
+                EXPECT_FALSE(code.contains(opener))
+                    << entry.path() << ":" << number << ": platform::ContentFile instead";
+        }
+    }
+    EXPECT_GT(files, 100);
+}
+
 TEST(FileAddress, IsToldFromAResourceName) {
     using namespace platform;
     for (const std::string_view path : {"/home/me/a.jpg", "C:/a.jpg", "c:\\a b.jpg", "\\\\server\\share\\a.jpg"}) {

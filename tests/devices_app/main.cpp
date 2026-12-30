@@ -18,16 +18,12 @@ namespace {
 class RecordingFiles final : public imlui::ScriptObject {
 public:
     static void declare(imlui::TypeBuilder<RecordingFiles>& type) {
-        type.method("canRecord", &RecordingFiles::canRecord)
+        type.method("cannotRecord", &RecordingFiles::cannotRecord)
             .method("exists", &RecordingFiles::exists, {"path"})
             .method("lengthOfMp4", &RecordingFiles::lengthOfMp4, {"path"});
     }
 
-    [[nodiscard]] bool canRecord() const {
-        const std::string why = imlui::recording::recorderUnsupported();
-        if (!why.empty()) std::println("no recordings are tested: {}", why);
-        return why.empty();
-    }
+    [[nodiscard]] std::string cannotRecord() const { return imlui::recording::recorderUnsupported(); }
     [[nodiscard]] bool exists(const std::string& path) const { return std::filesystem::exists(fromUtf8(path)); }
     [[nodiscard]] double lengthOfMp4(const std::string& path) const {
         return imlui::recording::lengthOfMp4(fromUtf8(path)).value_or(0);
