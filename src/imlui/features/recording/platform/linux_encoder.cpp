@@ -424,6 +424,8 @@ public:
     std::expected<void, std::string> picture(const video::Frame& picture) override;
     std::expected<void, std::string> sound(std::span<const std::int16_t> samples) override;
     std::expected<void, std::string> finish(double duration) override;
+    std::expected<void, std::string> rescue() override;
+    [[nodiscard]] bool onGpu() const override { return m_onGpu; }
 
 private:
     /// Has m_pictures be the first of the ways that works.
@@ -445,6 +447,12 @@ private:
     EncoderPlan m_plan;
     FormatContext* m_format = nullptr;
     PictureEncoder m_pictures;
+    bool m_onGpu = false;
+    int m_count = 0; ///< the pictures that came
+    // What failed, which rescue() leaves alone.
+    bool m_picturesFailed = false;
+    bool m_soundFailed = false;
+    bool m_going = false; ///< the file has its header and is without its index
     AvStream* m_video = nullptr;
     Owned<AvPacket> m_held; ///< the pictures' last
     Owned<CodecContext> m_soundCodec;
@@ -475,6 +483,7 @@ std::expected<void, std::string> LinuxEncoder::openPictures() {
         if (!way.gpu && !problems.empty()) log::info("recording: not encoded on the GPU: {}", problems);
         log::info("recording: {} x {}, {} kbit/s, encoded by {} ({})", m_plan.width, m_plan.height,
                   m_plan.videoBits / 1000, way.gpu ? "the GPU" : "software", nameOfWay(way));
+        m_onGpu = way.gpu.has_value();
         if (video::gpuSeam().decided) video::gpuSeam().decided(way.gpu.has_value(), nameOfWay(way));
         return {};
     }
@@ -558,6 +567,7 @@ std::expected<void, std::string> LinuxEncoder::open(const EncoderPlan& plan) {
     // time at the end, minutes of a long one, while the app may be about to close.
     if (result >= 0) result = writer().writeHeader(m_format, nullptr);
     if (result < 0) return cannot(what, result);
+    m_going = true;
     return {};
 }
 
@@ -579,15 +589,19 @@ int LinuxEncoder::takePictures() {
     for (;;) {
         Owned<AvPacket> packet{av.allocPacket()};
         if (!packet) return -ENOMEM;
-        if (const int result = m_pictures.receive(packet.get()); result < 0)
-            return result == again || result == endOfFile ? 0 : result;
+        if (const int result = m_pictures.receive(packet.get()); result < 0) {
+            m_picturesFailed = result != again && result != endOfFile;
+            return m_picturesFailed ? result : 0;
+        }
         if (const int result = writeHeld(field<std::int64_t>(packet.get(), av_packet::time)); result < 0) return result;
         m_held = std::move(packet);
     }
 }
 
 std::expected<void, std::string> LinuxEncoder::picture(const video::Frame& picture) {
-    int result = m_pictures.send(picture, std::llround(picture.time * pictureTicks.denominator));
+    const bool broken = m_options.breaksAt > 0 && ++m_count >= m_options.breaksAt;
+    int result = broken ? -EIO : m_pictures.send(picture, std::llround(picture.time * pictureTicks.denominator));
+    m_picturesFailed = result < 0;
     if (result >= 0) result = takePictures();
     if (result < 0) return cannot("a picture can't be written", result);
     return {};
@@ -635,8 +649,10 @@ std::expected<void, std::string> LinuxEncoder::sound(std::span<const std::int16_
     const auto channels = static_cast<std::size_t>(m_plan.channels);
     std::size_t done = 0;
     for (; m_samples.size() / channels - done >= packetSamples; done += packetSamples)
-        if (const int result = encodeSound(done, packetSamples); result < 0)
+        if (const int result = encodeSound(done, packetSamples); result < 0) {
+            m_soundFailed = true;
             return cannot("the sound can't be written", result);
+        }
     m_samples.erase(m_samples.begin(), m_samples.begin() + static_cast<std::ptrdiff_t>(done * channels));
     return {};
 }
@@ -650,7 +666,37 @@ std::expected<void, std::string> LinuxEncoder::finish(double duration) {
         if (result >= 0) result = writer().sendFrame(m_soundCodec.get(), nullptr);
         if (result >= 0) result = takeSound();
     }
-    if (result >= 0) result = writer().writeTrailer(m_format);
+    if (result >= 0) {
+        m_going = false;
+        result = writer().writeTrailer(m_format);
+        if (const int closed = closeFile(); result >= 0) result = closed;
+    }
+    if (result < 0) return cannot("the file can't be finished", result);
+    return {};
+}
+
+std::expected<void, std::string> LinuxEncoder::rescue() {
+    constexpr std::string_view what = "the file can't be finished";
+    if (!m_going) return std::unexpected{std::string{what}};
+    // What the encoders that work still hold. An error here is the file's, whose trailer has it too, or no news.
+    if (!m_picturesFailed) {
+        (void)m_pictures.end();
+        (void)takePictures();
+    }
+    if (m_soundCodec && !m_soundFailed) {
+        if (!m_samples.empty()) (void)encodeSound(0, m_samples.size() / static_cast<std::size_t>(m_plan.channels));
+        (void)writer().sendFrame(m_soundCodec.get(), nullptr);
+        (void)takeSound();
+    }
+    // The last picture stands while there is sound.
+    if (m_held) {
+        const auto last = static_cast<double>(field<std::int64_t>(m_held.get(), av_packet::time));
+        const double step = pictureTicks.denominator / m_plan.frameRate;
+        const double sound = static_cast<double>(m_soundFrames) / audio::mixRate * pictureTicks.denominator;
+        (void)writeHeld(std::llround(std::max(last + step, sound)));
+    }
+    m_going = false;
+    int result = writer().writeTrailer(m_format);
     if (const int closed = closeFile(); result >= 0) result = closed;
     if (result < 0) return cannot("the file can't be finished", result);
     return {};

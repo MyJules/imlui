@@ -81,9 +81,13 @@ addToLibrary({
             recorder.onstart = () => { recording.going = true; };
             const stopped = new Promise((resolve) => {
                 recorder.onstop = resolve;
+                // What was recorded until then still comes, and then it stops.
                 recorder.onerror = ({ error }) => {
                     problem = error ?? new Error('the browser can\'t record it');
-                    resolve();
+                    if (recording.cancelled) return resolve();
+                    _imlui_web_recording_broke(recording.number, stringToNewUTF8(problem.message));
+                    imluiRecording.end(recording);
+                    setTimeout(resolve, 1000);
                 };
             });
             recording.began = performance.now();
@@ -91,14 +95,13 @@ addToLibrary({
             await stopped;
             recording.lasted ||= imluiRecording.time(recording);
             // It stops by itself when the camera's track ends, a moment before the app knows why.
-            for (let i = 0; i < 20 && !signal.aborted && !problem; ++i)
+            for (let i = 0; i < 20 && !signal.aborted; ++i)
                 await new Promise((resolve) => setTimeout(resolve, 50));
             if (recording.cancelled) return;
-            if (problem) throw problem;
 
             const [type] = recorder.mimeType.split(';');
             const file = new Blob(pieces, { type });
-            if (!file.size) throw new Error('');
+            if (!file.size) throw problem ?? new Error('');
             // A browser that had no room for a piece says so when it is read.
             await file.slice(-1).arrayBuffer().catch(() => { throw new Error('the browser has no room for it'); });
             const format = type.split('/')[1];
@@ -108,6 +111,7 @@ addToLibrary({
             const { duration, width, height } = await imluiRecording.look(link.href);
             setTimeout(() => URL.revokeObjectURL(link.href), 60000); // the download starts after click() returned
             if (recording.cancelled) return;
+            if (problem && !width) throw problem; // no player shows anything of it
             link.click();
             _imlui_web_recording_finished(recording.number, stringToNewUTF8(link.download), stringToNewUTF8(format),
                 // Not in the file where it was written in pieces as a WebM.
@@ -145,7 +149,7 @@ addToLibrary({
         },
     },
     $imluiRecording__deps: ['$imluiCamera', '$imluiSoundStreams', '$stringToNewUTF8', 'imlui_web_recording_resized',
-        'imlui_web_recording_finished', 'imlui_web_recording_failed'],
+        'imlui_web_recording_broke', 'imlui_web_recording_finished', 'imlui_web_recording_failed'],
 
     imlui_web_recording_unsupported__deps: ['$imluiRecording', '$stringToNewUTF8'],
     imlui_web_recording_unsupported: () => stringToNewUTF8(

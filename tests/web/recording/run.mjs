@@ -368,14 +368,29 @@ const checks = {
         await page.run('delete MediaRecorder.isTypeSupported, 0');
     },
 
-    async 'what goes wrong in the browser is told, and there is no download'() {
+    async 'an encoder that fails: failed, with what was recorded'() {
+        const gaveUp = `recorders.at(-1).recorder.dispatchEvent(
+            Object.assign(new Event('error'), { error: new DOMException('the encoder gave up') })), 0`;
+        for (const options of ['nil', '{ mirrored = false, microphone = "default" }']) {
+            await recordFor(1.5, options);
+            await page.run(gaveUp);
+            const { told, file } = await checkedFile();
+            assert.deepEqual([told.ended, told.message], ['failed', 'the encoder gave up']);
+            assert.ok(told.duration > 1 && file.duration > 1);
+            assert.equal(await lua('return c.status .. tostring(c.recording)'), 'runningfalse');
+        }
         const count = await downloads();
+        await page.run('window.SomeBlob = Blob, window.Blob = function() { return new SomeBlob(); }, 0'); // nothing came
         await recordFor(1.5);
-        await page.run(`recorders.at(-1).recorder.dispatchEvent(
-            Object.assign(new Event('error'), { error: new DOMException('the encoder gave up') })), 0`);
+        await page.run(gaveUp);
         await until('failed');
+        await page.run('window.Blob = SomeBlob, 0');
         assert.equal(await lua('return failed'), 'Camera:record: the encoder gave up');
-        await until('not c.recording');
+        assert.equal(await downloads(), count);
+    },
+
+    async 'without room in the browser there is no download, which is told'() {
+        const count = await downloads();
         await recordFor(1.5);
         await page.run(`window.kept = Blob.prototype.arrayBuffer,
                         Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotReadableError')), 0`);

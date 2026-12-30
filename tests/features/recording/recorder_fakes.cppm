@@ -7,6 +7,7 @@ import std;
 import imlui.features.audio.capture;
 import imlui.features.audio.mix_format;
 import imlui.features.recording.encoder;
+import imlui.features.recording.platform_encoder;
 import imlui.features.recording.recorder;
 import imlui.features.video.frame;
 
@@ -25,6 +26,8 @@ public:
         double leastAhead = 0;             ///< the sound before the pictures' time, the least and the most (seconds)
         double mostAhead = 0;
         double duration = -1; ///< finish()'s; it wasn't called
+        bool rescued = false;
+        bool gpu = false;
         bool closed = false;
         std::string wrong{}; ///< against what Encoder promises
     };
@@ -34,6 +37,11 @@ public:
         std::string failsAtPicture{};
         std::string failsAtSound{};
         std::string failsToFinish{};
+        std::size_t failsAfter = 0; ///< pictures that go well before failsAtPicture
+        bool gpu = false;           ///< the encoders are the GPU's, but where software is asked for
+        bool softwareWorks = false; ///< and only those fail
+        std::string cannotRescue{};
+        bool rescuesHalf = false;                ///< the file isn't whole then, which nobody says
         std::chrono::milliseconds opens{0};      ///< open() takes this long
         std::chrono::milliseconds perPicture{0}; ///< and each picture
         bool stuck = false;                      ///< a picture() that comes doesn't end until it is false
@@ -85,9 +93,27 @@ module :private;
 
 namespace imlui::test {
 
+/// An MP4 with nothing but its length (seconds), in its index' header.
+std::string emptyMp4(double length) {
+    std::string bytes;
+    const auto number = [&bytes](std::uint32_t value) {
+        for (int shift = 24; shift >= 0; shift -= 8)
+            bytes += static_cast<char>(value >> shift & 0xFFU);
+    };
+    constexpr std::uint32_t header = 8;
+    constexpr std::uint32_t contents = 20;
+    number(header + header + contents);
+    bytes += "moov";
+    number(header + contents);
+    bytes += "mvhd";
+    for (const std::uint32_t value : {0U, 0U, 0U, 1000U, static_cast<std::uint32_t>(std::lround(length * 1000))})
+        number(value);
+    return bytes;
+}
+
 class FakeEncoder final : public recording::Encoder {
 public:
-    explicit FakeEncoder(std::shared_ptr<FakeEncoders> all) : m_all{std::move(all)} {}
+    FakeEncoder(std::shared_ptr<FakeEncoders> all, bool gpu) : m_all{std::move(all)}, m_gpu{gpu} {}
     ~FakeEncoder() override {
         m_file.close();
         if (m_opened) own([](FakeEncoders::Got& g) { g.closed = true; });
@@ -97,12 +123,13 @@ public:
         const FakeEncoders::Manner how = manner();
         std::this_thread::sleep_for(how.opens);
         m_index = m_all->with([&](FakeEncoders& e) {
-            e.got.push_back({.plan = plan});
+            e.got.push_back({.plan = plan, .gpu = m_gpu});
             return e.got.size() - 1;
         });
         m_opened = true;
         m_channels = plan.channels;
         if (!how.failsToOpen.empty()) return std::unexpected{how.failsToOpen};
+        m_path = plan.path;
         m_file.open(plan.path, std::ios::binary);
         if (!m_file) return std::unexpected{std::string{"no such folder"}};
         m_file << "pictures";
@@ -113,7 +140,7 @@ public:
         std::this_thread::sleep_for(how.perPicture);
         for (; how.stuck; how = manner())
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
-        if (!how.failsAtPicture.empty()) return std::unexpected{how.failsAtPicture};
+        if (!how.failsAtPicture.empty() && m_pictures++ >= how.failsAfter) return std::unexpected{how.failsAtPicture};
         own([&](FakeEncoders::Got& g) {
             if (picture.layout != video::PixelLayout::Nv12 || picture.width != g.plan.width ||
                 picture.height != g.plan.height || picture.color != g.plan.color)
@@ -147,13 +174,30 @@ public:
         m_file << " finished";
         return {};
     }
+    std::expected<void, std::string> rescue() override {
+        const FakeEncoders::Manner how = manner();
+        if (!how.cannotRescue.empty()) return std::unexpected{how.cannotRescue};
+        double until = 0;
+        own([&](FakeEncoders::Got& g) {
+            if (g.times.empty() || g.rescued) g.wrong += "a rescue of nothing, or a second; ";
+            g.rescued = true;
+            until = g.times.back() + 1 / g.plan.frameRate;
+        });
+        m_file.close();
+        std::ofstream{m_path, std::ios::binary} << (how.rescuesHalf ? "half" : emptyMp4(until));
+        return {};
+    }
+    [[nodiscard]] bool onGpu() const override { return m_gpu; }
     [[nodiscard]] bool full() const override {
         return m_all->with([&](const FakeEncoders& e) { return e.got[m_index].times.size() >= e.manner.fullAfter; });
     }
 
 private:
     [[nodiscard]] FakeEncoders::Manner manner() const {
-        return m_all->with([](const FakeEncoders& e) { return e.manner; });
+        FakeEncoders::Manner how = m_all->with([](const FakeEncoders& e) { return e.manner; });
+        if (how.softwareWorks && !m_gpu)
+            how.failsToOpen = how.failsAtPicture = how.failsAtSound = how.failsToFinish = "";
+        return how;
     }
     void own(const std::function<void(FakeEncoders::Got&)>& f) {
         m_all->with([&](FakeEncoders& e) { f(e.got[m_index]); });
@@ -166,17 +210,21 @@ private:
     }
 
     std::shared_ptr<FakeEncoders> m_all;
+    bool m_gpu;
+    std::size_t m_pictures = 0;
     std::size_t m_index = 0;
     bool m_opened = false;
     int m_channels = 0;
+    std::filesystem::path m_path;
     std::ofstream m_file;
 };
 
 void FakeEncoders::use(const std::shared_ptr<FakeEncoders>& encoders) {
-    recording::setEncoderMaker([encoders]() -> recording::MadeEncoder {
+    recording::setEncoderMaker([encoders](recording::PlatformEncoderOptions options) -> recording::MadeEncoder {
         if (const std::string none = encoders->with([](const FakeEncoders& e) { return e.manner.none; }); !none.empty())
             return std::unexpected{none};
-        return std::make_unique<FakeEncoder>(encoders);
+        return std::make_unique<FakeEncoder>(
+            encoders, options.gpu && encoders->with([](const FakeEncoders& e) { return e.manner.gpu; }));
     });
 }
 

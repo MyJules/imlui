@@ -7,6 +7,9 @@
 // The writer keeps its own queue, and holds a call up when its encoder is behind: that is what the recorder goes by
 // (imlui.features.recording.recorder). It also holds one up when a stream is far ahead of the other, which the recorder
 // doesn't let happen.
+//
+// After an encoder's error the writer refuses everything, its Finalize() too, but its file isn't touched by that: the
+// media sink behind it is asked to finish by itself, and has what was encoded until then (rescue()).
 module;
 
 #define WIN32_LEAN_AND_MEAN
@@ -40,6 +43,8 @@ constexpr double encoderTicks = 1e7;
 /// A key frame this often (seconds): what a seek in the file goes to.
 constexpr double keyFrameEvery = 2;
 constexpr UINT32 bitsOfSample = 16;
+/// A file that isn't closed after this long is given up.
+constexpr std::chrono::seconds closedAfter{8};
 /// CODECAPI_AVEncMPVDefaultBPictureCount, which its header has only as a __uuidof.
 constexpr GUID betweenPictures{0x8d390aac, 0xdc5c, 0x4200, {0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2}};
 
@@ -72,6 +77,7 @@ std::unexpected<std::string> cannot(std::string_view what, HRESULT hr) {
     switch (hr) {
     case MF_E_TOPO_CODEC_NOT_FOUND: return std::unexpected{std::format("{}: Windows has no encoder for it", what)};
     case MF_E_INVALIDMEDIATYPE: return std::unexpected{std::format("{}: no encoder takes its size", what)};
+    case MF_E_SINK_NO_SAMPLES_PROCESSED: return std::unexpected{std::format("{}: nothing is in it yet", what)};
     default: break;
     }
     if (hr == HRESULT_FROM_WIN32(ERROR_DISK_FULL) || hr == HRESULT_FROM_WIN32(ERROR_HANDLE_DISK_FULL) ||
@@ -112,6 +118,40 @@ UINT32 rotationOf(video::Rotation rotation) {
     return MFVideoRotationFormat_0;
 }
 
+/// Hears that a file is closed, on a thread of Media Foundation's.
+class FileClosed final : public IMFAsyncCallback {
+public:
+    STDMETHODIMP QueryInterface(REFIID id, void** out) override {
+        if (!out) return E_POINTER;
+        *out = id == IID_IUnknown || id == IID_IMFAsyncCallback ? this : nullptr;
+        if (!*out) return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++m_references; }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG left = --m_references;
+        if (left == 0) delete this;
+        return left;
+    }
+    STDMETHODIMP GetParameters(DWORD*, DWORD*) override { return E_NOTIMPL; }
+    STDMETHODIMP Invoke(IMFAsyncResult* result) override {
+        m_result = result;
+        m_closed.release();
+        return S_OK;
+    }
+    /// Null: it isn't after `most`.
+    [[nodiscard]] IMFAsyncResult* wait(std::chrono::seconds most) {
+        return m_closed.try_acquire_for(most) ? m_result.Get() : nullptr;
+    }
+
+private:
+    ~FileClosed() = default;
+    std::atomic<ULONG> m_references = 1;
+    std::binary_semaphore m_closed{0};
+    ComPtr<IMFAsyncResult> m_result;
+};
+
 class WindowsEncoder final : public Encoder {
 public:
     explicit WindowsEncoder(PlatformEncoderOptions options) : m_options{options} {}
@@ -120,12 +160,16 @@ public:
     std::expected<void, std::string> picture(const video::Frame& picture) override;
     std::expected<void, std::string> sound(std::span<const std::int16_t> samples) override;
     std::expected<void, std::string> finish(double duration) override;
+    std::expected<void, std::string> rescue() override;
+    [[nodiscard]] bool onGpu() const override { return m_onGpu; }
 
 private:
     [[nodiscard]] HRESULT openWith(bool gpu);
     [[nodiscard]] HRESULT addVideo();
     [[nodiscard]] HRESULT addSound();
-    /// What makes the pictures, for the log.
+    /// What makes the pictures; null: it isn't said.
+    [[nodiscard]] ComPtr<IMFTransform> pictureEncoder();
+    /// Its name, for the log; sets m_onGpu.
     [[nodiscard]] std::string encoderName();
     /// A sample with `bytes` that `fill` writes.
     template <class Fill>
@@ -135,12 +179,15 @@ private:
     PlatformEncoderOptions m_options;
     EncoderPlan m_plan;
     ComPtr<IMFSinkWriter> m_writer;
+    ComPtr<IMFFinalizableMediaSink> m_file; ///< the writer's, for rescue()
     DWORD m_video = 0;
     DWORD m_sound = 0;
     std::int64_t m_soundFrames = 0;
     /// The last picture, whose duration the next one tells.
     std::vector<std::uint8_t> m_picture;
     double m_pictureTime = 0;
+    int m_pictures = 0;
+    bool m_onGpu = false;
 };
 
 HRESULT WindowsEncoder::addVideo() {
@@ -219,6 +266,7 @@ HRESULT WindowsEncoder::addSound() {
 }
 
 HRESULT WindowsEncoder::openWith(bool gpu) {
+    m_file.Reset();
     m_writer.Reset();
     ComPtr<IMFAttributes> how;
     HRESULT hr = writerFunctions().createAttributes(&how, 2);
@@ -235,27 +283,32 @@ HRESULT WindowsEncoder::openWith(bool gpu) {
     return hr;
 }
 
-std::string WindowsEncoder::encoderName() {
+ComPtr<IMFTransform> WindowsEncoder::pictureEncoder() {
     ComPtr<IMFSinkWriterEx> writer;
     if (FAILED(m_writer->QueryInterface(IID_IMFSinkWriterEx, reinterpret_cast<void**>(writer.GetAddressOf()))))
-        return "an encoder";
+        return nullptr;
     for (DWORD i = 0;; ++i) {
         GUID category{};
         ComPtr<IMFTransform> transform;
-        if (FAILED(writer->GetTransformForStream(m_video, i, &category, &transform))) return "an encoder";
-        if (category != MFT_CATEGORY_VIDEO_ENCODER) continue;
-        ComPtr<IMFAttributes> about;
-        UINT32 length = 0;
-        if (FAILED(transform->GetAttributes(&about)) || !about ||
-            FAILED(about->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length)))
-            return "software";
-        std::array<WCHAR, 128> name{}; // the driver's, in ASCII
-        if (FAILED(about->GetString(MFT_FRIENDLY_NAME_Attribute, name.data(), name.size(), nullptr))) return "the GPU";
-        std::string said = "the GPU (";
-        for (const WCHAR c : name)
-            if (c != 0) said += c < 128 ? static_cast<char>(c) : '?';
-        return said + ")";
+        if (FAILED(writer->GetTransformForStream(m_video, i, &category, &transform))) return nullptr;
+        if (category == MFT_CATEGORY_VIDEO_ENCODER) return transform;
     }
+}
+
+std::string WindowsEncoder::encoderName() {
+    const ComPtr<IMFTransform> encoder = pictureEncoder();
+    if (!encoder) return "an encoder";
+    ComPtr<IMFAttributes> about;
+    UINT32 length = 0;
+    m_onGpu = SUCCEEDED(encoder->GetAttributes(&about)) && about &&
+              SUCCEEDED(about->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length));
+    if (!m_onGpu) return "software";
+    std::array<WCHAR, 128> name{}; // the driver's, in ASCII
+    if (FAILED(about->GetString(MFT_FRIENDLY_NAME_Attribute, name.data(), name.size(), nullptr))) return "the GPU";
+    std::string said = "the GPU (";
+    for (const WCHAR c : name)
+        if (c != 0) said += c < 128 ? static_cast<char>(c) : '?';
+    return said + ")";
 }
 
 std::expected<void, std::string> WindowsEncoder::open(const EncoderPlan& plan) {
@@ -271,6 +324,9 @@ std::expected<void, std::string> WindowsEncoder::open(const EncoderPlan& plan) {
                       static_cast<unsigned long>(gpu));
     }
     if (FAILED(hr)) return cannot("the file can't be written", hr);
+    // Asked for now: a writer that failed gives nothing more. Without it (it isn't an error) there is no rescue().
+    (void)m_writer->GetServiceForStream(static_cast<DWORD>(MF_SINK_WRITER_MEDIASINK), GUID_NULL,
+                                        IID_IMFFinalizableMediaSink, reinterpret_cast<void**>(m_file.GetAddressOf()));
     m_picture.resize(static_cast<std::size_t>(plan.width) * static_cast<std::size_t>(plan.height) * 3 / 2);
     log::info("recording: {} x {}, {} kbit/s, encoded by {}", plan.width, plan.height, plan.videoBits / 1000,
               encoderName());
@@ -301,6 +357,8 @@ HRESULT WindowsEncoder::writePicture(double until) {
 }
 
 std::expected<void, std::string> WindowsEncoder::picture(const video::Frame& picture) {
+    if (++m_pictures == m_options.breaksAt)
+        if (const ComPtr<IMFTransform> encoder = pictureEncoder()) (void)encoder->SetInputType(0, nullptr, 0);
     if (picture.time > m_pictureTime)
         if (const HRESULT hr = writePicture(picture.time); FAILED(hr)) return cannot("a picture can't be written", hr);
     const auto width = static_cast<std::size_t>(m_plan.width);
@@ -327,6 +385,18 @@ std::expected<void, std::string> WindowsEncoder::finish(double duration) {
     HRESULT hr = writePicture(duration);
     if (SUCCEEDED(hr)) hr = m_writer->Finalize();
     if (FAILED(hr)) return cannot("the file can't be finished", hr);
+    return {};
+}
+
+std::expected<void, std::string> WindowsEncoder::rescue() {
+    constexpr std::string_view what = "the file can't be finished";
+    if (!m_file) return cannot(what, E_NOINTERFACE);
+    ComPtr<FileClosed> closed;
+    closed.Attach(new FileClosed);
+    if (const HRESULT hr = m_file->BeginFinalize(closed.Get(), nullptr); FAILED(hr)) return cannot(what, hr);
+    IMFAsyncResult* const result = closed->wait(closedAfter);
+    if (!result) return cannot(what, HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+    if (const HRESULT hr = m_file->EndFinalize(result); FAILED(hr)) return cannot(what, hr);
     return {};
 }
 

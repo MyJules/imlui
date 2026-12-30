@@ -11,6 +11,7 @@ import imlui.features.camera.raw_picture;
 import imlui.features.camera.recording;
 import imlui.features.recording.platform_encoder;
 import imlui.features.recording.recorder;
+import imlui.features.recording.whole_mp4;
 import imlui.features.video.convert;
 import imlui.features.video.decoder;
 import imlui.features.video.frame;
@@ -49,7 +50,11 @@ class PlatformEncoderTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
         if (const auto made = platformEncoder({.gpu = GetParam()}); !made) GTEST_SKIP() << made.error();
-        setEncoderMaker([gpu = GetParam()] { return platformEncoder({.gpu = gpu}); });
+        setEncoderMaker([this](PlatformEncoderOptions options) {
+            options.gpu = options.gpu && GetParam();
+            options.breaksAt = m_breaksAt.exchange(0);
+            return platformEncoder(options);
+        });
     }
     void TearDown() override {
         m_recording.reset();
@@ -72,6 +77,7 @@ protected:
         video::Rotation rotation = video::Rotation::None;
         bool mirrored = false;
         double bits = 0;
+        bool noise = false; ///< which makes a large file
     };
 
     [[nodiscard]] std::string path() const {
@@ -101,7 +107,9 @@ protected:
 
         constexpr double clock = 7000;
         double begun = -1; // the time of the first one in the file, as near as time() tells it
+        double before = 0; // time(), as it was looked at last
         int heard = 0;     // blocks
+        std::mt19937 random{1};
         for (int i = 0; i < 100000 && m_recording->going(); ++i) {
             const double time = i / encodedRate;
             const double at = begun < 0 ? -1 : time - begun;
@@ -122,6 +130,9 @@ protected:
                     bytes[p] = on ? 220 : 30;
                     bytes[p + 1] = 128;
                 }
+            if (scene.noise)
+                for (std::uint8_t& byte : bytes)
+                    byte = static_cast<std::uint8_t>(100 + random() % 40);
             auto frame = frameOf({.time = time,
                                   .width = scene.width,
                                   .height = scene.height,
@@ -133,8 +144,10 @@ protected:
             (void)m_tap->frame(*frame, clock + time);
             // As fast as the encoder: none is to be left out here.
             for (int wait = 0; wait < (begun < 0 ? 20 : 5000) && m_recording->going(); ++wait) {
-                if (begun < 0 && m_recording->time() > 0) begun = time - m_recording->time();
-                if (begun >= 0 && m_recording->time() > time - begun - 1.5 / encodedRate) break;
+                const double in = m_recording->time();
+                if (in < std::exchange(before, in)) begun = -1; // another encoder began it anew
+                if (begun < 0 && in > 0) begun = time - in;
+                if (begun >= 0 && in > time - begun - 1.5 / encodedRate) break;
                 std::this_thread::sleep_for(std::chrono::milliseconds{1});
             }
         }
@@ -209,6 +222,7 @@ protected:
     std::shared_ptr<FrameTap> m_tap;
     std::mutex m_mutex;
     std::optional<Outcome> m_made;
+    std::atomic<int> m_breaksAt = 0; ///< the next encoder's
 };
 
 INSTANTIATE_TEST_SUITE_P(By, PlatformEncoderTest, ::testing::Bool(),
@@ -289,6 +303,146 @@ TEST_P(PlatformEncoderTest, ASilentMicrophoneHoldsNothingUp) {
     if (HasFatalFailure()) return;
     EXPECT_NEAR(static_cast<double>(w.times.size()), (*made)->duration * encodedRate, 1);
     EXPECT_NEAR(static_cast<double>(w.sound.size()) / 48000, (*made)->duration, 0.05);
+}
+
+/// The system's own encoder with its types taken away, stopped, or as if it had said so (PlatformEncoderOptions).
+TEST_P(PlatformEncoderTest, WhatWasRecordedBeforeTheEncoderBrokeIsAFile) {
+    constexpr int breaksAt = 90;
+    for (const bool sound : {true, false}) {
+        SCOPED_TRACE(sound);
+        test::LogCapture log;
+        std::optional<Outcome> made;
+        m_made.reset();
+        m_breaksAt = breaksAt;
+        record({.seconds = 8, .click = 1, .sound = sound}, made);
+        std::println("{}", log.take());
+        if (HasFatalFailure()) return;
+        ASSERT_TRUE(*made) << made->error();
+        Watched w;
+        watch(w);
+        if (HasFatalFailure()) return;
+        std::println("{} pictures, the last at {:.4f}, {:.4f} s said, {:.4f} s in the file, sound {:.4f} s: {}",
+                     w.times.size(), w.times.empty() ? 0 : w.times.back(), (*made)->duration, w.info.duration,
+                     static_cast<double>(w.sound.size()) / 48000, (*made)->message);
+        EXPECT_EQ((*made)->ended, EndedBy::Failed);
+        EXPECT_NE((*made)->message, "");
+        EXPECT_NEAR((*made)->duration, w.info.duration, 0.05);
+        // But for what the encoder still held, which is more in software.
+        EXPECT_LT(w.times.size(), std::size_t{breaksAt});
+        EXPECT_GT(w.times.size(), std::size_t{breaksAt / 2});
+        for (std::size_t i = 1; i < w.times.size(); ++i)
+            EXPECT_NEAR(w.times[i] - w.times[i - 1], 1 / encodedRate, 0.002) << i;
+        const auto seen = std::ranges::find_if(w.brightness, [](int b) { return b > 128; }) - w.brightness.begin();
+        ASSERT_LT(static_cast<std::size_t>(seen), w.times.size());
+        const double seenAt = w.times[static_cast<std::size_t>(seen)];
+        EXPECT_NEAR(seenAt, 1, 0.05);
+        EXPECT_EQ(w.info.hasAudio, sound);
+        if (sound) {
+            const auto heard =
+                std::ranges::find_if(w.sound, [](float s) { return std::abs(s) > 0.1F; }) - w.sound.begin();
+            EXPECT_NEAR(w.soundFrom + static_cast<double>(heard) / 48000, seenAt, 0.025);
+        }
+        EXPECT_FALSE(std::filesystem::exists(m_dir.path() / "recorded.mp4.partial"));
+        waitForRecordings(std::chrono::seconds{5});
+    }
+}
+
+TEST_P(PlatformEncoderTest, AnEncoderThatBreaksAtOnce) {
+    test::LogCapture log;
+    std::optional<Outcome> made;
+    m_breaksAt = 5;
+    record({.seconds = 3}, made);
+    const std::string said = log.take();
+    std::println("{}", said);
+    if (HasFatalFailure()) return;
+    if (!said.contains("encoded by the GPU")) { // there is no other encoder then
+        if (*made) EXPECT_EQ((*made)->ended, EndedBy::Failed);
+        return;
+    }
+    ASSERT_TRUE(*made) << made->error();
+    EXPECT_EQ((*made)->ended, EndedBy::Stopped);
+    EXPECT_EQ((*made)->message, "");
+    EXPECT_TRUE(said.contains("encoded by software")) << said;
+    Watched w;
+    watch(w);
+    if (HasFatalFailure()) return;
+    std::println("{} pictures, {:.4f} s, sound {:.4f} s", w.times.size(), w.info.duration,
+                 static_cast<double>(w.sound.size()) / 48000);
+    EXPECT_NEAR(w.info.duration, (*made)->duration, 0.05);
+    EXPECT_NEAR(static_cast<double>(w.times.size()), (*made)->duration * encodedRate, 2);
+    EXPECT_NEAR(static_cast<double>(w.sound.size()) / 48000, (*made)->duration, 0.05);
+    // It is heard from the start: the sound of its first pictures wasn't gone with the first file.
+    ASSERT_GT(w.sound.size(), 9600u);
+    EXPECT_GT(std::ranges::max(std::span{w.sound}.first(4800)), 0.2F);
+}
+
+/// Without the recorder: at the last picture, which finish() finds out.
+TEST_P(PlatformEncoderTest, AnEncoderThatBreaksAtTheEnd) {
+    constexpr int pictures = 60;
+    const std::filesystem::path file = m_dir.path() / "end.partial";
+    const auto encoder = platformEncoder({.gpu = GetParam(), .breaksAt = pictures}).value();
+    ASSERT_TRUE(encoder->open({.path = file,
+                               .width = encodedWidth,
+                               .height = encodedHeight,
+                               .frameRate = encodedRate,
+                               .videoBits = 1000000,
+                               .channels = 1,
+                               .soundBits = 96000}));
+    const std::vector<std::uint8_t> gray(std::size_t{encodedWidth} * encodedHeight, 128);
+    const std::vector<std::int16_t> sound(1600, 100);
+    std::expected<void, std::string> done;
+    for (int i = 0; i < pictures && done; ++i) {
+        done = encoder->picture({.time = i / encodedRate,
+                                 .width = encodedWidth,
+                                 .height = encodedHeight,
+                                 .planes = {{{gray.data(), encodedWidth}, {gray.data(), encodedWidth}}}});
+        if (done) done = encoder->sound(sound);
+        std::this_thread::sleep_for(std::chrono::milliseconds{20}); // faster than a camera, slower than the encoder
+    }
+    if (done) done = encoder->finish(pictures / encodedRate);
+    ASSERT_FALSE(done);
+    const auto kept = encoder->rescue();
+    if (!kept && kept.error().ends_with("nothing is in it yet"))
+        GTEST_SKIP() << "the machine is too busy: nothing was encoded";
+    ASSERT_TRUE(kept) << kept.error();
+    const std::optional<double> length = lengthOfMp4(file);
+    ASSERT_TRUE(length);
+    std::println("{}: {:.4f} s", done.error(), *length);
+    EXPECT_GT(*length, 1);
+    EXPECT_LT(*length, 2.1);
+}
+
+/// With the temporary folder on a small disk that is there for this (docs/development.md).
+TEST_P(PlatformEncoderTest, AFullDiskEndsItWithAFileThatPlays) {
+    constexpr std::uintmax_t small = 100'000'000;
+    if (std::filesystem::space(m_dir.path()).capacity > small) GTEST_SKIP() << "the temporary folder's disk is large";
+    std::optional<Outcome> made;
+    record({.seconds = 300, .bits = 40e6, .noise = true}, made);
+    if (HasFatalFailure()) return;
+    ASSERT_TRUE(*made) << made->error();
+    EXPECT_EQ((*made)->ended, EndedBy::Failed);
+    EXPECT_EQ((*made)->message, "the disk is full");
+    Watched w;
+    watch(w);
+    if (HasFatalFailure()) return;
+    std::println("{} pictures, {:.4f} s, {} bytes, {} free", w.times.size(), w.info.duration, (*made)->size,
+                 std::filesystem::space(m_dir.path()).available);
+    EXPECT_NEAR(static_cast<double>(w.times.size()), (*made)->duration * encodedRate, 1);
+    waitForRecordings(std::chrono::seconds{5});
+    std::filesystem::remove(m_dir.path() / "recorded.mp4");
+
+    // Filled by others before the recorder saw it: there is no room for the index.
+    setFreeSpace([] { return ~std::uintmax_t{0}; });
+    made.reset();
+    m_made.reset();
+    record({.seconds = 25, .bits = 40e6, .noise = true}, made);
+    setFreeSpace({});
+    if (HasFatalFailure()) return;
+    ASSERT_FALSE(*made);
+    std::println("{}", made->error());
+    EXPECT_TRUE(made->error().contains("the disk is full")) << made->error();
+    waitForRecordings(std::chrono::seconds{5});
+    EXPECT_TRUE(std::filesystem::is_empty(m_dir.path()));
 }
 
 TEST_P(PlatformEncoderTest, StereoAndNoSound) {

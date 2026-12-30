@@ -22,11 +22,11 @@ struct EncoderPlan {
     int soundBits = 0;                                ///< a second
 };
 
-/// Used and destroyed on the recording's thread. After an error nothing but the destructor is called.
+/// Used and destroyed on the recording's thread. After an error nothing but rescue() and the destructor is called.
 class Encoder {
 public:
     Encoder() = default;
-    /// Without a finish() before it: the file is closed as it is, and the recorder removes it.
+    /// Without a finish() or a rescue() before it: the file is closed as it is, and the recorder removes it.
     virtual ~Encoder() = default;
     Encoder(const Encoder&) = delete;
     Encoder& operator=(const Encoder&) = delete;
@@ -42,6 +42,11 @@ public:
     [[nodiscard]] virtual std::expected<void, std::string> sound(std::span<const std::int16_t> samples) = 0;
     /// All is there; the last picture is to be seen until `duration`. Afterwards the file is whole.
     [[nodiscard]] virtual std::expected<void, std::string> finish(double duration) = 0;
+    /// After an error of picture(), sound() or finish(), once: closes the file with what reached it before, sound and
+    /// pictures as far as each came. The recorder looks whether it is whole, and how long.
+    [[nodiscard]] virtual std::expected<void, std::string> rescue() = 0;
+    /// Whether the GPU encodes the pictures, once it is open: another encoder, in software, may do where it fails.
+    [[nodiscard]] virtual bool onGpu() const { return false; }
     /// The file gets no larger: the recording ends with what is in it. The few pictures that wait still come.
     [[nodiscard]] virtual bool full() const { return false; }
 };

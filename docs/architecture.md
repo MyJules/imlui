@@ -4515,14 +4515,14 @@ linked" error.
 |---|---|
 | `imlui.features.recording.recording_camera` | `RecordingCamera`: `record`, `stopRecording`, `recording`, `recordedTime`, and what they take and give in Lua |
 | `imlui.features.recording.session` | `RecordingSession`: one from the element's `record()` to its future: waits for the microphone, and for a camera that went off while the user was asked. `cannotRecord(use)` |
-| `imlui.features.recording.recorder` | `startRecording`: a `Recording` of frames in memory, on a thread of its own, and the `FrameTap` that takes them. `waitForRecordings`, `shutdownRecordings`, `setEncoderMaker` (tests) |
+| `imlui.features.recording.recorder` | `startRecording`: a `Recording` of frames in memory, on a thread of its own, and the `FrameTap` that takes them. `waitForRecordings`, `shutdownRecordings`, `setEncoderMaker` and `setFreeSpace` (tests) |
 | `imlui.features.recording.sound_track` | `SoundTrack`: sound without a gap made of blocks with times |
 | `imlui.features.recording.nv12` | `zoomedNv12`: the middle of one, at the whole one's size. `toNv12(frame, mirrored)`: a frame as an encoder takes it, NV12 at an even size in the colors a player expects of a file (`encodedColor`: BT.601, from 720 rows on BT.709, limited range), without RGB in between |
 | `imlui.features.recording.bit_rates` | `bitRates(quality, width, height, frameRate)` |
-| `imlui.features.recording.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)` |
-| `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `android_encoder.cpp` (the NDK's codecs and muxer), `linux_encoder.cpp` (the system's FFmpeg), `other_encoder.cpp` ("isn't supported on this platform yet") |
+| `imlui.features.recording.encoder` | `Encoder`: what writes the file, for a platform to implement: `open(EncoderPlan)`, `picture`, `sound`, `finish(duration)`, `rescue()`, `onGpu()`, `full()` |
+| `imlui.features.recording.platform_encoder` | `platformEncoder({ gpu, breaksAt })`: the system's, or why there is none: `platform/windows_encoder.cpp` (Media Foundation's sink writer), `android_encoder.cpp` (the NDK's codecs and muxer), `linux_encoder.cpp` (the system's FFmpeg), `other_encoder.cpp` ("isn't supported on this platform yet") |
 | `imlui.features.recording.codec_input` | `fillCodecInput(frame, layout, buffer)`: an NV12 picture into an Android encoder's buffer, in the layout the codec says it has (the video feature's `codecPicture`). Tested on every machine |
-| `imlui.features.recording.whole_mp4` | `isWholeMp4(size, read)`: whether a written file is all there, by its outermost boxes, for a muxer that doesn't say that a write failed |
+| `imlui.features.recording.whole_mp4` | `isWholeMp4(size, read)`: whether a written file is all there, by its outermost boxes, for a muxer that doesn't say that a write failed. `lengthOfMp4(file)`: how long a whole one is, by its index |
 | `imlui.features.recording.linked` | The entry, `imlui::recording::linkedFeature` |
 | `imlui.features.recording.backends.gui` | On the web alone: the browser's recordings, with `web/recording.lib.js`; `use()` sets the camera's `StreamRecorder` |
 
@@ -4543,19 +4543,33 @@ linked" error.
   it; without it a recording that asks for sound fails and names the feature.
 - **It ends once**, by whoever says so first (`EndedBy`): the element (stopped, off, another device), the camera service
   (another format, a failure, the background), the recorder (another size, the sound's end). What waited is still written,
-  then `finish()`, and `<path>.partial` gets its name. After an error the partial file is removed. The feature's
+  then `finish()`, and `<path>.partial` gets its name. The feature's
   `foreground` hook turns the cameras off and waits 2 s for files to be finished, as Android may stop the app afterwards;
   its `shutdown` waits 5 s.
+- **An encoder that fails** (`picture`, `sound` or `finish` gives an error) ends the recording as `EndedBy::Failed`, also one that
+  was stopped and only then failed. `rescue()` closes the file with what reached it; the recorder reads the file's boxes and its length
+  (`lengthOfMp4`), so a file that isn't whole is never left: then it is removed and the future fails with both reasons.
+  - *Another encoder can't go on with the file*: an MP4's index has the parameters (SPS, PPS) of one, which the muxers get as the file
+    begins, and a file with another's between its pictures is left to each player. So there is no switch in the middle, nor a second file.
+  - *In the first second* the GPU's (`onGpu()`) is replaced: `platformEncoder({ gpu = false })` makes the file anew, and the next picture
+    is its 0, as if opening had taken longer. The last half second of sound is kept for that.
+  - *A full disk* leaves no room for the index, which comes last. So the recorder looks at the free space once a second and ends the
+    recording while there are 16 MB, 5 kB for each second recorded (the index) and two seconds of the bit rate left. When others fill
+    the disk faster than that, there is no file, and the message says so.
+  - *An encoder that hangs* instead of failing isn't covered: the recording waits for it (Android's is given up after 8 s).
 - **Media Foundation**: `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` has it take the GPU's encoder; what that refuses is
   opened again in software. No B pictures: with them Windows' software encoder has the first picture start a frame late,
-  and the file doesn't say so. The turn is the video track's matrix (`MF_MT_VIDEO_ROTATION`), so no pixel is turned.
+  and the file doesn't say so. The turn is the video track's matrix (`MF_MT_VIDEO_ROTATION`), so no pixel is turned. After an
+  encoder's error the sink writer refuses every call, `Finalize()` too, but not the MP4 media sink behind it, which is asked for when the
+  writer opens (`MF_SINK_WRITER_MEDIASINK`): `rescue()` has it finish by itself (`IMFFinalizableMediaSink`).
 - **Android** (`AMediaCodec`, `AMediaMuxer`; no Java), all on the recording's thread.
   - *The encoder* is the device's (`createEncoderByType`), then Android's own in software; each is asked for interleaved
     chroma, for planes, then for what it chooses itself ("flexible"). The first that takes the size and says how its
     buffer lies (`getInputFormat`: stride, slice height) is used. None takes it: an error; the size is never changed.
   - *The muxer* starts once both encoders told their formats; what one gave before waits in memory, half a second of it
     at most, as the recorder keeps the two together. An empty last sample says how long the last picture is seen; Android 10's
-    muxer ignores it and repeats the step before.
+    muxer ignores it and repeats the step before. `rescue()` ends the file so too, without asking the encoders again: Android may take a
+    codec away at any time for another app.
   - *Sound* is encoded by Android's own AAC encoder, whose first two packets only prime a decoder. Neither it nor the muxer
     says so, and all the sound would be 43 ms late: they are left out, and the others' times are counted.
   - *A full disk*: Android 10's muxer doesn't check its writes, so the file's boxes are looked at in the end.
@@ -4572,9 +4586,9 @@ linked" error.
     recorder's NV12 as it is, VA-API's copied to the GPU. A driver that has VA-API's low-power entry alone is asked for
     that. Not `h264_qsv` (an Intel GPU has VA-API), nor `h264_vulkan`, nor `h264_v4l2m2m`.
   - **A GPU's encoder is proven before the recording begins**: it encodes three black pictures at the recording's size, all
-    of which must come out, the first a key frame, and starts again. An MP4's index has one encoder's parameters, so
-    none can take over later: one that fails in the middle ends the recording with an error. A test has it fail through
-    `imlui.features.video.linux_gpu`.
+    of which must come out, the first a key frame, and starts again. A test has it fail through
+    `imlui.features.video.linux_gpu`. One that fails later: `rescue()` writes what the encoders that still work hold, has the last picture
+    stand while there is sound, and the trailer.
   - **Times** are in 1/90000 s, without B pictures, as on Windows. The last packet of the pictures is held back until its
     duration is known. AAC's first packet, which only primes the decoder, is before 0: the file's edit list leaves it out.
   - **The turn** is the display matrix, side data of the stream, which the MP4 has in its video track.
@@ -4586,7 +4600,8 @@ linked" error.
     `CMakeLists.txt`, with the libraries it links there. It says at once, without opening anything, when there is none;
     `open()` writes to the path it gets (which doesn't end in `.mp4`), at the plan's size, bit rates and `rotation`, 48 kHz
     sound with one or two channels; a picture's `time` is to come out as it is, beginning at 0, the last seen until
-    `finish(duration)`; `full()` where a file can't get larger; what fails says why in words for the user. Its tests are there: `By/PlatformEncoderTest.*`
+    `finish(duration)`; `full()` where a file can't get larger; `rescue()` after an error, with a file that is
+    whole up to there, and `onGpu()`; `breaksAt` breaks it for the tests; what fails says why in words for the user. Its tests are there: `By/PlatformEncoderTest.*`
     reads its files again with the video feature's decoder.
 - **The web**: the browser's `Stream` asks `camera::streamRecorder()`, which this feature's `backends/gui.cppm` sets with the
   window (`setStreamRecorder`), so a page that only shows a camera has nothing of it. `web/recording.lib.js` gives
@@ -4603,6 +4618,8 @@ linked" error.
     last byte is read before the download, as a `Blob` that didn't fit fails only then.
   - *The length*: Chrome's MP4 has it in its header. A WebM written in pieces doesn't (in one piece Chrome's would, at the cost of all of it in the page's
     process); imlui doesn't write into the file. `duration` is what a muted `<video>` finds in the file, else the clock's.
+  - *An error of `MediaRecorder`'s* ends it as `Failed`: the pieces until then, which come before its `stop`, are the file, unless there are none or a
+    `<video>` finds no picture in it.
   - *The ends*: the element's and the service's come through `Recording::end()`. A camera's track that ended stops the recorder by itself, before
     the app knows why: the file waits up to a second for the reason. The microphone's failure is looked for in `going()`; `resize` of the camera's
     `<video>` is `Changed`. After `use(false)` what isn't finished still becomes a download.

@@ -93,13 +93,11 @@ struct imlui::EnumNames<imlui::camera::EndedBy> {
     static constexpr std::string_view name = "CameraRecordingEnd";
     static constexpr std::string_view doc =
         "How a recording ended: stopped (stopRecording()), off (the camera went off: not seen, not active, the app in "
-        "the background), changed (another camera or another size) or lost (the camera or the microphone failed or was "
-        "unplugged).";
+        "the background), changed (another camera or another size), lost (the camera or the microphone failed or was "
+        "unplugged) or failed (the recording itself couldn't go on: its encoder failed, the disk is full).";
     static constexpr std::pair<EndedBy, std::string_view> values[] = {
-        {EndedBy::Stopped, "stopped"},
-        {EndedBy::Off, "off"},
-        {EndedBy::Changed, "changed"},
-        {EndedBy::Lost, "lost"},
+        {EndedBy::Stopped, "stopped"}, {EndedBy::Off, "off"},       {EndedBy::Changed, "changed"},
+        {EndedBy::Lost, "lost"},       {EndedBy::Failed, "failed"},
     };
 };
 
@@ -117,7 +115,9 @@ struct imlui::LuaFields<imlui::camera::RecordedVideo> {
         field("size", &T::size).doc("Bytes."),
         field("width", &T::width).doc("The picture's width in pixels, upright."),
         field("height", &T::height).doc("The picture's height in pixels, upright."),
-        field("ended", &T::ended).doc("Why it ended: `\"stopped\"` unless the camera went before."),
+        field("ended", &T::ended)
+            .doc("Why it ended: `\"stopped\"` unless the camera went before (`\"off\"`, `\"changed\"`, `\"lost\"`) or "
+                 "the recording couldn't go on (`\"failed\"`). The file plays after each of them."),
         field("message", &T::message).doc("What happened, for the log or the user; `\"\"` when it was stopped.")};
 };
 
@@ -152,9 +152,10 @@ void RecordingCamera::declare(TypeBuilder<RecordingCamera>& type) {
              "`camera:record(path, { microphone = \"default\" })`. The size and the rate are the stream's "
              "(`resolution`, `frameRate`). The future settles when the file is there; its value is a `RecordedVideo`: "
              "`path`, `format`, `duration`, `size`, `width`, `height`, `ended`, `message`. A recording doesn't keep "
-             "the camera on: when it goes off, changes or is lost, the recording ends with a file that plays, and "
-             "`ended` says why. The future fails, saying why, when there is no file: unless `status` is "
-             "`\"running\"`, without the microphone that was asked for, when the disk is full. Cancelling it "
+             "the camera on: when it goes off, changes or is lost, or the encoder fails or the disk gets full, the "
+             "recording ends with a file that plays, and `ended` says why. The future fails, saying why, when there is "
+             "no file: unless `status` is `\"running\"`, without the microphone that was asked for, when nothing could "
+             "be recorded. Cancelling it "
              "(`recording:cancel()`) ends the recording and leaves no file.")
         .method("stopRecording", &RecordingCamera::stopRecording)
         .doc("Ends the recording: the future that `record()` gave settles once the file is finished. Without a "
