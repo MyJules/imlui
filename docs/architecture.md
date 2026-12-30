@@ -4437,8 +4437,8 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 - **A flash is the light, on for a photo.** `capture { flash }` holds the light on in the element (`LitPhoto`), waits until the frame shown says
   `Exposure::lit`, 3 s at most, takes the photo as any other and lets go. `Exposure` comes with
   each frame through `FrameSink`, as the light's change is seen in the frames that follow it.
-- **A photo of the camera's own** (`photoResolution = "full"`, the default) is `Wish::stills`: part of what a camera is opened with, as a second output can't be
-  added to a running session without a break in its pictures. So for a `Device` with `stills` a change of it opens the camera again.
+- **A photo of the camera's own** (`photoResolution = "full"`) is `Wish::stills`: part of what a camera is opened with, as a second output can't be
+  added to a running session without a break in its pictures; without the wish the session has the pictures' output alone. So for a `Device` with `stills` a change of it opens the camera again.
   `Abilities::stills` says what became of it; without it `capture()` takes the picture shown. A camera whose `Device` has no `stills` (a webcam, a browser's) is opened and photographed as if the prop weren't there. With it, `Camera::takeOwnPhoto` asks for a file (`Stream::takeStill`), and
   `stillPicture` makes the `Picture` on the pool, from the shape, mirroring and crop of when it was asked for. Of the file only the pixels are kept, so the phone's own metadata ends there. The element keeps the promises (`OwnPhoto`) to reject
   them when its camera goes; the file of one that went is dropped with the stream.

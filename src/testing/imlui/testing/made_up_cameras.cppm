@@ -52,7 +52,7 @@ struct MadeUpCamera {
     bool canMeter = false;
     double minExposure = 0; ///< EV; both 0: its pictures can't be made brighter or darker
     double maxExposure = 0;
-    /// The size of the photos it takes itself, unless `photoResolution = "stream"`; none: it takes none.
+    /// The size of the photos it takes itself, for `photoResolution = "full"`; none: it takes none.
     std::optional<MadeUpSize> photoSize{};
 
     bool operator==(const MadeUpCamera&) const = default;
