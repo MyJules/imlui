@@ -8,6 +8,8 @@ import lua;
 import imlui.features.video.picture;
 import imlui.features.video.picture_object;
 import imlui.features.video.picture_store;
+import imlui.runtime.background;
+import imlui.runtime.main_thread;
 import imlui.test.exif;
 import imlui.test.headless_frame;
 import imlui.test.post_waiter;
@@ -34,6 +36,9 @@ TEST(GalleryPicture, IsSavedInBothFormats) {
               "");
     ASSERT_TRUE(posts.runUntil([&] { return h.run("assert(a.state ~= 'pending' and b.state ~= 'pending')").empty(); }));
     ASSERT_EQ(h.run("assert(a.state == 'done', a.error) assert(b.state == 'done', b.error)"), "");
+    // What a worker posts once it is done, its promise's end, is no leak.
+    shutdownBackground();
+    clearPosted();
     const auto file = [&](std::string_view name) {
         std::ifstream in{temp.path() / "Pictures" / name, std::ios::binary};
         return std::string{std::istreambuf_iterator<char>{in}, {}};
