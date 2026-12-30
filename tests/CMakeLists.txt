@@ -479,6 +479,7 @@ if(ANDROID) # its decoder with a URL: a server on the device
     string(REPLACE "<application" "<application android:usesCleartextTraffic=\"true\"" manifest "${manifest}")
     file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/video_tests_manifest.xml.in "${manifest}")
     imlui_add_app(imlui_video_tests_app features/video/android_app.cpp features/video/decoder_test.cpp
+                  features/video/content_address_test.cpp
                   BACKENDS gui SKINS material FEATURES video PERMISSIONS internet PACKAGE org.imlui.videotests
                   MANIFEST ${CMAKE_CURRENT_BINARY_DIR}/video_tests_manifest.xml.in)
     target_sources(imlui_video_tests_app PRIVATE FILE_SET CXX_MODULES BASE_DIRS features/video

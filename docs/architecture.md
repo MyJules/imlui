@@ -3350,7 +3350,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
 | `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |
 | `imlui.platform.utf8` | `validUtf8(text)`, and `repairUtf8(text)`, which puts U+FFFD where `text` isn't UTF-8: for what refuses anything else (D-Bus, a storage name) |
-| `imlui.platform.file_address` | The user's files as sources: `isFullPath(source)`, `isContentAddress(source)`, `isFileAddress(source)` (either: the one rule that tells them from resource names, for `Image`, `Video` and the sounds), `filePath(utf8)`, `readFileAddress(address, known, most, accept)` (whole, unless its stamp is `known`, its start isn't accepted or it is too large; a `content://` address through SDL on Android) |
+| `imlui.platform.file_address` | The user's files as sources: `isFullPath(source)`, `isContentAddress(source)`, `isFileAddress(source)` (either: the one rule that tells them from resource names, for `Image`, `Video` and the sounds), `filePath(utf8)`, `readFileAddress(address, known, most, accept)` (whole, unless its stamp is `known`, its start isn't accepted or it is too large; a `content://` address through `ContentFile`); on Android `ContentFile::open(address, purpose)`: the descriptor behind a `content://` address, to read or to write, closed at the end, or what Java threw. The one way to open such an address ([why not SDL](#video-feature-srcimluifeaturesvideo-target-imluifeature_video)) |
 | `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`, again for about 150 ms while another program holds the target, `retryWhileHeld`; `rename`, then the folder flushed; the temporary file is made with mode 0600 and gets the target's before the rename), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
 | `imlui.platform.clipboard` | The system's clipboard, text only (SDL's): `clipboardText`, `setClipboardText`, `hasClipboardText`; `useClipboard()` gives it to ImGui's text fields (the `Window`, the test harness), `injectClipboard(on)` an in-memory one in its place (UI tests; always, without an SDL window), `handleClipboardEvent` a frame when it changed and a script asked about it |
 | `imlui.platform.drop_events` | `forwardDropEvent(event)`: SDL's drop events of the app's windows (files, or text with its lines joined) to `imlui.input.drop_input`; `followWantedDrops()`: the windows accept drops only while something wants them |
@@ -4203,8 +4203,16 @@ nothing.
   where it can seek without the server; that isn't relied on. Another codec that is tried, or one that was taken back,
   still goes back to its place that way (`goTo()`). A file and a `content://` address can always seek: a pipe isn't opened.
 - **A `content://` address** goes the same way, on the opening's thread: `ContentResolver.openFileDescriptor` through
-  JNI, whose number the extractor gets (`AMediaExtractor_setDataSourceFd`). What Java throws (no permission, no such
-  file) is the error's text. SDL's own way there (`SDL_IOFromFile`) loses that text.
+  JNI (`platform::ContentFile`, which images, sounds, subtitles, `readFile` and `writeFile` use too), whose number the
+  extractor gets (`AMediaExtractor_setDataSourceFd`). What Java throws (no permission, no such file) is the error's text.
+  Never SDL's own way (`SDL_IOFromFile`, `SDL_LoadFile`, `SDL_SaveFile`; SDL 3.4.20): its Java part catches only the
+  `FileNotFoundException`, and its C part doesn't look for another. For an address the app may not open (a
+  `SecurityException`: a photo in the gallery that isn't the app's any more) JNI then gives 0, which SDL reads and closes
+  as the file's descriptor. The process's 0 is free from then on, the graphics driver's fences take it, the next address
+  closes it under them (the exception stays pending on the worker, where each later open gives 0 too), and Android ends
+  the app: `fdsan: attempted to close file descriptor 0`, in `vkQueuePresentKHR`, `fdopen` or a binder thread, seconds
+  later. Tests: `ContentAddress.*` in the [Android test app](development.md#running-tests-on-an-android-emulator), as
+  only an app has Java; `FileAddress.OnlyContentFileOpensAContentAddress` looks for SDL's functions in the sources.
 - **Another sound track** gets a codec of its own before the old one goes, so one there is no codec for changes nothing.
   The extractor doesn't tell the default; an MP4's is read by `mp4_edits`, not from a server.
 - **How much has loaded** is `AMediaExtractor_getCachedDuration`, the system's estimate, added to where the file is read.

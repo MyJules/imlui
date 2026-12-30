@@ -1,6 +1,6 @@
 // Module wrapper around the files the user names (a file dialog's answer, a file dropped on the window): whole files
 // read and written by a UTF-8 path, or on Android by the content:// URI its file picker gives, which only the system's
-// ContentResolver opens (through SDL, used there alone). The app's own files are the resources' (imlui.resources) and
+// ContentResolver opens (imlui.platform.file_address). The app's own files are the resources' (imlui.resources) and
 // the storage's (imlui.storage).
 //
 // In a browser the paths are in a file system in memory, where the file dialogs put the files chosen
@@ -9,10 +9,6 @@
 module;
 
 #include <errno.h> // errno: a macro, not in `import std`
-
-#if defined(__ANDROID__)
-#include <SDL3/SDL.h>
-#endif
 
 #if defined(__EMSCRIPTEN__)
 #include <stddef.h> // size_t, before `import std`
@@ -24,6 +20,7 @@ export module imlui.features.filedialogs.user_file;
 import std;
 
 import imlui.platform.atomic_file;
+import imlui.platform.file_address;
 
 export namespace imlui::platform {
 
@@ -48,10 +45,6 @@ namespace imlui::platform {
 namespace fs = std::filesystem;
 
 namespace {
-
-#if defined(__ANDROID__)
-bool isContentUri(std::string_view path) { return path.starts_with("content://"); }
-#endif
 
 /// `s` as a path; nullopt for bytes that aren't UTF-8.
 std::optional<fs::path> pathFromUtf8(std::string_view s) {
@@ -100,21 +93,30 @@ std::string writeInPlace(const fs::path& path, std::string_view bytes) {
 #endif
 
 #if defined(__ANDROID__)
-std::string sdlError() {
-    const char* error = SDL_GetError();
-    return error && *error ? error : "the system gave no reason";
-}
-
 std::expected<std::string, std::string> readContent(const std::string& uri) {
-    std::size_t size = 0;
-    const std::unique_ptr<void, decltype(&SDL_free)> data{SDL_LoadFile(uri.c_str(), &size), &SDL_free};
-    if (!data) return std::unexpected{sdlError()};
-    return std::string{static_cast<const char*>(data.get()), size};
+    const auto file = ContentFile::open(uri, ContentFile::Purpose::Read);
+    if (!file) return std::unexpected{file.error()};
+    // Up to the end there is: a provider may give a pipe, which doesn't know its length.
+    constexpr std::size_t chunk = std::size_t{256} * 1024;
+    std::string bytes;
+    try {
+        for (std::ptrdiff_t got = 1; got > 0;) {
+            const std::size_t had = bytes.size();
+            bytes.resize_and_overwrite(had + chunk, [&](char* data, std::size_t) {
+                got = file->read(std::as_writable_bytes(std::span{data + had, chunk}));
+                return had + static_cast<std::size_t>(std::max<std::ptrdiff_t>(got, 0));
+            });
+            if (got < 0) return std::unexpected{lastError()};
+        }
+    } catch (const std::bad_alloc&) {
+        return std::unexpected{std::string{"there isn't enough memory for it"}};
+    }
+    return bytes;
 }
 
-/// (SDL opens it to be written from its start, emptied.)
 std::string writeContent(const std::string& uri, std::string_view bytes) {
-    return SDL_SaveFile(uri.c_str(), bytes.data(), bytes.size()) ? std::string{} : sdlError();
+    auto file = ContentFile::open(uri, ContentFile::Purpose::Write);
+    return file ? file->writeAndClose(bytes) : file.error();
 }
 #endif
 
@@ -124,7 +126,7 @@ std::string userPathProblem(std::string_view path) {
     if (path.empty()) return "the path is empty";
     if (path.contains('\0')) return "the path has a zero byte";
 #if defined(__ANDROID__)
-    if (isContentUri(path)) return {};
+    if (isContentAddress(path)) return {};
 #endif
     const auto p = pathFromUtf8(path);
     if (!p) return "the path isn't valid UTF-8";
@@ -138,7 +140,7 @@ std::expected<std::string, std::string> readUserFile(std::string_view path) {
         return std::unexpected{std::format("can't read '{}': {}", path, why)};
     };
 #if defined(__ANDROID__)
-    if (isContentUri(path)) {
+    if (isContentAddress(path)) {
         auto bytes = readContent(std::string{path});
         if (!bytes) return failed(bytes.error());
         return bytes;
@@ -177,7 +179,7 @@ std::string writeUserFile(std::string_view path, std::string_view bytes) {
         return why.empty() ? std::string{} : std::format("can't write '{}': {}", path, why);
     };
 #if defined(__ANDROID__)
-    if (isContentUri(path)) return failed(writeContent(std::string{path}, bytes));
+    if (isContentAddress(path)) return failed(writeContent(std::string{path}, bytes));
 #endif
     std::optional<fs::path> target = pathFromUtf8(path);
     if (!target) return failed("not valid UTF-8");

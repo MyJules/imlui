@@ -62,6 +62,7 @@ import imlui.features.video.decoder;
 import imlui.features.video.frame;
 import imlui.features.video.mp4_edits;
 import imlui.log;
+import imlui.platform.file_address;
 
 namespace imlui::video {
 
@@ -362,48 +363,6 @@ private:
     int m_number;
 };
 
-/// The file behind a content:// URI, or why there is none in Java's words (no permission, gone). On a thread attached
-/// to Java.
-std::expected<int, std::string> openContent(JNIEnv* env, const std::string& uri) {
-    if (env->PushLocalFrame(16) != 0) {
-        env->ExceptionClear();
-        return std::unexpected{std::string{"out of memory"}};
-    }
-    const auto failed = [env] { return env->ExceptionCheck() == JNI_TRUE; };
-    int file = -1;
-    // Each step only after one that threw nothing: JNI allows no other call then.
-    [&] {
-        auto* activity = static_cast<jobject>(SDL_GetAndroidActivity());
-        if (!activity) return;
-        jclass context = env->FindClass("android/content/Context");
-        jclass resolverType = env->FindClass("android/content/ContentResolver");
-        jclass uriType = env->FindClass("android/net/Uri");
-        jclass fileType = env->FindClass("android/os/ParcelFileDescriptor");
-        if (failed()) return;
-        jstring text = env->NewStringUTF(uri.c_str());
-        jstring mode = env->NewStringUTF("r");
-        if (failed()) return;
-        jobject address = env->CallStaticObjectMethod(
-            uriType, env->GetStaticMethodID(uriType, "parse", "(Ljava/lang/String;)Landroid/net/Uri;"), text);
-        if (failed()) return;
-        jobject resolver = env->CallObjectMethod(
-            activity, env->GetMethodID(context, "getContentResolver", "()Landroid/content/ContentResolver;"));
-        if (failed()) return;
-        jobject opened = env->CallObjectMethod(
-            resolver,
-            env->GetMethodID(resolverType, "openFileDescriptor",
-                             "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;"),
-            address, mode);
-        if (failed() || !opened) return;
-        file = env->CallIntMethod(opened, env->GetMethodID(fileType, "detachFd", "()I"));
-    }();
-    std::string why = takeException(env, "Android doesn't open it");
-    env->PopLocalFrame(nullptr);
-    if (!why.empty()) return std::unexpected{std::move(why)};
-    if (file < 0) return std::unexpected{std::string{"nothing gives this file"}};
-    return file;
-}
-
 /// Where the extractor reads: the data source of a URL or of bytes, or nothing for a file.
 struct Reading {
     std::shared_ptr<AMediaDataSource> source{};
@@ -415,15 +374,14 @@ struct Reading {
 };
 
 /// Has the extractor read `file`, of which it keeps its own number. The message when it can't.
-std::string readFile(Reading& reading, const OpenFile& file) {
+std::string readFile(Reading& reading, int file) {
     struct stat about{};
-    const bool known = fstat(file.number(), &about) == 0 && S_ISREG(about.st_mode);
-    if (!known ||
-        AMediaExtractor_setDataSourceFd(reading.extractor.get(), file.number(), 0, about.st_size) != AMEDIA_OK)
+    const bool known = fstat(file, &about) == 0 && S_ISREG(about.st_mode);
+    if (!known || AMediaExtractor_setDataSourceFd(reading.extractor.get(), file, 0, about.st_size) != AMEDIA_OK)
         return "not a video or sound Android can read";
     reading.mp4 =
         mp4Starts(static_cast<std::uint64_t>(about.st_size), [&](std::uint64_t offset, std::span<std::uint8_t> out) {
-            return pread64(file.number(), out.data(), out.size(), static_cast<off64_t>(offset)) == std::ssize(out);
+            return pread64(file, out.data(), out.size(), static_cast<off64_t>(offset)) == std::ssize(out);
         });
     return {};
 }
@@ -440,8 +398,6 @@ ssize_t readBytes(void* reading, off64_t offset, void* out, size_t size) {
 }
 ssize_t sizeOfBytes(void* reading) { return static_cast<ssize_t>(static_cast<const Reading*>(reading)->bytes.size()); }
 void closeBytes(void* /*reading*/) {}
-
-constexpr std::string_view contentScheme = "content://";
 
 /// A URL being opened, on a thread of its own.
 struct Opening {
@@ -464,13 +420,12 @@ std::string openReading(Opening& opening, Reading& reading) {
         opening.source = reading.source;
         return opening.abandoned;
     };
-    if (opening.url.starts_with(contentScheme)) {
-        const auto file = openContent(env, opening.url);
+    if (platform::isContentAddress(opening.url)) {
+        const auto file = platform::ContentFile::open(opening.url, platform::ContentFile::Purpose::Read);
         if (!file) return file.error();
-        const OpenFile open{*file};
         if (abandoned()) return "cancelled";
         reading.extractor.reset(AMediaExtractor_new());
-        return reading.extractor ? readFile(reading, open) : "there is no media extractor";
+        return reading.extractor ? readFile(reading, file->number()) : "there is no media extractor";
     }
     Answer answer = askFor(env, opening.url);
     if (!answer.why.empty()) return std::move(answer.why);
@@ -671,7 +626,7 @@ void AndroidDecoder::cancel() {
 }
 
 std::expected<void, std::string> AndroidDecoder::connectUrl(const std::string& url) {
-    m_isUrl = !url.starts_with(contentScheme);
+    m_isUrl = !platform::isContentAddress(url);
     const auto opening = std::make_shared<Opening>();
     opening->url = url;
     {
@@ -703,7 +658,7 @@ std::expected<void, std::string> AndroidDecoder::connectFile(const MediaSource& 
         if (reason == ENOENT || reason == ENOTDIR) return std::unexpected{what + ": no such file"};
         return std::unexpected{what + ": " + std::generic_category().message(reason)};
     }
-    if (std::string why = readFile(*m_reading, file); !why.empty()) return std::unexpected{what + ": " + why};
+    if (std::string why = readFile(*m_reading, file.number()); !why.empty()) return std::unexpected{what + ": " + why};
     return {};
 }
 
