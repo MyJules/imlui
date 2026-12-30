@@ -209,7 +209,9 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 7. **Photos**: done on Windows, Linux, Android and the web ([changelog](changelog.md)): [`Camera`](elements.md#camera)'s
    `capture()`, the stream's picture as a [`Picture`](elements.md#a-picture-taken). *Decided* 2026-12-28: a photo is as shown,
    so mirrored if the preview is, and `capture { mirrored = false }` is what the camera saw; it is as large as the
-   stream. Not tried: a real phone, a browser's real camera. Left:
+   stream. Its file says when it was taken (EXIF) and nothing of the camera, the app or the place; the date was read
+   back by Windows (WIC, Explorer), by Android's gallery (API 29 and 36 emulators) and in Chrome's download. Not tried:
+   a real phone, a browser's real camera, a Linux desktop's gallery with that date. Left:
    - **Photos in the camera's own size on Android, with its real flash** are done (2026-12-30): `photoResolution = "full"`. *Proposed, for the user's review*:
      a prop and not an option of `capture()`, as the camera has to be opened with it (an option would stop the preview, and end a recording, at the
      first photo); `"stream"` stays the default; in the stream's proportions; 25 megapixels at most. Tried with made-up cameras and on Android 16's emulator, whose

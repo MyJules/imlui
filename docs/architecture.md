@@ -3969,6 +3969,7 @@ queue, the presenter, the drawing and the picture taken are what the [`Camera`](
 | `imlui.features.video.subtitle_file` | `readSubtitles(MediaSource)`: a file, a `content://` address or bytes in memory, read and parsed. Any thread |
 | `imlui.features.video.subtitle_view` | `SubtitleView`: the cues of the moment (`follow`), their `text()`, and them drawn over a picture |
 | `imlui.features.video.picture` | `ShownPicture` (what is on screen as it is stored: pixels, turn, the size to show) and `makePicture` of it, a `Picture`: upright, that size, opaque. `encodedPicture`, `savePicture`, `plainPng`. Any thread |
+| `imlui.features.video.exif` | `exifData(taken, offset)`: the metadata of a photo's file; `localOffset`. Any thread |
 | `imlui.features.video.picture_store` | `holdPicture`: a `Picture` with a name (`picture:/3.png`) for as long as it is held, and `pictureMount()`, which serves the held ones |
 | `imlui.features.video.picture_object` | A held `Picture` as Lua's value of that name (`LuaConvert`) |
 | `imlui.features.video.full_screen` | `FullScreen`: an element over the whole window and the window over the screen. `enter`, `leave`, `follow` (each tick), `begin` and `end` around what it draws |
@@ -4089,6 +4090,13 @@ its leave), so it is the picture that was on screen. The turn, the stretch and t
 made when they are read, so the image cache needs to know nothing of it. The name lives as long as Lua's value; the
 cache may keep the decoded image longer, as any. Lua sees a few bytes where there are megabytes, so the store counts them
 and has Lua collect its garbage for every 64 MB newly held.
+
+**When it was taken.** Who takes a photo sets `ShownPicture::takenAt` (`Camera::takePhoto`, the moment it copies the
+picture; one lit by the flash is copied when the light is on), and `Picture` keeps it; a video's picture has none.
+`encodedPicture` then puts one block of fixed fields into the file (`exifData`, a constant whose times are filled in: 4 KB of code on Windows, where one put together at run time was 17), after a JPEG's JFIF segment and in an `eXIf` chunk after a
+PNG's header: a few lines beside stb_image_write, which writes no metadata, so there is no EXIF library. The time is the local one with its offset
+from UTC, which is asked for when the file is made. The files for an `Image` (`picture:/`) have none. Not every reader looks
+into a PNG: Android 16 does, Android 10 and Windows don't. (Windows would take a `Creation Time` text in EXIF's form, which isn't the one PNG asks for.)
 
 **Another decoder** (`Video`'s `decoder`, `Player::setDecoder`) is a seek to where the video stands: a new generation,
 at whose start the decode thread makes the other decoder, opens the source with it, chooses the sound track, seeks,
@@ -4643,7 +4651,8 @@ a userdata with `encode()`, and a recording a table with a `path`.
   `move` renames the file itself where the drive is the same, else it is copied and then removed.
 - **Android**: MediaStore through `org.imlui.gallery.ImluiGallery`: `insert` with `RELATIVE_PATH` and `IS_PENDING`, `open` (the
   file's descriptor, written from C++), `publish` (no longer pending, and the name Android gave it) or `discard`. The size, the length
-  and what a video says of its date are read by Android itself when it is published. An app that is killed in between
+  and what a photo (EXIF) or a video says of its date are read by Android itself when it is published: the row's
+  `DATE_TAKEN`, which it takes from nobody else (one given with `insert` is dropped). An app that is killed in between
   leaves a pending item that only it sees, and Android removes after a week. imlui's oldest Android is 10 (API 29), so
   there is no way for the ones before it (`WRITE_EXTERNAL_STORAGE`, a media scan).
 - **Not built**: a recording written straight into a MediaStore item. The NDK's muxer takes a file descriptor, so it could be; it

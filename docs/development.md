@@ -1147,7 +1147,7 @@ ctest --preset web-tests -L web -V
   the level, a recorder in C++ that gets every sample in time, the page and the element hidden, the errors, an insecure
   page, an app that quits, and that the page plays nothing but silence.
 - **`web.gallery`** (`tests/web/gallery/run.mjs`): [`saveToGallery()`](lua-api.md#saving-to-the-gallery): the downloads of a photo and of a
-  file, by name and bytes, and that a recording isn't downloaded twice.
+  file, by name and bytes, the time a photo says it was taken, and that a recording isn't downloaded twice.
 - **`web.recording`** (`tests/web/recording/run.mjs`): [`Camera:record()`](elements.md#camera) with both made up, in a program with the
   `microphone` feature and in one without. The page keeps what it would download, and each file is looked at in a muted `<video>`: its name and type,
   size, length, color, the clock at the left or mirrored at the right, its sound and none. It covers the pictures a second mirrored and not, a zoom on the way, `recordedTime`, the

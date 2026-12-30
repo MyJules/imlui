@@ -34,7 +34,8 @@ public final class ImluiGallery implements ImluiActivity.Feature {
 
     /**
      * An item with nothing in it yet, in {@code Movies/<album>} or {@code Pictures/<album>}: its content:// address. Its
-     * date is Android's to say, from the file itself (a video's), else when it was written: it drops one given here.
+     * date is Android's to say, from the file itself (a video's, a photo's EXIF), else when it was written: it drops
+     * one given here.
      */
     public String insert(Activity activity, boolean video, String name, String album) throws IOException {
         Uri collection = video

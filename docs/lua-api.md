@@ -1608,9 +1608,10 @@ The future's value is a `GalleryItem`: `name` to show the user, `album` (`""` fo
   folder, which the gallery doesn't show.
 - **In a browser a recording is a download already**: the future is done at once, with its name, and nothing is
   downloaded twice; `name` and `album` mean nothing then.
-- **The date** in a gallery is the file's own; for a `Picture` the moment it is saved. On Android it is the moment
-  either is saved, unless the file itself says another (a recording does). Nothing is written into the file (no EXIF, no
-  place).
+- **The date** in a gallery is the one inside the file, where it says one: a `Camera`'s photo and a recording say when
+  they were made ([what a photo's file says](features.md#camera)), and Android sorts by it. Without one (a `Video`'s
+  picture, a file of another kind) it is the file's own; for a `Picture`, and on Android for any, that is the moment it is
+  saved. This function writes nothing into the file.
 
 UI tests save nothing there: what a test saves goes to a temporary folder ([`native.injectGallery`](#native)), where it can
 be shown and read until the test is over. With `move = true` the file is gone from its place, as in the app.

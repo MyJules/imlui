@@ -874,6 +874,7 @@ Camera::Photo Camera::takePhoto(std::optional<TrueOrFalse> mirrored) {
     }
     shown->mirrored = mirrored ? mirrored->value : mirrors();
     shown->zoom = m_use->crop();
+    shown->takenAt = std::chrono::system_clock::now();
     return runAsync(
         [shown = std::move(*shown)] mutable { return video::holdPicture(video::makePicture(std::move(shown))); });
 }

@@ -3640,8 +3640,9 @@ Column {
 - A `Video`'s `capture()` fails while there is no picture (still loading, sound alone, after an error before the first
   one, in a terminal), a `Camera`'s unless it is `"running"`, `save` when the file can't be written. The message says which.
 - It is as it is shown: an HDR video in the screen's range, one whose pixels aren't square as wide as it should be, a
-  turned one upright, a mirrored camera mirrored. The pixels themselves are turned, so a file needs no note of it (EXIF)
-  and has none, nor when and where it was taken.
+  turned one upright, a mirrored camera mirrored. The pixels themselves are turned.
+- **A photo's file says when it was taken** (EXIF), whenever it is saved, and [nothing else](features.md#camera) of the
+  camera, the app or the place. A `Video`'s picture has no such date, and none is made up.
 - Turning, stretching and encoding happen on another thread; a 1920 x 1080 picture takes 8 MB of memory while it is kept.
 
 ### Camera
