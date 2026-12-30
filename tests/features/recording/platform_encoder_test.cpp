@@ -148,7 +148,7 @@ protected:
         int encoder = m_counted.encoders;
         int heard = 0; // blocks
         std::mt19937 random{1};
-        // Until the encoder has one, all are of the same moment, of which a recording has one picture: so its time is
+        // Until the encoder has one, all are of the same time, of which a recording has one picture: so its time is
         // known, whichever it took.
         for (int i = 0; i < 100000 && m_recording->going(); ++i, time += begun < 0 ? 0 : step) {
             const double at = begun < 0 ? -1 : time - begun;
@@ -183,10 +183,7 @@ protected:
             // As fast as the encoder: none is to be left out here, so one that found too many waiting comes again. One
             // that is there already isn't taken twice.
             for (int wait = 0; wait < (begun < 0 ? 20 : 5000) && m_recording->going(); ++wait) {
-                if (wait % 100 == 0) {
-                    frame->time = time += 1e-9;
-                    (void)m_tap->frame(*frame, clock + time);
-                }
+                if (wait % 100 == 0) (void)m_tap->frame(*frame, clock + time);
                 if (const int now = m_counted.encoders; now != encoder) { // another began it anew
                     encoder = now;
                     begun = -1;
