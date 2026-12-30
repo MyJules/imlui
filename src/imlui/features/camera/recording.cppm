@@ -19,6 +19,7 @@ enum class EndedBy {
     Off,     ///< the camera went off: not seen, not active, the app in the background
     Changed, ///< the camera's pictures became others: another camera, another size
     Lost,    ///< the camera or the microphone failed or was unplugged
+    Failed,  ///< the recording itself couldn't go on: its encoder failed, the disk is full
 };
 
 /// `quality` in words.

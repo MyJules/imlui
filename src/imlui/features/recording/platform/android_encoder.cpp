@@ -114,7 +114,7 @@ public:
                });
     }
     [[nodiscard]] bool diskFull() const {
-        constexpr std::uint64_t next = 64 * 1024; // less than the muxer writes at once
+        constexpr std::uint64_t next = 1024 * 1024; // a large picture, which the muxer writes at once
         struct statvfs disk{};
         return fstatvfs(m_number, &disk) == 0 && std::uint64_t{disk.f_bavail} * disk.f_frsize < next;
     }
@@ -155,12 +155,14 @@ std::unexpected<std::string> failure(std::string_view what, media_status_t statu
 
 class AndroidEncoder final : public Encoder {
 public:
-    explicit AndroidEncoder(PlatformEncoderOptions options) : m_gpu{options.gpu} {}
+    explicit AndroidEncoder(PlatformEncoderOptions options) : m_gpu{options.gpu}, m_breaksAt{options.breaksAt} {}
 
     Done open(const EncoderPlan& plan) override;
     Done picture(const video::Frame& picture) override;
     Done sound(std::span<const std::int16_t> samples) override;
     Done finish(double duration) override;
+    Done rescue() override;
+    [[nodiscard]] bool onGpu() const override { return m_onDevice; }
     [[nodiscard]] bool full() const override { return m_put >= mostBytes; }
 
 private:
@@ -197,11 +199,16 @@ private:
     /// The time of the sound encoder's next packet; false for one that isn't the recording's.
     [[nodiscard]] bool timePacket(AMediaCodecBufferInfo& about);
     [[nodiscard]] Done startMuxer();
+    /// The file's end, its last picture seen until then (microseconds).
+    [[nodiscard]] Done close(std::int64_t until);
     [[nodiscard]] Done put(Track& track, const std::uint8_t* bytes, const AMediaCodecBufferInfo& about);
     /// The message for a muxer that failed.
     [[nodiscard]] std::unexpected<std::string> notWritten(std::string_view what, media_status_t status) const;
 
     bool m_gpu;
+    bool m_onDevice = false; ///< the encoder is the device's own, not one of Android's in software
+    int m_breaksAt;
+    int m_count = 0; ///< the pictures that came
     EncoderPlan m_plan;
     WrittenFile m_file; ///< goes after the muxer
     Muxer m_muxer;
@@ -251,8 +258,10 @@ Done AndroidEncoder::openPictures() {
                 continue;
             }
             if (software == m_gpu) log::info("recording: another encoder: {}", why);
+            const std::string name = codecName(m_pictures.codec.get());
+            m_onDevice = !software && !name.starts_with("c2.android.") && !name.starts_with("OMX.google.");
             log::info("recording: {} x {}, {} kbit/s, encoded by {}, color format {}", m_plan.width, m_plan.height,
-                      m_plan.videoBits / 1000, codecName(m_pictures.codec.get()), colors);
+                      m_plan.videoBits / 1000, name, colors);
             return {};
         }
     return std::unexpected{std::move(why)};
@@ -430,6 +439,7 @@ Done AndroidEncoder::queue(Track& track, const Input& input, std::size_t bytes, 
 }
 
 Done AndroidEncoder::picture(const video::Frame& picture) {
+    if (++m_count == m_breaksAt) (void)AMediaCodec_stop(m_pictures.codec.get());
     const auto room = input(m_pictures);
     if (!room) return std::unexpected{room.error()};
     if (!fillCodecInput(picture, m_layout, room->buffer))
@@ -487,12 +497,23 @@ Done AndroidEncoder::finish(double duration) {
                 return std::unexpected{std::string{"Android's encoder doesn't come to its end"}};
         }
     if (!m_started) return std::unexpected{std::string{"Android's encoder made nothing of it"}};
+    return close(std::llround(duration * microseconds));
+}
+
+Done AndroidEncoder::rescue() {
+    if (!m_started) return std::unexpected{std::string{"Android's encoder made nothing of it yet"}};
+    // The encoders gave what they had with each call. The last picture stands while there is sound.
+    const std::int64_t picture = std::llround(microseconds / m_plan.frameRate);
+    const std::int64_t packet = samplesOfPacket * static_cast<std::int64_t>(microseconds) / audio::mixRate;
+    return close(std::max(m_pictures.last + picture, m_sound.last >= 0 ? m_sound.last + packet : 0));
+}
+
+Done AndroidEncoder::close(std::int64_t until) {
     // An empty sample at the end tells how long the last picture is seen.
-    const AMediaCodecBufferInfo last{
-        .offset = 0,
-        .size = 0,
-        .presentationTimeUs = std::max(m_pictures.last + 1, std::int64_t{std::llround(duration * microseconds)}),
-        .flags = AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM};
+    const AMediaCodecBufferInfo last{.offset = 0,
+                                     .size = 0,
+                                     .presentationTimeUs = std::max(m_pictures.last + 1, until),
+                                     .flags = AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM};
     constexpr std::uint8_t nothing = 0;
     if (Done written = put(m_pictures, &nothing, last); !written) return written;
     if (const media_status_t status = AMediaMuxer_stop(m_muxer.get()); status != AMEDIA_OK)

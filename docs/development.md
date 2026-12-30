@@ -746,7 +746,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     miniaudio's null device; [no real one](#a-real-microphone)) and `imlui_feature_recording_tests`
     (`tests/features/recording/`: the recorder's clock, silence and ends with an encoder that notes what it gets
     (`recorder_fakes.cppm`), the system's own encoder, whose files the video feature's decoder reads again: length, colors,
-    tone, a click seen and heard, the turn; on the GPU and in software, skipped where there is none; on Linux what its FFmpeg may do (`linux_encoder_test.cpp`); and that sound asks
+    tone, a click seen and heard, the turn, and what is left when it breaks on the way (`PlatformEncoderOptions::breaksAt`: its types taken away on
+    Windows, stopped on Android, an error in its place on Linux); on the GPU and in software, skipped where there is none; on Linux what its FFmpeg may do (`linux_encoder_test.cpp`); and that sound asks
     for the `microphone` feature). `imlui_recording_sound_tests` has `Camera:record()` in scripts, in a program with
     `recording` and `microphone`, both made up. `imlui_feature_gallery_tests` (`tests/features/gallery/`:
     `saveToGallery()` into a folder of the test's own by `IMLUI_GALLERY_DIR`; the user's own folders are only asked
@@ -1050,7 +1051,12 @@ encoders and need no files, and `imlui_recording_sound_tests`, which run Lua. On
 `By/PlatformEncoderTest.*` one test at a time (a loop over `--gtest_list_tests`): the system's extractor, which reads the
 recorded files again, calls back into the program, and one without Java has no thread for that. After some files it
 waits forever, and so does every program after it until `media.extractor` is killed (as root). An app has the thread. A
-full disk is tried with `TMPDIR` in a small `tmpfs` (as root).
+full disk is tried with `TMPDIR` in a small `tmpfs` (as root): `*AFullDisk*` of the same tests fills it, and is skipped where
+the temporary folder's disk has more than 100 MB. On Linux nobody needs to be root for that:
+
+```sh
+unshare -rm sh -c 'mount -t tmpfs -o size=60m tmpfs /mnt && TMPDIR=/mnt imlui_feature_recording_tests --gtest_filter=*AFullDisk*'
+```
 
 A test that reads the log takes it with `imlui.test.log_capture`: on Android it goes to logcat, not to stderr. With
 several devices `adb -s <serial>` picks one.
@@ -1151,7 +1157,7 @@ ctest --preset web-tests -L web -V
 - **`web.recording`** (`tests/web/recording/run.mjs`): [`Camera:record()`](elements.md#camera) with both made up, in a program with the
   `microphone` feature and in one without. The page keeps what it would download, and each file is looked at in a muted `<video>`: its name and type,
   size, length, color, the clock at the left or mirrored at the right, its sound and none. It covers the pictures a second mirrored and not, a zoom on the way, `recordedTime`, the
-  question for the microphone and a refusal, `cancel()`, each way it ends (the window really minimized too), a browser without H.264 or without any type, an encoder that fails,
+  question for the microphone and a refusal, `cancel()`, each way it ends (the window really minimized too), a browser without H.264 or without any type, an encoder that fails (an `error` event of the test's),
   no room, and an app that quits. A file name after the two folders saves a recording.
 
 ### The skin test kit

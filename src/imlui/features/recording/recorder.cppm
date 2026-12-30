@@ -13,6 +13,11 @@
 //
 // The file is written next to its place, as `<path>.partial`, and gets its name once it is whole: there is a file that
 // plays, or none. A program that crashes leaves the partial one.
+//
+// An encoder that fails doesn't take the recording with it. A GPU's that does so in the first moment is replaced by the
+// one in software, which begins the file anew. Later the recording ends (EndedBy::Failed) with what was in the file:
+// its index has one encoder's parameters, so another can't go on with it. A disk that gets full is seen before it is,
+// while there is room for that index.
 export module imlui.features.recording.recorder;
 
 import std;
@@ -27,6 +32,7 @@ import imlui.features.recording.encoder;
 import imlui.features.recording.nv12;
 import imlui.features.recording.platform_encoder;
 import imlui.features.recording.sound_track;
+import imlui.features.recording.whole_mp4;
 import imlui.features.video.frame;
 import imlui.features.video.planes;
 import imlui.log;
@@ -60,8 +66,10 @@ void shutdownRecordings();
 /// The recordings whose thread isn't done (tests).
 [[nodiscard]] std::size_t recordingThreads();
 
-/// Tests: makes the encoders from now on; null: the platform's.
-void setEncoderMaker(std::function<MadeEncoder()> make);
+/// Tests: makes the encoders from now on, as platformEncoder() does; null: the platform's.
+void setEncoderMaker(std::function<MadeEncoder(PlatformEncoderOptions)> make);
+/// Tests: the bytes that are free on every disk from now on; null: what the system says.
+void setFreeSpace(std::function<std::uintmax_t()> free);
 
 } // namespace imlui::recording
 
@@ -95,15 +103,40 @@ constexpr std::chrono::milliseconds soundLook{10};
 constexpr double lastPicture = 0.25;
 /// For a camera that doesn't say its rate.
 constexpr double guessedRate = 30;
+/// A GPU's encoder that fails before this much is recorded (seconds) hands over to software.
+constexpr double firstMoment = 1;
+/// How often the disk's free space is looked at.
+constexpr std::chrono::seconds spaceLook{1};
+/// What the disk keeps free for the file's end (bytes): its index, which grows with the time, and what the encoder and
+/// the muxer still hold (seconds of it).
+constexpr double spaceForTheEnd = 16e6;
+constexpr double indexOfASecond = 5000;
+constexpr double heldSeconds = 2;
 /// shutdownRecordings() waits this long at most.
 constexpr std::chrono::seconds shutdownWait{5};
 
-std::function<MadeEncoder()>& encoderMaker() {
-    static std::function<MadeEncoder()> maker;
+std::function<MadeEncoder(PlatformEncoderOptions)>& encoderMaker() {
+    static std::function<MadeEncoder(PlatformEncoderOptions)> maker;
     return maker;
 }
 
-MadeEncoder makeEncoder() { return encoderMaker() ? encoderMaker()() : platformEncoder(); }
+MadeEncoder makeEncoder(PlatformEncoderOptions options = {}) {
+    return encoderMaker() ? encoderMaker()(options) : platformEncoder(options);
+}
+
+std::function<std::uintmax_t()>& freeSpace() {
+    static std::function<std::uintmax_t()> free;
+    return free;
+}
+
+/// Of the disk `file` is on, in bytes; none: the system doesn't know.
+std::optional<double> freeSpaceAt(const std::filesystem::path& file) {
+    if (freeSpace()) return static_cast<double>(freeSpace()());
+    std::error_code ec;
+    const std::filesystem::space_info space = std::filesystem::space(file, ec);
+    if (ec || space.capacity == 0) return std::nullopt;
+    return static_cast<double>(space.available);
+}
 
 std::filesystem::path fromUtf8(std::string_view text) { return std::u8string{text.begin(), text.end()}; }
 
@@ -143,6 +176,14 @@ private:
 
     /// Records until the end, whatever it is, and has the file finished. The message: there is none.
     [[nodiscard]] Done record(const std::filesystem::path& partial);
+    /// Has the encoder make the file, for pictures as the first one.
+    [[nodiscard]] Done open(const std::filesystem::path& partial);
+    /// A file begun anew by the encoder in software, where the GPU's failed for `why`; else that.
+    [[nodiscard]] Done beginAgain(const std::filesystem::path& partial, Done why);
+    [[nodiscard]] bool mayBeginAgain() const { return m_encoder->onGpu() && m_last < firstMoment; }
+    /// After a failure for `why`: a whole file with what is in it. The message: there is none.
+    [[nodiscard]] Done rescue(const std::filesystem::path& partial, const std::string& why);
+    [[nodiscard]] bool diskFull(const std::filesystem::path& partial);
     [[nodiscard]] Done write(video::StoredFrame picture);
     /// Gives the sound that is there, waiting for the first of it.
     [[nodiscard]] Done writeSound(std::chrono::milliseconds wait);
@@ -179,11 +220,15 @@ private:
     std::shared_ptr<audio::SoundFeed> m_feed; ///< none: no sound, or no more
     int m_channels;                           ///< 0: no sound
     std::optional<SoundTrack> m_track;
-    std::vector<std::int16_t> m_samples;   ///< for the encoder
-    std::deque<audio::SoundBlock> m_early; ///< what came before the first picture did: it may be of its time
-    std::optional<double> m_start;         ///< the first picture's time
-    double m_last = 0;                     ///< the last one's, from the start
-    double m_step = 0;                     ///< from the one before to it
+    std::vector<std::int16_t> m_samples; ///< for the encoder
+    /// What came last before the first picture did: it may be of its time. And while the file may begin anew.
+    std::deque<audio::SoundBlock> m_early;
+    bool m_written = false; ///< a picture is in the file
+    double m_bytes = 0;     ///< a second, about
+    std::chrono::steady_clock::time_point m_spaceSeen{};
+    std::optional<double> m_start; ///< the first picture's time
+    double m_last = 0;             ///< the last one's, from the start
+    double m_step = 0;             ///< from the one before to it
     std::atomic<int> m_leftOut = 0;
 };
 
@@ -196,7 +241,7 @@ void RecorderState::end(EndedBy why, std::string message) {
         m_over = true;
     }
     m_wake.notify_all();
-    if (why == EndedBy::Changed || why == EndedBy::Lost) post(&askFrameForRecording); // nobody else knows yet
+    if (why != EndedBy::Stopped && why != EndedBy::Off) post(&askFrameForRecording); // nobody else knows yet
 }
 
 bool RecorderState::frame(const video::Frame& frame, double now) {
@@ -266,13 +311,14 @@ std::expected<void, std::string> RecorderState::writeSound(std::chrono::millisec
         }
         if (!*block) break;
         wait = std::chrono::milliseconds{0};
-        if (m_track) {
-            m_track->add(**block, m_samples);
-        } else {
-            m_early.push_back(std::move(**block));
-            while (m_early.front().time < m_early.back().time - soundEarly)
-                m_early.pop_front();
+        if (m_track) m_track->add(**block, m_samples);
+        if (m_track && !mayBeginAgain()) {
+            m_early.clear();
+            continue;
         }
+        m_early.push_back(std::move(**block));
+        while (m_early.front().time < m_early.back().time - soundEarly)
+            m_early.pop_front();
     }
     return giveSound();
 }
@@ -291,7 +337,7 @@ std::expected<void, std::string> RecorderState::write(video::StoredFrame picture
     if (!m_start) {
         m_start = picture.time;
         if (m_channels > 0) m_track.emplace(picture.time, m_channels);
-        for (const audio::SoundBlock& block : std::exchange(m_early, {}))
+        for (const audio::SoundBlock& block : m_early)
             m_track->add(block, m_samples);
     }
     const double time = picture.time - *m_start;
@@ -300,6 +346,7 @@ std::expected<void, std::string> RecorderState::write(video::StoredFrame picture
     m_step = time - m_last;
     m_last = time;
     if (Done written = m_encoder->picture(video::planesOf(picture)); !written) return written;
+    m_written = true;
     m_time = time;
     {
         const std::scoped_lock lock{m_mutex};
@@ -324,28 +371,80 @@ std::expected<void, std::string> RecorderState::finishSound() {
     return giveSound();
 }
 
-std::expected<void, std::string> RecorderState::record(const std::filesystem::path& partial) {
+bool RecorderState::diskFull(const std::filesystem::path& partial) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < m_spaceSeen + spaceLook) return false;
+    m_spaceSeen = now;
+    const std::optional<double> free = freeSpaceAt(partial);
+    return free && *free < spaceForTheEnd + m_time * indexOfASecond + m_bytes * heldSeconds;
+}
+
+std::expected<void, std::string> RecorderState::open(const std::filesystem::path& partial) {
     Kind kind;
+    {
+        const std::scoped_lock lock{m_mutex};
+        kind = *m_kind;
+    }
+    const int width = evenSide(kind.width);
+    const int height = evenSide(kind.height);
+    const BitRates bits = bitRates(m_plan.quality, width, height, m_frameRate);
+    m_bytes = (bits.video + bits.sound) / 8.0;
+    return m_encoder->open({.path = partial,
+                            .width = width,
+                            .height = height,
+                            .frameRate = m_frameRate,
+                            .color = encodedColor(height),
+                            .rotation = kind.rotation,
+                            .videoBits = bits.video,
+                            .channels = m_channels,
+                            .soundBits = bits.sound});
+}
+
+std::expected<void, std::string> RecorderState::beginAgain(const std::filesystem::path& partial, Done why) {
+    if (!mayBeginAgain() || m_over || !wanted()) return why;
+    MadeEncoder software = makeEncoder({.gpu = false});
+    if (!software) return why;
+    log::warn("recording: the GPU's encoder failed at once, software begins again: {}", why.error());
+    m_encoder = std::move(*software); // the one before lets go of the file
+    m_start.reset();
+    m_track.reset();
+    m_samples.clear();
+    m_last = 0;
+    m_step = 0;
+    m_time = 0;
+    m_written = false;
+    if (Done opened = open(partial); !opened)
+        return std::unexpected{std::format("{}; then, in software: {}", why.error(), opened.error())};
+    return {};
+}
+
+std::expected<void, std::string> RecorderState::rescue(const std::filesystem::path& partial, const std::string& why) {
+    {
+        const std::scoped_lock lock{m_mutex};
+        m_endedBy = EndedBy::Failed; // also of one that was stopped: its last is missing
+        m_message = why;
+    }
+    if (!m_written) return std::unexpected{why};
+    Done kept = m_encoder->rescue();
+    m_encoder.reset(); // lets go of the file
+    const std::optional<double> length = kept ? lengthOfMp4(partial) : std::nullopt;
+    if (kept && !(length > 0)) kept = std::unexpected{std::string{"its file isn't whole"}};
+    if (!kept) return std::unexpected{std::format("{}; what was recorded before can't be kept: {}", why, kept.error())};
+    m_time = *length;
+    log::warn("recording: '{}' ends after {:.1f} s: {}", m_plan.path, *length, why);
+    return {};
+}
+
+std::expected<void, std::string> RecorderState::record(const std::filesystem::path& partial) {
+    bool begins = false;
     {
         std::unique_lock lock{m_mutex};
         m_wake.wait(lock, [this] { return m_kind || m_over || !wanted(); });
-        if (m_kind) kind = *m_kind;
+        begins = m_kind && !m_over && wanted();
     }
-    if (kind.width > 0 && !m_over && wanted()) {
-        const int width = evenSide(kind.width);
-        const int height = evenSide(kind.height);
-        const BitRates bits = bitRates(m_plan.quality, width, height, m_frameRate);
-        if (Done opened = m_encoder->open({.path = partial,
-                                           .width = width,
-                                           .height = height,
-                                           .frameRate = m_frameRate,
-                                           .color = encodedColor(height),
-                                           .rotation = kind.rotation,
-                                           .videoBits = bits.video,
-                                           .channels = m_channels,
-                                           .soundBits = bits.sound});
-            !opened)
-            return opened;
+    if (begins) {
+        if (Done opened = open(partial); !opened) return opened;
+        if (diskFull(partial)) return std::unexpected{std::string{"the file can't be written: the disk is full"}};
         const std::scoped_lock lock{m_mutex};
         m_ready = true;
     }
@@ -363,13 +462,13 @@ std::expected<void, std::string> RecorderState::record(const std::filesystem::pa
                 m_pictures.pop_front();
             }
         }
-        if (picture) {
-            if (Done written = write(std::move(*picture)); !written) return written;
-        } else if (over) {
-            break;
-        }
-        if (Done given = writeSound(std::chrono::milliseconds{0}); !given) return given;
-        if (m_encoder->full()) end(EndedBy::Lost, "the file is as large as it can get here");
+        if (!picture && over) break;
+        Done done = picture ? write(std::move(*picture)) : Done{};
+        if (done) done = writeSound(std::chrono::milliseconds{0});
+        if (!done) done = beginAgain(partial, std::move(done));
+        if (!done) return done;
+        if (m_encoder->full()) end(EndedBy::Failed, "the file is as large as it can get here");
+        if (begins && diskFull(partial)) end(EndedBy::Failed, "the disk is full");
     }
     if (!m_start) {
         const std::scoped_lock lock{m_mutex};
@@ -413,23 +512,31 @@ void RecorderState::run() {
                                   }};
     std::filesystem::path partial;
     std::expected<RecordedVideo, std::string> result;
+    bool whole = false; ///< the file: it has its name, or keeps the partial one, as the result says
     try {
         partial = fromUtf8(m_plan.path + ".partial");
-        const Done done = record(partial);
-        m_encoder.reset(); // lets go of the file
-        if (done && wanted()) {
-            result = place(partial);
-        } else {
-            std::error_code ec;
-            std::filesystem::remove(partial, ec);
-            if (!done) result = std::unexpected{done.error()};
+        Done done = record(partial);
+        if (!done) {
+            end(EndedBy::Failed, done.error()); // the camera's pictures aren't wanted meanwhile
+            if (wanted()) done = rescue(partial, done.error());
         }
+        m_encoder.reset(); // lets go of the file
+        whole = done && wanted();
+        if (whole)
+            result = place(partial);
+        else if (!done)
+            result = std::unexpected{done.error()};
     } catch (const std::exception& e) { // no memory, a path that isn't UTF-8
         result = std::unexpected{std::string{e.what()}};
+        whole = false;
     }
     m_encoder.reset();
     m_feed.reset();
-    end(EndedBy::Lost, result ? std::string{} : result.error()); // where the encoder failed
+    end(EndedBy::Failed, result ? std::string{} : result.error()); // one that was cancelled, or threw
+    if (!whole) {
+        std::error_code ec;
+        std::filesystem::remove(partial, ec);
+    }
     if (const int count = m_leftOut; count > 0)
         log::info("recording: {} pictures left out of the recording '{}': the encoder was slower than the camera",
                   count, m_plan.path);
@@ -537,6 +644,8 @@ void shutdownRecordings() {
 
 std::size_t recordingThreads() { return recorders().size(); }
 
-void setEncoderMaker(std::function<MadeEncoder()> make) { encoderMaker() = std::move(make); }
+void setEncoderMaker(std::function<MadeEncoder(PlatformEncoderOptions)> make) { encoderMaker() = std::move(make); }
+
+void setFreeSpace(std::function<std::uintmax_t()> free) { freeSpace() = std::move(free); }
 
 } // namespace imlui::recording

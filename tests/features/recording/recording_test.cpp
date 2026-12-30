@@ -40,9 +40,9 @@ import imlui.types.type_builder;
 using namespace imlui;
 using namespace imlui::camera;
 using namespace imlui::recording;
+using imlui::test::FakeEncoders;
 using imlui::testing::FakeCamera;
 using imlui::testing::FakeCameras;
-using imlui::test::FakeEncoders;
 using imlui::testing::FakeMicrophone;
 using imlui::testing::FakeMicrophones;
 
@@ -221,7 +221,7 @@ protected:
         check(std::format("r.message == [[{}]]", message));
         EXPECT_TRUE(there());
         encoders->with([](const FakeEncoders& e) {
-            EXPECT_TRUE(std::ranges::any_of(e.got, [](const auto& got) { return got.duration > 0; }));
+            EXPECT_TRUE(std::ranges::any_of(e.got, [](const auto& got) { return got.duration > 0 || got.rescued; }));
         });
     }
     void expectRefused(std::string_view why, std::string_view options = "nil", std::string_view name = "a.mp4") {
@@ -713,12 +713,22 @@ TEST_F(RecordingTest, APlatformWithoutAnEncoderSaysSo) {
     EXPECT_EQ(microphones->with("m", [](const FakeMicrophone& m) { return m.opened; }), 0); // nor was anybody asked
 }
 
-TEST_F(RecordingTest, AFullDiskEndsItWithoutAFile) {
+TEST_F(RecordingTest, AnEncoderThatFailsEndsItWithTheFile) {
     show();
     recordSome();
-    encoders->with([](FakeEncoders& e) { e.manner.failsAtPicture = "the disk is full"; });
+    encoders->with([](FakeEncoders& e) { e.manner.failsAtPicture = "the driver is gone"; });
+    expectEnded("failed", "the driver is gone");
+    check("r.duration > 0 and r.size > 0");
+    ASSERT_TRUE(until("not c.recording"));
+    check("c.status == 'running'");
+}
+
+TEST_F(RecordingTest, ADiskThatIsFullAtOnceLeavesNoFile) {
+    show();
+    recordSome();
+    encoders->with([](FakeEncoders& e) { e.manner.failsAtPicture = e.manner.cannotRescue = "the disk is full"; });
     ASSERT_TRUE(until("failed"));
-    check("failed == 'Camera:record: the disk is full'");
+    check("failed == [[Camera:record: the disk is full; what was recorded before can't be kept: the disk is full]]");
     ASSERT_TRUE(until("not c.recording"));
     EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
     check("c.status == 'running'");

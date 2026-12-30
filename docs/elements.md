@@ -3884,18 +3884,25 @@ Column {
   when it began. When the encoder can't keep up, pictures are left out, never sound, and the preview isn't held up.
 
 **A recording doesn't keep the camera on**: the camera is on only while it is seen, whatever it does. When it goes off the
-recording ends with it, with a file that plays, and `ended` says why:
+recording ends with it, with a file that plays, and `ended` says why. So does one that can't go on by itself: an app that
+is told `"failed"` still has what was recorded until then.
 
 | `ended` | |
 |---|---|
 | `"stopped"` | `stopRecording()`. |
 | `"off"` | The camera went off: the element wasn't seen any more or not `active`, the window was minimized, the app went to the background or ended. |
 | `"changed"` | Another `device`, or another size or rate, was set, or the camera changed its pictures' size. |
-| `"lost"` | The camera or the microphone failed or was unplugged, or the file is as large as it can get (4 GB on Android). |
+| `"lost"` | The camera or the microphone failed or was unplugged. |
+| `"failed"` | The recording itself couldn't go on; `message` says why: the encoder failed (what it still held is missing, up to about a second), the disk is full, or the file is as large as it can get (4 GB on Android). |
+
+A GPU's encoder that fails in the first second is replaced by the one in software, and the recording goes on: its file
+begins there, and `recordedTime` counts from 0 again. Later it can't be, as an MP4 is one encoder's. A disk counts as full
+while there is still room for the file's end, about 20 MB.
 
 The future fails only when there is no file: the camera isn't `"running"`, it is recording already, the microphone that was
-asked for is missing, refused or silent, the folder isn't there, the disk is full, or it was stopped before its first
-picture. `recording:cancel()` on the future ends it and leaves no file.
+asked for is missing, refused or silent, the folder isn't there, the disk is full already, it was stopped before its first
+picture, or what was recorded can't be made a file that plays (the message says so, and nothing is left on the disk).
+`recording:cancel()` on the future ends it and leaves no file.
 
 **The app's own C++ can look at the pictures**, for what imlui doesn't do itself, such as reading a QR code with a library the app
 brings: `frameListener = scanner.listener` hands them to a listener the app registered, a few a second, on a thread of its own, on every platform
@@ -3989,6 +3996,7 @@ The same Lua as [above](#camera) records there, by the browser's own `MediaRecor
 - **Mirrored** (as a webcam's or a front camera's preview is by itself) each picture is drawn once more before the browser encodes it, on the
   page's thread: an app that is busy for long may lose pictures of the recording. So it is for a camera that doesn't zoom by itself, as a computer's,
   zoomed or not, since a recording can't change over to it later. `mirrored = false` with a camera that does records its stream itself, without that.
+- **When the browser's encoder fails**, `ended` is `"failed"` and what it had recorded is downloaded; the future fails when that is nothing.
 - **Another tab in front, or a minimized window**, ends it with `"off"`, and the download comes at once; the future settles when the page is
   seen again. A phone that is turned changes the picture's size, which ends it with `"changed"`.
 - **The browser asks for the microphone** at the first `record()` with one; the camera stays on meanwhile.

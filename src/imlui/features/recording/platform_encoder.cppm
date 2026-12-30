@@ -11,6 +11,9 @@ export namespace imlui::recording {
 struct PlatformEncoderOptions {
     /// Whether the GPU encodes where it can, software where it can't; else software alone.
     bool gpu = true;
+    /// Tests: from this picture on (the first is 1) the opened encoder of the pictures is broken, as by a driver that
+    /// gives up; 0: it isn't.
+    int breaksAt = 0;
 };
 
 /// An encoder of the platform's, not opened. The message when it has none: a platform without a backend yet, or a
