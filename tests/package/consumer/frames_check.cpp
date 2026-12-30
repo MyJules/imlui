@@ -8,7 +8,10 @@ import imlui.features.camera.frame_receiver;
 import imlui.features.video.frame;
 import imlui.testing.made_up_cameras;
 
-int main() {
+int main(int argc, char** argv) {
+    // imlui's own files come with the library (its CMake target links imlui::imlui besides the feature).
+    if (!imlui::defaultConfig(argc, argv).resources.exists("imlui:/imlui.lua")) return 3;
+
     imlui::testing::MadeUpCameras cameras;
     const imlui::testing::Facing facing = imlui::testing::Facing::Front;
     cameras.plug({.id = "desk", .facing = facing});

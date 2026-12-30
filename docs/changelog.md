@@ -6,6 +6,7 @@ The `master` branch, newest first:
 
 | Commit | Change |
 |---|---|
+| (docs: what a library that listens to a camera links) | **[An app's library that imports a feature's module](extending.md#reading-a-cameras-pictures-in-your-own-c) links `imlui::imlui` besides `imlui::feature_camera`**: a feature's target, each one's, brings imlui's modules but not its files and `defaultConfig()`, which a program that had imlui only through that library then missed. Tests: the package tests' `consumer_frames`, which has it only through `consumer_meter`. |
 | (fix: naming a made-up camera's side) | **`imlui::testing::Facing` and `PicturePoint`** are exported by `imlui.testing.made_up_cameras`: `MadeUpCamera::facing` and `MadeUpCameraControls::focus` were of types that a program outside imlui couldn't name. Tests: the package tests' `consumer_frames`. |
 | (fix: a made-up camera in the dark) | **`setDark(id, true)` of the [made-up cameras](ui-tests.md#made-up-cameras-and-microphones) makes the picture dark**, not only what the automatic flash goes by, so an app that looks at the pictures itself (a `frameListener`) is tested with it: a twelfth as bright, until the camera's light is on. Tests: `MadeUpCamerasTest.ADarkOnesPictureIsDark`. |
 | (fix: a UI test's gallery moves) | **`saveToGallery(path, { move = true })` moves the file in a UI test as well** ([the gallery](lua-api.md#saving-to-the-gallery)): it was copied, and the file stayed, so a test couldn't see that the app gives it away. Tests: `GalleryScriptTest.AUiTestsGalleryIsAFolderOfItsOwn`, `gallery_test.lua`. |
