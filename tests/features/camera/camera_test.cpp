@@ -912,7 +912,7 @@ TEST_F(CameraTest, ACameraWithoutFormatsIsOpenedAgainForAnotherWish) {
     ASSERT_TRUE(until("c.status == 'running'"));
     run("c.resolution = { width = 1280, height = 720 }");
     ASSERT_TRUE(until([&] { return browser.opened.size() == 2; }, "opened again"));
-    EXPECT_EQ(browser.wishes.back(), (Wish{.width = 1280, .height = 720}));
+    EXPECT_EQ(browser.wishes.back(), (Wish{.width = 1280, .height = 720, .stills = true}));
     EXPECT_EQ(browser.on, 1);
     run("c.resolution = { width = 1280, height = 720 }"); // the same
     frames(5);
