@@ -1202,7 +1202,11 @@ Box { height = "fill", ListView { ... },                                -- a flo
 ```
 
 **A child larger than the box** makes the box as large, as it does a `Column`: `Box { width = 44, height = 44,
-IconButton { "settings" } }` is 48 x 48 when the button's touch target is, and is placed as that by what it is in.
+IconButton { "settings" } }` is 48 x 48 when the button's touch target is, and is placed as that by what it is in. The
+other children are anchored in that size, and a fill (`width = "fill"`, `height = "fill"`) fills it; one that doesn't fill
+is laid out in the size the box asks for (a text wraps at its `width`). A child with a negative margin doesn't make the box
+larger. So a button over a page taller than its `height = "fill"` box is at the page's end: to have it stay in view, put
+the page in a [`ScrollView`](#scrollview) in the box.
 
 Overlapping children are hit in drawing order: the topmost takes the mouse. Two children inside the *same* layer that
 overlap follow ImGui's rule instead (the first one submitted is hovered).
