@@ -912,7 +912,7 @@ TEST_F(CameraTest, ACameraWithoutFormatsIsOpenedAgainForAnotherWish) {
     ASSERT_TRUE(until("c.status == 'running'"));
     run("c.resolution = { width = 1280, height = 720 }");
     ASSERT_TRUE(until([&] { return browser.opened.size() == 2; }, "opened again"));
-    EXPECT_EQ(browser.wishes.back(), (Wish{.width = 1280, .height = 720, .stills = true}));
+    EXPECT_EQ(browser.wishes.back(), (Wish{.width = 1280, .height = 720}));
     EXPECT_EQ(browser.on, 1);
     run("c.resolution = { width = 1280, height = 720 }"); // the same
     frames(5);
@@ -1501,7 +1501,7 @@ TEST_F(CameraTest, APhotoInFullIsZoomedAsThePicture) {
     EXPECT_NEAR(taken.rgba[0], leftLuma, 3); // the frame, a quarter of each side, is out of sight
 }
 
-TEST_F(CameraTest, APhotoIsInFullUnlessThePictureShownIsAskedFor) {
+TEST_F(CameraTest, APhotoIsThePictureShownUnlessItIsAskedForInFull) {
     FakeCamera camera = small("a");
     camera.still = {.width = 160, .height = 120};
     fake->plug(std::move(camera));
@@ -1510,22 +1510,26 @@ TEST_F(CameraTest, APhotoIsInFullUnlessThePictureShownIsAskedFor) {
     ASSERT_TRUE(until("c.status == 'running'"));
     capture();
     ASSERT_TRUE(until("got or failed"));
-    EXPECT_EQ(photo().width, 160);
+    EXPECT_EQ(photo().width, 16);
     fake->with("a", [](const FakeCamera& f) {
-        EXPECT_EQ(f.stills.size(), 1U);
+        EXPECT_FALSE(f.forStills); // an app without photos doesn't pay for them
+        EXPECT_TRUE(f.stills.empty());
         EXPECT_EQ(f.opened, 1);
     });
     // Another wish is another session.
-    run("c.photoResolution = 'stream'");
+    run("c.photoResolution = 'full'");
     ASSERT_TRUE(until([&] { return fake->with("a", [](const FakeCamera& f) { return f.opened == 2; }); }, "again"));
+    EXPECT_TRUE(fake->with("a", [](const FakeCamera& f) { return f.forStills; }));
     ASSERT_TRUE(until("c.status == 'running'"));
     ASSERT_TRUE(until(
         [&] {
             capture();
-            return until("got or failed") && photo().width == 16;
+            return until("got or failed") && photo().width == 160;
         },
-        "the picture shown"));
-    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.stills.size(); }), 1U);
+        "one of its own"));
+    run("c.photoResolution = 'stream'");
+    ASSERT_TRUE(until([&] { return fake->with("a", [](const FakeCamera& f) { return f.opened == 3; }); }, "and back"));
+    EXPECT_FALSE(fake->with("a", [](const FakeCamera& f) { return f.forStills; }));
     // One that takes none gives the picture shown, and isn't turned on again for it.
     run("c.photoResolution = 'full'; c.device = 'b'");
     ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'b'"));
@@ -1544,7 +1548,7 @@ TEST_F(CameraTest, APhotoIsThePictureShownWhereTheCameraRefusesItsOwn) {
     camera.stillRefused = true;
     camera.abilities.light = true;
     fake->plug(std::move(camera));
-    run("c = Camera { width = 160 }; root = Column { c }");
+    run("c = Camera { width = 160, photoResolution = 'full' }; root = Column { c }");
     ASSERT_TRUE(until("c.status == 'running'"));
     capture();
     ASSERT_TRUE(until("got or failed"));

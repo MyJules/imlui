@@ -582,7 +582,7 @@ TEST_F(RecordingTest, APhotoInFullIsTakenMeanwhile) {
     FakeCamera camera = recorded("a");
     camera.still = {.width = 320, .height = 240};
     cameras->plug(std::move(camera));
-    show("");
+    show("photoResolution = 'full'");
     recordSome();
     run("photo = nil; c:capture():next(function(p) photo = p end)");
     ASSERT_TRUE(until("photo"));

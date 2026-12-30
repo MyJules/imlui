@@ -83,7 +83,7 @@ struct CaptureOptions {
 /// A camera's live picture as an element.
 ///
 /// Props:   device = "default" (positional; "front", "back" or an id of cameras()), active = true, resolution = "auto"
-///          ({ width, height }), frameRate = "auto" (a number), photoResolution = "full" ("stream"),
+///          ({ width, height }), frameRate = "auto" (a number), photoResolution = "stream" ("full"),
 ///          mirrored = "auto" (true, false), fillMode = "fit"
 ///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text), zoom = 1, torch = false,
 ///          exposure = 0 (EV), frameListener = nil (an app's FrameListener, imlui.features.camera.frame_listener)
@@ -223,7 +223,7 @@ private:
     bool m_active = true;
     ResolutionChoice m_resolution = Automatic::Auto;
     FrameRateChoice m_frameRate = Automatic::Auto;
-    PhotoResolution m_photoResolution = PhotoResolution::Full;
+    PhotoResolution m_photoResolution = PhotoResolution::Stream;
     Mirroring m_mirrored = Mirroring::Auto;
     FillMode m_fillMode = FillMode::Fit;
     float m_rounding = 0.0f;
@@ -309,7 +309,7 @@ struct imlui::LuaFields<imlui::camera::CaptureOptions> {
         field("flash", &T::flash)
             .doc("The camera's light for this photo: `\"off\"` (default), `\"on\"`, or `\"auto\"`: where the camera "
                  "says that it is too dark (a browser's never does). The photo comes about a second later then, once "
-                 "the camera got used to the light. A photo the camera takes itself (`photoResolution`) is "
+                 "the camera got used to the light. A photo the camera takes itself (`photoResolution = \"full\"`) is "
                  "taken with its flash. Without a light (`hasTorch`) it is taken as with `\"off\"`.")};
 };
 
@@ -430,11 +430,12 @@ void Camera::declare(TypeBuilder<Camera>& type) {
              "dark. `\"auto\"` (default): about 30.")
         .property("photoResolution", &Camera::photoResolution, &Camera::setPhotoResolution)
         .doc(
-            "How large `capture()`'s photos are. `\"full\"` (default): an Android camera takes one itself, as large as "
-            "it has them in the picture's proportions (many millions of pixels, up to 25, 4 bytes each), which takes "
-            "it a moment, with its flash where `capture()` wants one; other cameras, and one with nothing larger, "
-            "give the picture shown. `\"stream\"`: the picture shown, at once. Set it before: a change turns such a "
-            "camera off and on again. Of several that show one camera, the one that has shown it longest decides.")
+            "How large `capture()`'s photos are. `\"stream\"` (default): the picture shown, at once. `\"full\"`, for a "
+            "camera app: an Android camera takes one itself, as large as it has them in the picture's proportions "
+            "(many millions of pixels, up to 25, 4 bytes each), which takes it a moment, with its flash where "
+            "`capture()` wants one; it fails if the camera goes off before it came. Other cameras, and one with "
+            "nothing larger, give the picture shown. Set it before: a change turns such a camera off and on again. "
+            "Of several that show one camera, the one that has shown it longest decides.")
         .property("mirrored", &Camera::mirrored, &Camera::setMirrored)
         .doc("Left and right swapped, as people know themselves. `\"auto\"` (default): unless the camera is known to "
              "look away from the user (`\"back\"`), so a desktop's webcam is mirrored. A photo is as it is "
@@ -514,13 +515,13 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .method("capture", &Camera::capture, {"options"})
         .doc(
             "Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
-            "off, zoomed as it is shown. An Android camera takes it itself, large and a moment later "
-            "(`photoResolution`); elsewhere it is the picture shown, at once (`videoWidth` x `videoHeight`; "
-            "`resolution` asks for more). With `capture { flash = \"on\" }` the camera's light or flash is on for it. "
+            "off, zoomed as it is shown and as large as the stream (`videoWidth` x `videoHeight`; `resolution` asks "
+            "for more, and with `photoResolution = \"full\"` an Android camera takes it itself, large and a moment "
+            "later). With `capture { flash = \"on\" }` the camera's light or flash is on for it. "
             "It is mirrored if the picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
             "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
             "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
-            "off while the element isn't seen, also when it goes off before its own photo came.")
+            "off while the element isn't seen, also when it goes off before a photo of its own came.")
         .signal<std::string>("onError", {"message"})
         .doc("Called when `status` becomes `\"denied\"`, `\"missing\"`, `\"busy\"` or `\"error\"`, with what is wrong. "
              "Without a handler an `\"error\"` is reported as a script error, and the others are written to the log.");
