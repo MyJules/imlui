@@ -343,7 +343,7 @@ function MadeUpCameras:unplug(id) end
 ---@param busy boolean
 function MadeUpCameras:setBusy(id, busy) end
 
----It is too dark for a picture without its light: `flash = "auto"` uses it.
+---It is dark where it looks: its pictures are nearly black until its light is on, and `flash = "auto"` uses it.
 ---@param id string
 ---@param dark boolean
 function MadeUpCameras:setDark(id, dark) end

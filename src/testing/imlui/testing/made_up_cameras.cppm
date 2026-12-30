@@ -65,7 +65,8 @@ public:
     void unplug(const std::string& id);
     /// Another program has it: it can't be turned on. One that is on stays on.
     void setBusy(const std::string& id, bool busy);
-    /// It is too dark for a picture without its light: `flash = "auto"` uses it.
+    /// It is dark where it looks: its pictures are nearly black, halves and all, until its light is on (all bright, a
+    /// few pictures later), and `flash = "auto"` uses it.
     void setDark(const std::string& id, bool dark);
     [[nodiscard]] bool isOn(const std::string& id) const;
     [[nodiscard]] MadeUpCameraControls controls(const std::string& id) const;

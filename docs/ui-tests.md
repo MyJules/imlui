@@ -260,7 +260,7 @@ end)
 | `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it neither zooms by itself nor has a light nor focuses. |
 | `unplug(id)` | |
 | `setBusy(id, busy)` | Another program has it: it can't be turned on (`status` `"busy"`). One that is on stays on. |
-| `setDark(id, dark)` | It is too dark for a picture without its light: `capture { flash = "auto" }` uses it. |
+| `setDark(id, dark)` | It is dark where it looks: `capture { flash = "auto" }` uses its light, and the picture is nearly black (see below). |
 | `isOn(id)` | Whether it is on. |
 | `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y } }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is a place of the picture, from (0, 0) at the top left to (1, 1), nil for none. |
 
@@ -270,7 +270,14 @@ end)
 | `unplug(id)`, `setBusy(id, busy)`, `isOn(id)` | As a camera's. |
 
 An `id` that was never plugged in is an error. The pictures have a dark left half and a light right half, at the format's
-rate, so a mirrored preview is told from one that isn't; what takes them, and records them, is what runs in the app.
+rate, so a mirrored preview is told from one that isn't; what takes them, and records them, is what runs in the app. How bright
+they are, of 255, for an app that looks at them itself (a [`frameListener`](extending.md#reading-a-cameras-pictures-in-your-own-c)):
+
+| | Left half | Right half |
+|---|---|---|
+| As plugged in | 60 | 180 |
+| After `setDark(id, true)` | 5 | 15 |
+| With its light on (`torch`, a flash), dark or not, from the fourth picture | 230 | 230 |
 
 **In a program with a window** (the app with made-up cameras, to look at it or to take its pictures) one object made before
 `run()` does the same: the system's cameras stay out for as long as it is there.
