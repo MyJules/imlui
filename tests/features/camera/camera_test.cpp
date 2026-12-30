@@ -22,6 +22,7 @@ import imlui.lua.errors;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
+import imlui.test.exif;
 import imlui.test.fake_shader;
 import imlui.test.log_capture;
 import imlui.test.temp_dir;
@@ -189,14 +190,18 @@ protected:
         ASSERT_TRUE(until("failed or got"));
         check(std::format("failed == 'Camera:capture: {}'", why));
     }
+    /// The bytes of the file `name` that `got` is saved to.
+    [[nodiscard]] std::string photoFile(std::string_view name) {
+        const std::u8string folder = dir.path().generic_u8string();
+        run(std::format("saved = nil; got:save([[{}/{}]]):next(function() saved = true end)",
+                        std::string{folder.begin(), folder.end()}, name));
+        EXPECT_TRUE(until("saved"));
+        std::ifstream in{dir.path() / name, std::ios::binary};
+        return {std::istreambuf_iterator<char>{in}, {}};
+    }
     /// `got`, saved to a PNG and read.
     [[nodiscard]] DecodedImage photo() {
-        const std::u8string folder = dir.path().generic_u8string();
-        run(std::format("saved = nil; got:save([[{}/photo.png]]):next(function() saved = true end)",
-                        std::string{folder.begin(), folder.end()}));
-        EXPECT_TRUE(until("saved"));
-        std::ifstream in{dir.path() / "photo.png", std::ios::binary};
-        const std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+        const std::string bytes = photoFile("photo.png");
         return decodeImage(std::as_bytes(std::span{bytes}));
     }
     /// The grays in the middles of its quarters: top left, top right, bottom left, bottom right.
@@ -414,6 +419,22 @@ TEST_F(CameraTest, APhotoCanBeTakenAsSoonAsItRuns) {
     ASSERT_TRUE(until("got or failed"));
     check("failed == nil and got.width == 16 and got.height == 12");
     expectNear(quarters(photo()), {leftLuma, rightLuma, leftLuma, rightLuma});
+}
+
+TEST_F(CameraTest, APhotosFileSaysWhenItWasTaken) {
+    fake->plug(small("a", Facing::Back));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    const auto before = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+    capture();
+    ASSERT_TRUE(until("got"));
+    const auto after = std::chrono::system_clock::now();
+    for (const std::string_view name : {"photo.jpg", "photo.png"}) {
+        const auto tags = test::readExif(photoFile(name));
+        ASSERT_TRUE(tags) << name;
+        EXPECT_GE(test::takenTime(*tags), before) << name;
+        EXPECT_LE(test::takenTime(*tags), after) << name;
+    }
 }
 
 TEST_F(CameraTest, APhotoOutlivesTheCamera) {

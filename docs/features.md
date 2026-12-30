@@ -560,6 +560,11 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
+- **What a photo's file says about itself** (EXIF; `save`, `encode` and [`saveToGallery`](#gallery) alike): when it was
+  taken, as the device's local date and time with milliseconds and the offset from UTC (`DateTimeOriginal` and `DateTime`, with their
+  `SubSecTime` and `OffsetTime`), and that it is upright (`Orientation` 1). **Nothing else**: not the place, not the camera, the device,
+  the app or the user. The offset does tell the time zone, so an app that sends photos to others may
+  want to say so. It is in a JPEG and in a PNG; Windows and Android 10 read it in a JPEG only.
 - **Recordings** are a feature of their own, [`recording`](#recording).
 - **Zoom, light and focus** ([how](elements.md#camera)): `zoom` works everywhere, in photos and recordings as in the preview. By
   the camera itself on Android and in a browser that lets a page do it, elsewhere as the middle of the picture, up to 4 times. The light
@@ -652,8 +657,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera galler
   and videos. It can't see or change the others there, and this feature doesn't look at them.
 - **A test saves to a temporary folder** of its own ([UI tests](ui-tests.md#how-it-runs)). `IMLUI_GALLERY_DIR=<folder>` in the
   environment has Windows and Linux use that folder's `Pictures` and `Videos` instead of the user's.
-- **Not there:** the photos the user has (to pick one: [`filedialogs`](#filedialogs)), deleting, the date and place in
-  the file (EXIF), sharing.
+- **Not there:** the photos the user has (to pick one: [`filedialogs`](#filedialogs)), deleting, sharing.
 
 ## Backends
 

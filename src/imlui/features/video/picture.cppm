@@ -13,6 +13,7 @@ export module imlui.features.video.picture;
 import std;
 
 import imlui.features.video.convert;
+import imlui.features.video.exif;
 import imlui.features.video.frame;
 import imlui.features.video.planes;
 import imlui.image.encode;
@@ -34,6 +35,8 @@ struct ShownPicture {
     double zoom = 1;
     /// Makes `pixels`, which are empty then, on the thread that wants them: they aren't in RGBA yet.
     std::function<std::vector<std::uint8_t>()> convert{};
+    /// When a camera took it; nullopt: it is no photo (a video's picture), and its file names no date.
+    std::optional<std::chrono::system_clock::time_point> takenAt{};
 };
 
 struct Picture {
@@ -41,6 +44,7 @@ struct Picture {
     int width = 0;            ///< upright
     int height = 0;
     std::vector<std::uint8_t> pixels{}; ///< RGBA, rows without padding, opaque
+    std::optional<std::chrono::system_clock::time_point> takenAt{}; ///< as ShownPicture's
 };
 
 /// Why there is none of a video or a camera that hasn't shown any.
@@ -57,7 +61,8 @@ enum class PictureFormat { Png, Jpeg };
 
 /// The format a file's name asks for (.png, .jpg, .jpeg, in any case).
 [[nodiscard]] std::optional<PictureFormat> pictureFormatOf(std::string_view name);
-/// A file's bytes; empty when the encoder fails.
+/// A file's bytes, with the time a photo was taken in its metadata (imlui.features.video.exif); empty when the encoder
+/// fails.
 [[nodiscard]] std::vector<std::byte> encodedPicture(const Picture& picture, PictureFormat format);
 /// A PNG made at once and not compressed: for a reader in this process.
 [[nodiscard]] std::vector<std::byte> plainPng(const Picture& picture);
@@ -135,6 +140,32 @@ Between between(float at, int size) {
             .share = place - static_cast<float>(first)};
 }
 
+void insertAt(std::vector<std::byte>& file, std::size_t at, std::span<const std::byte> bytes) {
+    file.insert(file.begin() + static_cast<std::ptrdiff_t>(std::min(at, file.size())), bytes.begin(), bytes.end());
+}
+
+/// After the start and the JFIF segment, which encodeJpeg() writes first.
+void addToJpeg(std::vector<std::byte>& jpeg, std::string_view exif) {
+    constexpr std::size_t start = 2 + 18;
+    constexpr std::string_view name{"Exif\0\0", 6};
+    const std::size_t length = 2 + name.size() + exif.size();
+    std::string segment = "\xFF\xE1"; // APP1
+    segment += static_cast<char>(length >> 8U);
+    segment += static_cast<char>(length & 0xFFU);
+    segment.append(name).append(exif);
+    insertAt(jpeg, start, std::as_bytes(std::span{segment}));
+}
+
+/// After the header, before the pixels, where a reader of the metadata alone finds it.
+void addToPng(std::vector<std::byte>& png, std::string_view exif) {
+    constexpr std::size_t start = 8 + 25;
+    PngWriter chunk;
+    chunk.begin("eXIf", exif.size());
+    chunk.text(exif);
+    chunk.end();
+    insertAt(png, start, chunk.take());
+}
+
 } // namespace
 
 ShownPicture shownFrame(StoredFrame frame) {
@@ -161,7 +192,8 @@ Picture makePicture(ShownPicture shown) {
         throw std::runtime_error{"a picture without its pixels"};
     const bool sideways = shown.rotation == Rotation::Clockwise90 || shown.rotation == Rotation::Clockwise270;
     Picture made{.width = sideways ? shown.shownHeight : shown.shownWidth,
-                 .height = sideways ? shown.shownWidth : shown.shownHeight};
+                 .height = sideways ? shown.shownWidth : shown.shownHeight,
+                 .takenAt = shown.takenAt};
     if (shown.rotation == Rotation::None && !shown.mirrored && shown.zoom <= 1 && made.width == shown.width &&
         made.height == shown.height) {
         made.pixels = std::move(shown.pixels);
@@ -212,8 +244,17 @@ std::optional<PictureFormat> pictureFormatOf(std::string_view name) {
 }
 
 std::vector<std::byte> encodedPicture(const Picture& picture, PictureFormat format) {
-    return format == PictureFormat::Png ? encodePng(picture.width, picture.height, picture.pixels)
-                                        : encodeJpeg(picture.width, picture.height, picture.pixels);
+    const bool png = format == PictureFormat::Png;
+    std::vector<std::byte> file = png ? encodePng(picture.width, picture.height, picture.pixels)
+                                      : encodeJpeg(picture.width, picture.height, picture.pixels);
+    if (file.empty() || !picture.takenAt) return file;
+    const std::string exif = exifData(*picture.takenAt, localOffset(*picture.takenAt));
+    if (exif.empty()) return file;
+    if (png)
+        addToPng(file, exif);
+    else
+        addToJpeg(file, exif);
+    return file;
 }
 
 std::vector<std::byte> plainPng(const Picture& picture) {
