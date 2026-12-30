@@ -984,6 +984,8 @@ that can't be queried, linked files named by their own path, a dev folder mount 
 - **`web.library`** (`tests/web_library_test.mjs`, where CMake finds a `node`; no window) runs the functions of
   `web/imlui.lib.js` in Node.js with the browser's parts faked: the storage's database connection closed under the page, and
   the WebGL context lost and restored. What needs a real browser is in the [browser tests](#browser-tests).
+- **`web.server`** (`tests/web/serve_test.mjs`, where CMake finds a `node`; no browser): the types the browser tests' server
+  gives a page's files.
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
   alone into its own folder under `build/<preset>/tests/smoke/smoke.modes/`, and fails unless all three see the same
   thing: `dev` with the build's defaults (in a dev build the smoke app's source folders, filtered by the manifest,
@@ -1119,7 +1121,7 @@ cmake --build build/web-tests --target imlui_web_video_page imlui_web_camera_pag
 ctest --preset web-tests -L web -V
 ```
 
-- **`tests/web/browser.mjs`**: a server for the app's folder (in ranges, with other answers where a test wants them), a
+- **`tests/web/browser.mjs`**: a server for the app's folder (each file by its type, in ranges, with other answers where a test wants them), a
   headless Chrome with a profile of its own, silent (`--mute-audio`), drawing in software unless `--gpu` is given, and
   its DevTools protocol: JavaScript in the page, clicks, screenshots, the colors in them. Chrome is found in its usual
   places or through the environment variable `CHROME`; without one the test is skipped. Its cameras and microphones are always made up
