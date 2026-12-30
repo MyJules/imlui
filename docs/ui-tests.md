@@ -279,6 +279,9 @@ they are, of 255, for an app that looks at them itself (a [`frameListener`](exte
 | After `setDark(id, true)` | 5 | 15 |
 | With its light on (`torch`, a flash), dark or not, from the fourth picture | 230 | 230 |
 
+In C++ the words for `facing` and `focus` are `imlui::testing::Facing` (`Front`, `Back`, `Unknown`) and
+`imlui::testing::PicturePoint`, from the same module.
+
 **In a program with a window** (the app with made-up cameras, to look at it or to take its pictures) one object made before
 `run()` does the same: the system's cameras stay out for as long as it is there.
 

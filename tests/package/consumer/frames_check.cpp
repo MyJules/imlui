@@ -10,8 +10,10 @@ import imlui.testing.made_up_cameras;
 
 int main() {
     imlui::testing::MadeUpCameras cameras;
-    cameras.plug({.id = "desk"});
-    if (cameras.isOn("desk")) return 2;
+    const imlui::testing::Facing facing = imlui::testing::Facing::Front;
+    cameras.plug({.id = "desk", .facing = facing});
+    const std::optional<imlui::testing::PicturePoint> focus = cameras.controls("desk").focus;
+    if (cameras.isOn("desk") || focus) return 2;
 
     consumer::Meter meter;
     imlui::TypeRegistry types;
