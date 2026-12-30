@@ -508,7 +508,7 @@ error, that video isn't supported there yet (sound alone, below, plays).
 - **Subtitles** are read from `.srt` and `.vtt` files by imlui itself, so they are the same everywhere: a resource or a
   file, not a URL. The controls have a button that hides them and brings them back. Those inside a video file (an
   MKV's, an MP4's) aren't shown, nor are WebVTT's places and styles.
-- **A picture taken** (`capture()`) is a `Picture`, to save as PNG or JPEG or to show in an `Image`. In a browser one of
+- **A picture taken** (`capture()`) is a `Picture`, to save as PNG or JPEG or to show in an `Image`; [`release()`](elements.md#a-picture-taken) frees its memory. In a browser one of
   another site's videos can be taken too, as a video only plays there with that site's leave.
 - **Streaming** (HLS, DASH) isn't a part of it: some of it plays on Linux and in Chrome, none on Windows, on Android and
   in Firefox ([where HLS plays](elements.md#video)).
@@ -561,7 +561,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
 - **Photos** (`capture()`) are the preview's picture at the stream's size, at once, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too. On Android
   `photoResolution = "full"`, what a camera app wants, has the camera take [its own](elements.md#photos-in-the-cameras-own-size), up to 25 megapixels, with its
-  flash; it costs memory (48 MB for 12 megapixels, twice that while it is made), about half a second or more, and a second output of the camera from the start.
+  flash; it costs memory (48 MB for 12 megapixels until it is [released](elements.md#a-picture-taken), twice that while it is made), about half a second or more, and a second output of the camera from the start.
 - **What a photo's file says about itself** (EXIF; `save`, `encode` and [`saveToGallery`](#gallery) alike): when it was
   taken, as the device's local date and time with milliseconds and the offset from UTC (`DateTimeOriginal` and `DateTime`, with their
   `SubSecTime` and `OffsetTime`), and that it is upright (`Orientation` 1). **Nothing else**: not the place, not the camera, the device,

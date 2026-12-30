@@ -6,7 +6,7 @@
 
 ---A still picture taken from a video or a camera (the `capture()` of `Video` and `Camera`), upright and at its full size.
 ---@class Picture
----@field source string Its name for an `Image`'s `source`, good while this value is kept.
+---@field source string Its name for an `Image`'s `source`, good while this value is kept and not released.
 ---@field width integer Pixels.
 ---@field height integer Pixels.
 local Picture = {}
@@ -20,3 +20,7 @@ function Picture:save(path) end
 ---@param format "png"|"jpeg"
 ---@return Future<string>
 function Picture:encode(format) end
+---Frees the memory of its pixels (4 bytes each) at once, not when Lua collects it. A `save`, `encode` or `saveToGallery`
+---called before is finished; one called afterwards gives a future that fails. An `Image` that shows it goes on showing it.
+---`local picture <close> = await(camera:capture())` releases it at the end of the block.
+function Picture:release() end

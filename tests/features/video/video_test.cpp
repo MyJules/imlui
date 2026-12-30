@@ -13,6 +13,7 @@ import imlui.features.video.decoder;
 import imlui.features.video.decoder_maker;
 import imlui.features.video.frame;
 import imlui.features.video.language;
+import imlui.features.video.picture_store;
 import imlui.features.video.player;
 import imlui.image.decode;
 import imlui.image.encode;
@@ -893,6 +894,83 @@ TEST_F(LuaVideoTest, GivesThePictureOnScreen) {
     // Of a video that is only heard, or not there.
     run("v = Video {}; root = Column { v }; take()");
     ASSERT_TRUE(until("failed"));
+}
+
+TEST_F(LuaVideoTest, APictureIsReleased) {
+    run(R"(v = Video { "clip.mp4" }; root = Column { v }
+           function take() got = nil; v:capture():next(function(p) got = p end) end
+           function kept(f) value, failed = nil, nil; f:next(function(x) value = x end, function(e) failed = e end) end)");
+    ASSERT_TRUE(until("v.status == 'ready'"));
+    run("v.position = 0.4");
+    frames(20);
+    EXPECT_EQ(heldPictureBytes(), 0U);
+    // What a worker still has goes when it is done.
+    const auto noneHeld = [&] {
+        for (int i = 0; i < 1500 && heldPictureBytes() != 0; ++i) frame();
+        return heldPictureBytes() == 0;
+    };
+
+    // At once, though a script still holds it, and as often as it likes.
+    run("take()");
+    ASSERT_TRUE(until("got"));
+    run("width, height, source = got.width, got.height, got.source");
+    EXPECT_EQ(heldPictureBytes(), static_cast<std::size_t>(video->width) * static_cast<std::size_t>(video->height) * 4);
+    run("got:release()");
+    EXPECT_EQ(heldPictureBytes(), 0U);
+    run("got:release()");
+    check("width > 0 and got.width == width and got.height == height and got.source == source");
+    check("tostring(got) == ('Picture (%d x %d, released)'):format(width, height)");
+    check("not pcall(got.release) and not pcall(got.release, {})");
+
+    // Nothing is written of it, and the caller hears why.
+    const std::u8string folder = dir.path().generic_u8string();
+    run(std::format("folder = [[{}]]; kept(got:save(folder .. '/gone.png'))", std::string{folder.begin(), folder.end()}));
+    ASSERT_TRUE(until("value or failed"));
+    check("failed == 'Picture:save: the picture was released'");
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "gone.png"));
+    run("kept(got:encode('jpeg'))");
+    ASSERT_TRUE(until("value or failed"));
+    check("failed == 'Picture:encode: the picture was released'");
+    run("root = Column { v, Image { got.source, onError = function(_, e) broken = e end } }");
+    ASSERT_TRUE(until("broken"));
+    check("broken == (\"image '%s' not found\"):format(got.source)");
+    run("root = Column { v }");
+
+    // A save under way has the pixels.
+    run("take()");
+    ASSERT_TRUE(until("got"));
+    run("kept(got:save(folder .. '/kept.png')); got:release()");
+    ASSERT_TRUE(until("value or failed"));
+    check("value == folder .. '/kept.png'");
+    std::ifstream in{dir.path() / "kept.png", std::ios::binary};
+    const std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+    const DecodedImage file = decodeImage(std::as_bytes(std::span{bytes}));
+    ASSERT_TRUE(file.ok()) << file.error;
+    EXPECT_EQ(file.width, video->width);
+    EXPECT_EQ(file.rgba[0], lumaOf(10));
+    EXPECT_TRUE(noneHeld());
+
+    // An Image that has it goes on showing it.
+    run("take()");
+    ASSERT_TRUE(until("got"));
+    run("shown = Image { got.source, width = 60, height = 80 }; root = Column { shown }");
+    ASSERT_TRUE(until("shown.status == 'ready'"));
+    run("got:release()");
+    EXPECT_TRUE(noneHeld());
+    frames(5);
+    check("shown.status == 'ready'");
+    EXPECT_EQ(red(30, 40), lumaOf(10));
+
+    // By the end of its block, also when an error is what ends it.
+    run(R"(root = Column { v }
+           kept(async(function()
+               local picture <close> = await(v:capture())
+               got = picture
+               await(picture:save(folder .. '/no such folder/a.png'))
+           end)()))");
+    ASSERT_TRUE(until("value or failed"));
+    check("tostring(failed):find('no such folder', 1, true) and tostring(got):find('released', 1, true)");
+    EXPECT_TRUE(noneHeld());
 }
 
 // The captured picture in an Image looks as the video itself, point for point: turned, stretched, both; converted by the

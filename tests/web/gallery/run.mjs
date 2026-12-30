@@ -71,6 +71,18 @@ const checks = {
         assert.equal(takenAt(file.start), photoTaken);
     },
 
+    async 'a photo released while it is saved is a download, and none after'() {
+        const count = await downloads();
+        await lua('save(taken) taken:release()');
+        await told();
+        assert.equal(await downloads(), count + 1);
+        assert.deepEqual((await newest()).bytes.slice(0, 2), [0xFF, 0xD8]);
+        await lua('save(taken)');
+        await until('failed');
+        assert.equal(await lua('return failed'), 'Picture:encode: the picture was released');
+        assert.equal(await downloads(), count + 1);
+    },
+
     async 'a file of the page is a download of all its bytes'() {
         const size = (3 << 20) + 5;
         await lua(`local file = assert(io.open("/clip.mp4", "wb")) file:write(("clip"):rep(${size >> 2}), "!") file:close()`);

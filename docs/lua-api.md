@@ -1559,7 +1559,7 @@ It puts a picture or a video **where the user's others are**, with the same Lua 
 
 ```lua
 local keepPhoto = async(function()
-    local photo = await(camera:capture())
+    local photo <close> = await(camera:capture()) -- its memory is freed at the end
     local item = await(saveToGallery(photo)) -- Pictures/My App/IMG_20261229_154210.jpg
     snackbar("Saved " .. item.name)
 end)
@@ -1573,7 +1573,7 @@ end)
 
 `saveToGallery(source, options?) -> future`. `source` is
 
-- a [`Picture`](elements.md#a-picture-taken), of a `Camera`, a `Video` or whatever gives one,
+- a [`Picture`](elements.md#a-picture-taken), of a `Camera`, a `Video` or whatever gives one (it may be released once this was called, not before),
 - what [`camera:record()`](elements.md#camera) gave,
 - or the full path of a finished file, which needn't have to do with a camera: `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`,
   `.bmp`, `.heic`, `.heif`, `.avif`, `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv`, `.3gp`. The ending says whether it is a

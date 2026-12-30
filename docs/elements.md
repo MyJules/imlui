@@ -3630,10 +3630,11 @@ Column {
 
 | Member | Notes |
 |---|---|
-| `source` | Its name for an [`Image`](#image)'s `source`. Good while the `Picture` is kept: hold it as long as the image shows. Saved, it has an address too: what `save` or [`saveToGallery`](lua-api.md#saving-to-the-gallery) gives. |
+| `source` | Its name for an [`Image`](#image)'s `source`. Good while the `Picture` is kept and not released: hold it as long as the image shows. Saved, it has an address too: what `save` or [`saveToGallery`](lua-api.md#saving-to-the-gallery) gives. |
 | `width`, `height` | Pixels. |
 | `save(path) -> future` | Writes a PNG or a JPEG, by the name's end (`.png`, `.jpg`, `.jpeg`), to a full path, in place of what was there. The value is the path. In a browser it is a download under the path's last part. |
 | `encode(format) -> future` | The bytes of a `"png"` or `"jpeg"` file, as a string: for a server, a database, or `writeFile` with a path of Android's `pickSaveFile` (a `content://` address, which `save` doesn't take). |
+| `release()` | Lets go of its pixels at once, not when Lua's garbage collector gets to it. Below. |
 
 - **Into the user's gallery** (Android's, the Pictures folder): [`saveToGallery(picture)`](lua-api.md#saving-to-the-gallery), a feature of its
   own.
@@ -3644,6 +3645,27 @@ Column {
 - **A photo's file says when it was taken** (EXIF), whenever it is saved, and [nothing else](features.md#camera) of the
   camera, the app or the place. A `Video`'s picture has no such date, and none is made up.
 - Turning, stretching and encoding happen on another thread; a 1920 x 1080 picture takes 8 MB of memory while it is kept.
+
+**`release()` frees its memory**: 4 bytes a pixel, 48 MB for a photo of 12 megapixels. Without it the memory goes when the garbage collector
+finds that nothing refers to the `Picture` any more, which may take until a few more were taken. An app that takes large photos
+([`photoResolution = "full"`](#photos-in-the-cameras-own-size)) or many releases each when it is done with it:
+
+```lua
+local keepPhoto = async(function()
+    local photo <close> = await(camera:capture()) -- released at the end of the function, also when saving fails
+    last.path = await(photo:save(folder .. "/photo.jpg"))
+end)
+```
+
+- **`<close>`** is Lua's own word for a local variable that is closed at the end of its block, however that ends; a `Picture` is released
+  then. `photo:release()` does it at a place of your choice. Twice does nothing.
+- **What is under way is finished**: a `save`, an `encode` or a [`saveToGallery`](lua-api.md#saving-to-the-gallery) called before has
+  the pixels, and they go when it is done.
+- **Afterwards** `width`, `height` and `source` say what they did; `save`, `encode` and `saveToGallery` give a future that fails
+  with "the picture was released".
+- **An `Image` that shows it goes on showing it**, from its own copy on the GPU, for as long as it is seen. One that hasn't loaded it yet, or has to load
+  it again (it was out of sight for half a minute, the graphics device was lost), can't: that is its `onError`, "not found", and
+  a line in the log says why. To show a photo for longer, show the saved file.
 
 ### Camera
 
@@ -3969,7 +3991,7 @@ local photo = await(camera:capture { flash = "auto" }) -- 4000 x 2250 of a 4000 
   a second longer (1.5 seconds in all there); `"auto"` fires it where the camera says that it is too dark. With `torch` on the photo has that light instead.
 - **Its file says what any photo's does**, [when it was taken](features.md#camera), and nothing else: the phone's own notes (its maker and model, a place) aren't passed on.
 - **It takes memory**: a `Picture` is 4 bytes a pixel, 48 MB for 12 megapixels, and twice that while it is made. A photo is at most
-  25 megapixels, 100 MB; a sensor with more has smaller ones too. Let go of a `Picture` that was saved (`last.photo = nil`), and show the file
+  25 megapixels, 100 MB; a sensor with more has smaller ones too. [Release](#a-picture-taken) a `Picture` that was saved (`photo:release()`, or `local photo <close>`), and show the file
   [as small as it is seen](#image).
 - **While it records** too: the recording goes on, and the flash is in it.
 - **Set it before**: a change turns such a camera off and on again, a second without a picture, and ends a recording (`"changed"`).
