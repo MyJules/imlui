@@ -11,11 +11,12 @@
 ---@field height integer Pixels.
 local Picture = {}
 ---Saves it to `path`, as a PNG or a JPEG by the name's end (`.png`, `.jpg`, `.jpeg`), in place of what was there. In a
----browser it is downloaded under the path's last part. The future's value is the path.
+---browser it is downloaded under the path's last part. The future's value is the path. A camera's photo says in its
+---metadata (EXIF) when it was taken, and nothing of the camera, the app or the place.
 ---@param path string
 ---@return Future<string>
 function Picture:save(path) end
----The bytes of a file of it, for `writeFile`, a server or a database.
+---The bytes of a file of it, for `writeFile`, a server or a database, with the metadata `save` writes.
 ---@param format "png"|"jpeg"
 ---@return Future<string>
 function Picture:encode(format) end

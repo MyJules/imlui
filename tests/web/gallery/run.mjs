@@ -16,7 +16,8 @@ const before = `
     HTMLAnchorElement.prototype.click = function() {
         const { download: name } = this;
         downloads.push(fetch(this.href).then((answer) => answer.blob()).then(async (blob) =>
-            ({ name, bytes: [...new Uint8Array(await blob.slice(0, 8).arrayBuffer())], size: blob.size })));
+            ({ name, bytes: [...new Uint8Array(await blob.slice(0, 8).arrayBuffer())], size: blob.size,
+               start: new TextDecoder('latin1').decode(await blob.slice(0, 300).arrayBuffer()) })));
     };`;
 const site = await serve([process.argv[2]]);
 const page = await openPage(chrome, `${site.url}/index.html`, { before });
@@ -33,11 +34,20 @@ const told = async () => {
     return { path, name, album };
 };
 
+/** When a photo was taken, by the EXIF data at its file's start: the local time, then its offset from UTC. */
+const takenAt = (start) => {
+    const [, day, time] = start.match(/(\d{4}:\d\d:\d\d) (\d\d:\d\d:\d\d)\0/);
+    const [offset] = start.match(/[+-]\d\d:\d\d(?=\0)/);
+    return Date.parse(`${day.replaceAll(':', '-')}T${time}${offset}`);
+};
+let photoTaken = 0;
+
 const checks = {
     async 'a photo is a download, named by the date'() {
         await page.send('Browser.setPermission',
             { origin: site.url, permission: { name: 'camera' }, setting: 'granted' });
         await until('c.status == "running"');
+        const before = Date.now();
         await lua('c:capture():next(function(photo) taken = photo save(photo) end)');
         const { path, name, album } = await told();
         assert.match(name, /^IMG_\d{8}_\d{6}\.jpg$/);
@@ -45,6 +55,9 @@ const checks = {
         const file = await newest();
         assert.equal(file.name, name);
         assert.deepEqual(file.bytes.slice(0, 2), [0xFF, 0xD8]);
+        assert(file.start.includes('Exif\0\0'));
+        photoTaken = takenAt(file.start);
+        assert(photoTaken > before - 1000 && photoTaken <= Date.now(), `taken ${new Date(photoTaken)}`);
         assert.equal(await downloads(), 1);
     },
 
@@ -54,6 +67,8 @@ const checks = {
         const file = await newest();
         assert.equal(file.name, 'Кіт 🐈.png');
         assert.equal(String.fromCharCode(...file.bytes.slice(1, 4)), 'PNG');
+        assert(file.start.includes('eXIf'));
+        assert.equal(takenAt(file.start), photoTaken);
     },
 
     async 'a file of the page is a download of all its bytes'() {
