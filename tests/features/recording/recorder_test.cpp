@@ -44,6 +44,7 @@ protected:
         waitForRecordings(std::chrono::seconds{5});
         EXPECT_EQ(recordingThreads(), 0u);
         setEncoderMaker({});
+        setFreeSpace({});
         runPosted();
         clearFrameRequests();
         for (const auto& got : encoders->got)
@@ -261,7 +262,7 @@ TEST_F(RecorderTest, ASlowEncoderLeavesPicturesOutAndHoldsNothingUp) {
 }
 
 TEST_F(RecorderTest, EachEndLeavesAWholeFileAndSaysWhy) {
-    for (const EndedBy why : {EndedBy::Stopped, EndedBy::Off, EndedBy::Changed, EndedBy::Lost}) {
+    for (const EndedBy why : {EndedBy::Stopped, EndedBy::Off, EndedBy::Changed, EndedBy::Lost, EndedBy::Failed}) {
         outcome.reset();
         encoders->with([](FakeEncoders& e) { e.got.clear(); });
         ASSERT_TRUE(start(false));
@@ -329,7 +330,7 @@ TEST_F(RecorderTest, AFullFileEndsItWithTheFile) {
     const Outcome made = result();
     ASSERT_TRUE(made) << made.error();
     EXPECT_FALSE(recording->going());
-    EXPECT_EQ(made->ended, EndedBy::Lost);
+    EXPECT_EQ(made->ended, EndedBy::Failed);
     EXPECT_EQ(made->message, "the file is as large as it can get here");
     EXPECT_EQ(text(path()), "pictures finished");
 }
@@ -354,6 +355,7 @@ TEST_F(RecorderTest, AFailureLeavesNoFile) {
             e.got.clear();
             e.manner = {};
             e.manner.*how = "the disk is full";
+            e.manner.cannotRescue = "it is"; // for one that got its pictures
         });
         ASSERT_TRUE(start(withSound));
         for (int i = 0; i < 100 && recording->going(); ++i) {
@@ -373,16 +375,137 @@ TEST_F(RecorderTest, AFailureLeavesNoFile) {
     };
     fails(&FakeEncoders::Manner::failsToOpen, false, "the disk is full");
     fails(&FakeEncoders::Manner::failsAtPicture, false, "the disk is full");
-    fails(&FakeEncoders::Manner::failsAtSound, true, "the disk is full");
-    fails(&FakeEncoders::Manner::failsToFinish, false, "the disk is full");
+    constexpr const char* notEither = "the disk is full; what was recorded before can't be kept: it is";
+    fails(&FakeEncoders::Manner::failsAtSound, true, notEither);
+    fails(&FakeEncoders::Manner::failsToFinish, false, notEither);
     encoders->manner = {.none = "no encoder here"};
     EXPECT_EQ(recorderUnsupported(), "no encoder here");
     EXPECT_EQ(start(false).error(), "no encoder here");
 }
 
+TEST_F(RecorderTest, AnEncoderThatFailsInTheMiddleLeavesWhatItHad) {
+    encoders->manner = {.failsAtPicture = "the driver is gone", .failsAfter = 40, .gpu = true};
+    ASSERT_TRUE(start(true));
+    const double first = begin();
+    for (int i = 1; i < 40; ++i) {
+        sound->add(clock + first + i * pictureStep, soundBlock * 4, 7);
+        next(first + i * pictureStep);
+    }
+    (void)picture(first + 40 * pictureStep);
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->ended, EndedBy::Failed);
+    EXPECT_EQ(made->message, "the driver is gone");
+    EXPECT_NEAR(made->duration, 40 * pictureStep, 0.001);
+    EXPECT_EQ(made->size, static_cast<std::int64_t>(text(path()).size()));
+    EXPECT_EQ(text(path() + ".partial"), "none");
+    EXPECT_FALSE(recording->going());
+    EXPECT_FALSE(picture(3)); // it wants no more
+    const auto got = encoders->last();
+    EXPECT_TRUE(got.rescued && got.closed);
+    EXPECT_EQ(encoders->got.size(), 1u); // no other encoder can go on with the file
+}
+
+TEST_F(RecorderTest, OneThatFailsAtTheEndToo) {
+    encoders->manner.failsToFinish = "the driver is gone";
+    ASSERT_TRUE(start(false));
+    next(begin() + pictureStep);
+    recording->end(EndedBy::Stopped, {});
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->ended, EndedBy::Failed); // its last may be missing
+    EXPECT_EQ(made->message, "the driver is gone");
+    EXPECT_NEAR(made->duration, 2 * pictureStep, 0.001);
+}
+
+TEST_F(RecorderTest, AFileThatIsNotWholeIsNotLeft) {
+    for (const bool half : {true, false}) {
+        SCOPED_TRACE(half);
+        outcome.reset();
+        encoders->got.clear();
+        encoders->manner = {.failsAtPicture = "the driver is gone", .failsAfter = 1, .rescuesHalf = half};
+        if (!half) encoders->manner.cannotRescue = "the disk is full";
+        ASSERT_TRUE(start(false));
+        (void)picture(begin() + pictureStep);
+        EXPECT_EQ(result().error(), std::format("the driver is gone; what was recorded before can't be kept: {}",
+                                                half ? "its file isn't whole" : "the disk is full"));
+        waitForRecordings(std::chrono::seconds{5});
+        EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+    }
+}
+
+/// One of the GPU's that fails in the first moment: the one in software begins the file anew, with all that comes.
+TEST_F(RecorderTest, AGpuThatFailsAtOnceHandsOverToSoftware) {
+    encoders->manner = {.failsAtPicture = "no", .failsAfter = 2, .gpu = true, .softwareWorks = true};
+    ASSERT_TRUE(start(true));
+    const double first = begin();
+    sound->add(clock + first, soundBlock * 20, 7); // to 0.2 s, more than the pictures: the first encoder has it
+    next(first + pictureStep);
+    ASSERT_TRUE(until([&] { return encoders->last().sound.size() >= soundBlock * 20; }));
+    (void)picture(first + 2 * pictureStep); // it fails with this one
+    ASSERT_TRUE(until([&] { return encoders->with([](FakeEncoders& e) { return e.got.size(); }) == 2; }));
+    EXPECT_TRUE(recording->going());
+    for (int i = 3; i < 40; ++i)
+        next(first + i * pictureStep, 100 + i);
+    recording->end(EndedBy::Stopped, {});
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->ended, EndedBy::Stopped);
+    EXPECT_EQ(made->message, "");
+    EXPECT_TRUE(encoders->got[0].gpu && encoders->got[0].closed && !encoders->got[0].rescued);
+    const auto got = encoders->last();
+    EXPECT_FALSE(got.gpu);
+    EXPECT_EQ(got.plan.path, encoders->got[0].plan.path);
+    ASSERT_EQ(got.times.size(), 37u);
+    EXPECT_EQ(got.grays.front(), 103);
+    EXPECT_NEAR(made->duration, 37 * pictureStep, 0.001);
+    // From its first picture at 0.12 to 0.2 the sound the first one had too.
+    EXPECT_EQ(std::ranges::count(got.sound, 7), std::llround((0.2 - 3 * pictureStep) * 48000));
+    EXPECT_EQ(got.sound.front(), 7);
+}
+
+TEST_F(RecorderTest, WithoutSoftwareEitherItSaysBoth) {
+    encoders->manner = {.failsAtPicture = "no", .gpu = true, .softwareFailsToOpen = "none here"};
+    ASSERT_TRUE(start(false));
+    for (int i = 0; i < 100 && recording->going(); ++i) {
+        (void)picture(i * pictureStep);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    EXPECT_EQ(result().error(), "no; then, in software: none here");
+    EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+}
+
+TEST_F(RecorderTest, ADiskThatGetsFullEndsItWithTheFile) {
+    std::atomic<std::uintmax_t> free = 1'000'000'000;
+    setFreeSpace([&free] { return free.load(); });
+    ASSERT_TRUE(start(false));
+    double time = begin();
+    free = 5'000'000;
+    for (; recording->going() && time < 200; std::this_thread::sleep_for(std::chrono::milliseconds{5}))
+        (void)picture(time += pictureStep);
+    Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(made->ended, EndedBy::Failed);
+    EXPECT_EQ(made->message, "the disk is full");
+    EXPECT_GT(encoders->last().duration, 0); // finished, while there was room
+    waitForRecordings(std::chrono::seconds{5});
+
+    outcome.reset();
+    ASSERT_TRUE(start(false, {.path = path("b.mp4")}));
+    for (int i = 0; i < 100 && recording->going(); ++i) {
+        (void)picture(i * pictureStep);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    EXPECT_EQ(result().error(), "the file can't be written: the disk is full");
+    waitForRecordings(std::chrono::seconds{5});
+    setFreeSpace({});
+    EXPECT_EQ(text(path("b.mp4") + ".partial"), "none");
+}
+
 TEST_F(RecorderTest, AFileThatIsThereStaysWhenTheNewOneFails) {
     std::ofstream{dir.path() / "a.mp4"} << "before";
     encoders->manner.failsToFinish = "no";
+    encoders->manner.cannotRescue = "no";
     ASSERT_TRUE(start(false));
     begin();
     recording->end(EndedBy::Stopped, {});

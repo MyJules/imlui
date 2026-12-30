@@ -166,6 +166,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_recording_resized(int recording) 
         it->second->end(imlui::camera::EndedBy::Changed, "the camera's pictures have another size now");
 }
 
+/// The browser's encoder failed; the file with what was recorded until then still comes.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_recording_broke(int recording, char* message) {
+    using namespace imlui::recording::backends::gui;
+    std::string why = taken(message);
+    if (const auto it = all().find(recording); it != all().end()) {
+        Started& broken = *it->second;
+        broken.over = true;
+        broken.why = imlui::camera::EndedBy::Failed; // also of one that was stopped: its last is missing
+        broken.message = std::move(why);
+        imlui::requestFrame();
+    }
+}
+
 /// The download was handed to the browser as `name`.
 extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_recording_finished(int recording, char* name, char* format,
                                                                   double duration, double size, int width, int height) {

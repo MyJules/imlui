@@ -227,12 +227,13 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    Done on Windows and Android ([changelog](changelog.md),
    [Architecture](architecture.md#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)): [`Camera`](elements.md#camera)'s
    `record()`, and all of it that isn't a system's. Tried with made-up cameras and microphones, the GPU's encoder and the software one. Not
-   tried: a real camera and microphone (whether sound and picture are together there), an hour, a full disk, an Intel, AMD or
-   Qualcomm GPU, Windows N. Left:
+   tried: a real camera and microphone (whether sound and picture are together there), an hour, a full disk on Windows (it is tried on Linux and Android), an Intel, AMD or
+   Qualcomm GPU, Windows N, a GPU's driver that really fails on the way: the tests break the system's encoders themselves
+   ([how it ends then](architecture.md#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)). An encoder that hangs instead of failing holds the
+   recording's end up until the app closes, without a file. Left:
    - **Linux** (done, the system's FFmpeg): tried in WSL2 alone, with NVIDIA's encoder, VA-API over Direct3D 12, x264 and
      OpenH264. Not tried: a Linux desktop, a real camera, an Intel or AMD driver's VA-API of its own (the low-power
-     entry included), Fedora, openSUSE, ARM. A GPU's encoder that fails in the middle of a recording ends it without a
-     file, as on Windows. `h264_v4l2m2m` (a Raspberry Pi's) isn't used: x264 is.
+     entry included), Fedora, openSUSE, ARM. `h264_v4l2m2m` (a Raspberry Pi's) isn't used: x264 is.
    - **Android on a phone**: tried on the emulators only (Android 10 and 16), whose encoders are in software. Not tried: a
      device's own encoder, its layouts and sizes, a real camera's and microphone's sync, 4 GB, an hour. A
      surface as the encoder's input would save a copy of each picture, not more: worth it only if a phone leaves pictures out.
