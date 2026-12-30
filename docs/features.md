@@ -558,9 +558,10 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   turn one on.
 - **An app with its own SDL** ([one it added before imlui](getting-started.md)) gets no cameras: the drivers are compiled
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
-- **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
-  save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too; on Android
-  `photoResolution = "full"` has the camera take [its own](elements.md#photos-in-the-cameras-own-size), up to 25 megapixels, with its flash.
+- **Photos** (`capture()`) are a [`Picture`](elements.md#a-picture-taken) to save as PNG or JPEG, in a browser as a download. On Android the camera
+  takes [its own](elements.md#photos-in-the-cameras-own-size), up to 25 megapixels, with its flash (48 MB of memory for 12 megapixels, twice that while it is made, and about
+  half a second or more); `photoResolution = "stream"` has the preview's picture at the stream's size instead, at once. Elsewhere it is always
+  that one, and a larger photo takes a larger `resolution`, for the preview too.
 - **What a photo's file says about itself** (EXIF; `save`, `encode` and [`saveToGallery`](#gallery) alike): when it was
   taken, as the device's local date and time with milliseconds and the offset from UTC (`DateTimeOriginal` and `DateTime`, with their
   `SubSecTime` and `OffsetTime`), and that it is upright (`Orientation` 1). **Nothing else**: not the place, not the camera, the device,

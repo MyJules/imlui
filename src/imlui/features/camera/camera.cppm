@@ -66,7 +66,7 @@ struct TrueOrFalse {
 /// How large a photo is.
 enum class PhotoResolution {
     Stream, ///< the picture shown
-    Full    ///< one the camera takes itself, as large as it has them
+    Full    ///< one the camera takes itself, as large as it has them; of a camera without, the picture shown
 };
 /// Whether a photo is taken with the camera's light.
 enum class Flash {
@@ -83,7 +83,7 @@ struct CaptureOptions {
 /// A camera's live picture as an element.
 ///
 /// Props:   device = "default" (positional; "front", "back" or an id of cameras()), active = true, resolution = "auto"
-///          ({ width, height }), frameRate = "auto" (a number), photoResolution = "stream" ("full"),
+///          ({ width, height }), frameRate = "auto" (a number), photoResolution = "full" ("stream"),
 ///          mirrored = "auto" (true, false), fillMode = "fit"
 ///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text), zoom = 1, torch = false,
 ///          exposure = 0 (EV), frameListener = nil (an app's FrameListener, imlui.features.camera.frame_listener)
@@ -223,7 +223,7 @@ private:
     bool m_active = true;
     ResolutionChoice m_resolution = Automatic::Auto;
     FrameRateChoice m_frameRate = Automatic::Auto;
-    PhotoResolution m_photoResolution = PhotoResolution::Stream;
+    PhotoResolution m_photoResolution = PhotoResolution::Full;
     Mirroring m_mirrored = Mirroring::Auto;
     FillMode m_fillMode = FillMode::Fit;
     float m_rounding = 0.0f;
@@ -309,7 +309,7 @@ struct imlui::LuaFields<imlui::camera::CaptureOptions> {
         field("flash", &T::flash)
             .doc("The camera's light for this photo: `\"off\"` (default), `\"on\"`, or `\"auto\"`: where the camera "
                  "says that it is too dark (a browser's never does). The photo comes about a second later then, once "
-                 "the camera got used to the light. A photo the camera takes itself (`photoResolution = \"full\"`) is "
+                 "the camera got used to the light. A photo the camera takes itself (`photoResolution`) is "
                  "taken with its flash. Without a light (`hasTorch`) it is taken as with `\"off\"`.")};
 };
 
@@ -429,11 +429,12 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .doc("The pictures a second to ask for: the camera gives the nearest it has at that size, and fewer in the "
              "dark. `\"auto\"` (default): about 30.")
         .property("photoResolution", &Camera::photoResolution, &Camera::setPhotoResolution)
-        .doc("How large `capture()`'s photos are: `\"stream\"` (default), the picture shown, at once; `\"full\"`, one "
-             "the camera takes itself, as large as it has them in the picture's proportions (many millions of pixels, "
-             "up to 25), which takes it a moment, with its flash where `capture()` wants one. For Android's cameras; "
-             "others, and one with nothing larger, take the picture shown. Set it before: a change turns the camera "
-             "off and on again. Of several that show one camera, the one that has shown it longest decides.")
+        .doc(
+            "How large `capture()`'s photos are. `\"full\"` (default): an Android camera takes one itself, as large as "
+            "it has them in the picture's proportions (many millions of pixels, up to 25, 4 bytes each), which takes "
+            "it a moment, with its flash where `capture()` wants one; other cameras, and one with nothing larger, "
+            "give the picture shown. `\"stream\"`: the picture shown, at once. Set it before: a change turns such a "
+            "camera off and on again. Of several that show one camera, the one that has shown it longest decides.")
         .property("mirrored", &Camera::mirrored, &Camera::setMirrored)
         .doc("Left and right swapped, as people know themselves. `\"auto\"` (default): unless the camera is known to "
              "look away from the user (`\"back\"`), so a desktop's webcam is mirrored. A photo is as it is "
@@ -511,14 +512,15 @@ void Camera::declare(TypeBuilder<Camera>& type) {
              "measure. After 5 seconds it does both by itself again, as without this. Returns whether it does "
              "anything: `false` for a camera that can neither or isn't running, and for a point beside the picture.")
         .method("capture", &Camera::capture, {"options"})
-        .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
-             "off, zoomed as it is shown and as large as the stream (`videoWidth` x `videoHeight`; ask for more with "
-             "`photoResolution` or `resolution`). With `capture { flash = \"on\" }` the camera's light is on for it. "
-             "It is mirrored if the "
-             "picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
-             "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
-             "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
-             "off while the element isn't seen.")
+        .doc(
+            "Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
+            "off, zoomed as it is shown. An Android camera takes it itself, large and a moment later "
+            "(`photoResolution`); elsewhere it is the picture shown, at once (`videoWidth` x `videoHeight`; "
+            "`resolution` asks for more). With `capture { flash = \"on\" }` the camera's light or flash is on for it. "
+            "It is mirrored if the picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
+            "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
+            "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
+            "off while the element isn't seen, also when it goes off before its own photo came.")
         .signal<std::string>("onError", {"message"})
         .doc("Called when `status` becomes `\"denied\"`, `\"missing\"`, `\"busy\"` or `\"error\"`, with what is wrong. "
              "Without a handler an `\"error\"` is reported as a script error, and the others are written to the log.");

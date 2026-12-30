@@ -209,12 +209,12 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 7. **Photos**: done on Windows, Linux, Android and the web ([changelog](changelog.md)): [`Camera`](elements.md#camera)'s
    `capture()`, the stream's picture as a [`Picture`](elements.md#a-picture-taken). *Decided* 2026-12-28: a photo is as shown,
    so mirrored if the preview is, and `capture { mirrored = false }` is what the camera saw; it is as large as the
-   stream. Its file says when it was taken (EXIF) and nothing of the camera, the app or the place; the date was read
+   stream, but on Android, where the camera takes its own. Its file says when it was taken (EXIF) and nothing of the camera, the app or the place; the date was read
    back by Windows (WIC, Explorer), by Android's gallery (API 29 and 36 emulators) and in Chrome's download. Not tried:
    a real phone, a browser's real camera, a Linux desktop's gallery with that date. Left:
-   - **Photos in the camera's own size on Android, with its real flash** are done (2026-12-30): `photoResolution = "full"`. *Proposed, for the user's review*:
+   - **Photos in the camera's own size on Android, with its real flash** are done (2026-12-30): `photoResolution = "full"`. *Decided* 2026-12-30:
      a prop and not an option of `capture()`, as the camera has to be opened with it (an option would stop the preview, and end a recording, at the
-     first photo); `"stream"` stays the default; in the stream's proportions; 25 megapixels at most. Tried with made-up cameras, on Android 10's emulator (1080 x 1920, no flash) and on Android 16's, whose
+     first photo); `"full"` is the default, `"stream"` the way without it; in the stream's proportions; 25 megapixels at most. Tried with made-up cameras, on Android 10's emulator (1080 x 1920, no flash) and on Android 16's, whose
      cameras gave 1080 x 1920 and 1856 x 1044 of stills of 1920 x 1440 and 1856 x 1392, upright held upright and sideways, zoomed, during a
      recording, and said that their flash fired. Of the phone's own file only the pixels are kept, so a saved one says when it was taken and nothing else. Not tried: a real phone at all (whether its session takes both outputs, how large and how fast its photos are, how
      they look with the flash in the dark, what 12 megapixels do to its memory).

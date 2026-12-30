@@ -1081,7 +1081,7 @@ and measures the light there; the log says what the camera can.
 For Android it is an app, with a button for each camera, one that takes
 a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,
 album `camera_host`; the log says the address), and the app shows the last of each again, the photo also after it was closed. Two fingers zoom, and two buttons choose the
-photo's flash and whether it is the camera's own (`Photos: full`); the log says how large it became, and how long it took. Beside its status it says what the app's own C++ sees in the picture. An emulator's own cameras are named when it starts, so that it
+photo's flash and whether it is the camera's own (`Photos: full`, as by itself) or the picture shown; the log says how large it became, and how long it took. Beside its status it says what the app's own C++ sees in the picture. An emulator's own cameras are named when it starts, so that it
 doesn't open the computer's webcam: `emulated` is a moving pattern, `virtualscene` (at the back) a room that turns with the
 phone.
 

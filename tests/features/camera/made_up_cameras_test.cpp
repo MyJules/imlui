@@ -108,7 +108,7 @@ TEST_F(MadeUpCamerasTest, TakesPhotosOfItsOwn) {
     run(R"(
         madeUp:plug { id = "a", hasTorch = true, photoSize = { width = 400, height = 300 },
                       formats = { { width = 32, height = 24, frameRate = 60 } } }
-        root = Column { Camera { id = "c", width = 160, height = 120, photoResolution = "full" } })");
+        root = Column { Camera { id = "c", width = 160, height = 120 } })");
     ASSERT_TRUE(until("c.status == 'running'"));
     run("c:capture { flash = 'on' }:next(function(p) photo = p end)");
     ASSERT_TRUE(until("photo"));

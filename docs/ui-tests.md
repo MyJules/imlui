@@ -258,7 +258,7 @@ end)
 
 | `MadeUpCameras` | |
 |---|---|
-| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus, canMeter, minExposure, maxExposure, photoSize }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it can do nothing else: no zoom by itself, no light, no focus, no `exposure`, no photos of its own. `photoSize = { width, height }` gives it those, for `photoResolution = "full"`. |
+| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus, canMeter, minExposure, maxExposure, photoSize }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it can do nothing else: no zoom by itself, no light, no focus, no `exposure`, no photos of its own: `capture()` gives the picture shown at once, as on a desktop. `photoSize = { width, height }` has it take them itself, as an Android camera does unless `photoResolution = "stream"`. |
 | `unplug(id)` | |
 | `setBusy(id, busy)` | Another program has it: it can't be turned on (`status` `"busy"`). One that is on stays on. |
 | `setDark(id, dark)` | It is dark where it looks: `capture { flash = "auto" }` uses its light, and the picture is nearly black (see below). |

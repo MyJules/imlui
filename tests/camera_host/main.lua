@@ -4,7 +4,7 @@
 -- stays open, with a button for each camera, one for a photo and two for a recording, with and without sound, and saves
 -- to the phone's gallery; what it put in the gallery last is shown again from there, a photo also after it was closed. Everywhere it has a slider for the zoom, which a
 -- pinch on the picture moves too, one for the brightness where the camera has it, the camera's light and a photo's flash
--- where there is one, and a tap focuses and measures the light. On a phone a button has the photos in full.
+-- where there is one, and a tap focuses and measures the light. On a phone a button has the photos in the stream's size.
 local phone = ui.platform == "android"
 local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
@@ -37,7 +37,7 @@ local photoPath = args[4] == "photo" and args[5] or nil
 local looks = phone or args[4] == "look"
 local photoAfter = 1500 -- ms after the first picture: a webcam's first ones are dark
 local lastPhoto = "last_photo.txt" -- in the app's storage: where in the gallery it is
-local shared = state { photo = ui.storage.read(lastPhoto) or "", video = "", flash = "off", full = false } -- shown: addresses in the gallery
+local shared = state { photo = ui.storage.read(lastPhoto) or "", video = "", flash = "off", full = true } -- shown: addresses in the gallery
 local recordings = 0
 
 --- Puts a photo or a recording in the user's gallery.

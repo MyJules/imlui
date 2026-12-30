@@ -1501,7 +1501,7 @@ TEST_F(CameraTest, APhotoInFullIsZoomedAsThePicture) {
     EXPECT_NEAR(taken.rgba[0], leftLuma, 3); // the frame, a quarter of each side, is out of sight
 }
 
-TEST_F(CameraTest, APhotoIsThePictureShownUnlessItIsAskedForInFull) {
+TEST_F(CameraTest, APhotoIsInFullUnlessThePictureShownIsAskedFor) {
     FakeCamera camera = small("a");
     camera.still = {.width = 160, .height = 120};
     fake->plug(std::move(camera));
@@ -1510,20 +1510,24 @@ TEST_F(CameraTest, APhotoIsThePictureShownUnlessItIsAskedForInFull) {
     ASSERT_TRUE(until("c.status == 'running'"));
     capture();
     ASSERT_TRUE(until("got or failed"));
-    EXPECT_EQ(photo().width, 16);
-    EXPECT_TRUE(fake->with("a", [](const FakeCamera& f) { return f.stills.empty(); }));
+    EXPECT_EQ(photo().width, 160);
+    fake->with("a", [](const FakeCamera& f) {
+        EXPECT_EQ(f.stills.size(), 1U);
+        EXPECT_EQ(f.opened, 1);
+    });
     // Another wish is another session.
-    run("c.photoResolution = 'full'");
+    run("c.photoResolution = 'stream'");
     ASSERT_TRUE(until([&] { return fake->with("a", [](const FakeCamera& f) { return f.opened == 2; }); }, "again"));
     ASSERT_TRUE(until("c.status == 'running'"));
     ASSERT_TRUE(until(
         [&] {
             capture();
-            return until("got or failed") && photo().width == 160;
+            return until("got or failed") && photo().width == 16;
         },
-        "one of its own"));
+        "the picture shown"));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.stills.size(); }), 1U);
     // One that takes none gives the picture shown, and isn't turned on again for it.
-    run("c.device = 'b'");
+    run("c.photoResolution = 'full'; c.device = 'b'");
     ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'b'"));
     capture();
     ASSERT_TRUE(until("got or failed"));
@@ -1531,6 +1535,27 @@ TEST_F(CameraTest, APhotoIsThePictureShownUnlessItIsAskedForInFull) {
     run("c.photoResolution = 'stream'");
     frames(5);
     EXPECT_EQ(fake->with("b", [](const FakeCamera& f) { return f.opened; }), 1);
+}
+
+// As a phone's that can't give pictures and photos at once: it is on all the same.
+TEST_F(CameraTest, APhotoIsThePictureShownWhereTheCameraRefusesItsOwn) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.still = {.width = 160, .height = 120};
+    camera.stillRefused = true;
+    camera.abilities.light = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    EXPECT_EQ(photo().width, 16);
+    capture("{ flash = 'on' }"); // its light, as it has no photo to flash for
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {cornerLuma, cornerLuma, cornerLuma, cornerLuma});
+    fake->with("a", [](const FakeCamera& f) {
+        EXPECT_TRUE(f.stills.empty());
+        EXPECT_EQ(f.opened, 1);
+    });
 }
 
 TEST_F(CameraTest, APhotoInFullHasTheCamerasFlash) {

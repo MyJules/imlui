@@ -45,6 +45,7 @@ struct FakeCamera {
     /// The size of the photos it takes itself, as wide as its pictures are before their turn; none: it takes none. They
     /// have the halves too, all `cornerLuma` with its flash, and say in their EXIF data how they are turned.
     std::optional<camera::Format> still{};
+    bool stillRefused = false;     ///< it can't be opened for them, as a phone's that can't do both at once
     bool stillFails = false;       ///< it fails to take them
     bool stillHangs = false;       ///< they never come
     std::optional<double> flash{}; ///< paced: they are `cornerLuma` all over from then on (audio::captureNow())
@@ -230,7 +231,7 @@ public:
         if (!chosen) return std::unexpected{failureOf(camera::Problem::Failed)};
         own.format = own.device.formats[*chosen];
         own.now = {};
-        m_stills = wish.stills && own.still;
+        m_stills = wish.stills && own.still && !own.stillRefused;
         own.most = std::max(own.most, ++own.on);
         m_on = true;
         return own.format.frameRate;
