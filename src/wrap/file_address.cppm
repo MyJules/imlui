@@ -1,12 +1,21 @@
 // The files an app names by an address of the user's instead of a resource name: a full path, or on Android the
-// content:// address its file picker and its gallery give, which only the system's ContentResolver opens (through SDL,
-// used there alone). What tells such an address from a resource name is decided here, for Image, Video, AudioPlayer and
-// playSound alike. In a browser a full path is one of the page's file system in memory, where a picked file lies.
+// content:// address its file picker and its gallery give, which only the system's ContentResolver opens. What tells
+// such an address from a resource name is decided here, for Image, Video, AudioPlayer and playSound alike. In a browser
+// a full path is one of the page's file system in memory, where a picked file lies.
+//
+// Every content:// address is opened by ContentFile, never by SDL (SDL_IOFromFile, SDL_LoadFile, SDL_SaveFile): SDL
+// doesn't see what Java throws for an address the app may not open (a SecurityException), takes the 0 it gets then for
+// the file's descriptor and closes that, a descriptor that is somebody else's: the graphics driver's next fence has it,
+// and Android ends the app when the two meet. What was thrown also stays pending on the thread, where every later open
+// fails the same way.
 module;
 
 #if defined(__ANDROID__)
 #include <SDL3/SDL.h>
+#include <errno.h>
+#include <jni.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 export module imlui.platform.file_address;
@@ -25,6 +34,37 @@ export namespace imlui::platform {
 [[nodiscard]] bool isFileAddress(std::string_view source);
 /// `utf8` as a path; nullopt for bytes that aren't UTF-8.
 [[nodiscard]] std::optional<std::filesystem::path> filePath(std::string_view utf8);
+
+#if defined(__ANDROID__)
+/// The file behind a content:// address, closed at the end.
+class ContentFile {
+public:
+    enum class Purpose {
+        Read,
+        Write, ///< from its start, emptied
+    };
+    /// Any thread (it is attached to Java then). Why it can't be opened is in Java's words.
+    [[nodiscard]] static std::expected<ContentFile, std::string> open(const std::string& address, Purpose purpose);
+
+    ContentFile(ContentFile&& other) noexcept : m_number{std::exchange(other.m_number, -1)} {}
+    ContentFile(const ContentFile&) = delete;
+    ContentFile& operator=(const ContentFile&) = delete;
+    ContentFile& operator=(ContentFile&&) = delete;
+    ~ContentFile();
+
+    /// Its descriptor, which stays this object's.
+    [[nodiscard]] int number() const { return m_number; }
+    /// How many bytes it read, 0 at the end, less than 0 when it can't be read on (errno).
+    [[nodiscard]] std::ptrdiff_t read(std::span<std::byte> to) const;
+    /// Writes them all and closes the file: "", or why not.
+    [[nodiscard]] std::string writeAndClose(std::string_view bytes);
+
+private:
+    explicit ContentFile(int number) : m_number{number} {}
+
+    int m_number;
+};
+#endif
 
 /// What changes when a file does: its time (in the system's own steps: only compared) and its size.
 struct FileStamp {
@@ -106,24 +146,31 @@ void readAll(Source& source, AddressedFile& file, const std::optional<FileStamp>
 }
 
 #if defined(__ANDROID__)
-struct ContentSource {
-    std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> in;
-
-    std::ptrdiff_t read(std::span<std::byte> to) {
-        const std::size_t got = SDL_ReadIO(in.get(), to.data(), to.size());
-        if (got == 0 && SDL_GetIOStatus(in.get()) == SDL_IO_STATUS_ERROR) return -1;
-        return static_cast<std::ptrdiff_t>(got);
-    }
-};
-
 /// A provider may give a pipe, which has neither.
-std::optional<FileStamp> stampOf(SDL_IOStream* in) {
-    const auto fd =
-        static_cast<int>(SDL_GetNumberProperty(SDL_GetIOProperties(in), SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER, -1));
+std::optional<FileStamp> stampOf(const ContentFile& file) {
     struct stat s{};
-    if (fd < 0 || fstat(fd, &s) != 0 || !S_ISREG(s.st_mode)) return std::nullopt;
+    if (fstat(file.number(), &s) != 0 || !S_ISREG(s.st_mode)) return std::nullopt;
     return FileStamp{.time = std::int64_t{s.st_mtim.tv_sec} * 1'000'000'000 + s.st_mtim.tv_nsec,
                      .size = static_cast<std::uint64_t>(s.st_size)};
+}
+
+/// Takes back what Java threw: its message, "" when it threw nothing.
+std::string takeException(JNIEnv* env) {
+    jthrowable thrown = env->ExceptionOccurred();
+    if (!thrown) return {};
+    env->ExceptionClear();
+    std::string why;
+    auto* words = static_cast<jstring>(env->CallObjectMethod(
+        thrown, env->GetMethodID(env->GetObjectClass(thrown), "getMessage", "()Ljava/lang/String;")));
+    if (env->ExceptionCheck() == JNI_TRUE) {
+        env->ExceptionClear();
+    } else if (words) {
+        if (const char* chars = env->GetStringUTFChars(words, nullptr)) {
+            why = chars;
+            env->ReleaseStringUTFChars(words, chars);
+        }
+    }
+    return why.empty() ? "Android doesn't open it" : why;
 }
 #endif
 
@@ -156,16 +203,92 @@ std::optional<fs::path> filePath(std::string_view utf8) {
     }
 }
 
+#if defined(__ANDROID__)
+std::expected<ContentFile, std::string> ContentFile::open(const std::string& address, Purpose purpose) {
+    auto* const env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    if (!env) return std::unexpected{std::string{"there is no Java VM"}};
+    if (env->PushLocalFrame(16) != 0) {
+        env->ExceptionClear();
+        return std::unexpected{std::string{"out of memory"}};
+    }
+    const auto failed = [env] { return env->ExceptionCheck() == JNI_TRUE; };
+    int file = -1;
+    // Each step only after one that threw nothing: JNI allows no other call then, and gives 0 for what a method that
+    // threw returns, which is a descriptor's number too.
+    [&] {
+        auto* activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!activity) return;
+        jclass context = env->FindClass("android/content/Context");
+        if (failed()) return;
+        jclass resolverType = env->FindClass("android/content/ContentResolver");
+        if (failed()) return;
+        jclass uriType = env->FindClass("android/net/Uri");
+        if (failed()) return;
+        jclass fileType = env->FindClass("android/os/ParcelFileDescriptor");
+        if (failed()) return;
+        jstring text = env->NewStringUTF(address.c_str());
+        if (failed()) return;
+        jstring mode = env->NewStringUTF(purpose == Purpose::Read ? "r" : "wt");
+        if (failed()) return;
+        jobject uri = env->CallStaticObjectMethod(
+            uriType, env->GetStaticMethodID(uriType, "parse", "(Ljava/lang/String;)Landroid/net/Uri;"), text);
+        if (failed()) return;
+        jobject resolver = env->CallObjectMethod(
+            activity, env->GetMethodID(context, "getContentResolver", "()Landroid/content/ContentResolver;"));
+        if (failed()) return;
+        jobject opened = env->CallObjectMethod(
+            resolver,
+            env->GetMethodID(resolverType, "openFileDescriptor",
+                             "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;"),
+            uri, mode);
+        if (failed() || !opened) return;
+        const jint number = env->CallIntMethod(opened, env->GetMethodID(fileType, "detachFd", "()I"));
+        if (!failed()) file = number;
+    }();
+    std::string why = takeException(env);
+    env->PopLocalFrame(nullptr);
+    if (!why.empty()) return std::unexpected{std::move(why)};
+    if (file < 0) return std::unexpected{std::string{"nothing gives this file"}};
+    return ContentFile{file};
+}
+
+ContentFile::~ContentFile() {
+    if (m_number >= 0) ::close(m_number);
+}
+
+std::ptrdiff_t ContentFile::read(std::span<std::byte> to) const {
+    ssize_t got = 0;
+    do {
+        got = ::read(m_number, to.data(), to.size());
+    } while (got < 0 && errno == EINTR);
+    return got;
+}
+
+std::string ContentFile::writeAndClose(std::string_view bytes) {
+    while (!bytes.empty()) {
+        const ssize_t count = ::write(m_number, bytes.data(), bytes.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return std::generic_category().message(count < 0 ? errno : EIO);
+        bytes.remove_prefix(static_cast<std::size_t>(count));
+    }
+    // Closed whatever it returns.
+    return ::close(std::exchange(m_number, -1)) == 0 ? std::string{} : std::generic_category().message(errno);
+}
+#endif
+
 AddressedFile readFileAddress(const std::string& address, const std::optional<FileStamp>& known, std::size_t most,
                               const char* (*accept)(std::span<const std::byte>)) {
     AddressedFile file;
     if (isContentAddress(address)) {
 #if defined(__ANDROID__)
-        ContentSource source{{SDL_IOFromFile(address.c_str(), "rb"), &SDL_CloseIO}};
-        // SDL doesn't pass on what Java threw.
-        if (!source.in) return without(Outcome::Refused, "it is gone, or this app may not read it");
-        file.stamp = stampOf(source.in.get());
-        readAll(source, file, known, most, accept);
+        const auto source = ContentFile::open(address, ContentFile::Purpose::Read);
+        if (!source) {
+            file.outcome = Outcome::Refused;
+            file.problem = std::format("it is gone, or this app may not read it ({})", source.error());
+            return file;
+        }
+        file.stamp = stampOf(*source);
+        readAll(*source, file, known, most, accept);
         return file;
 #else
         return without(Outcome::Refused, "only Android has content:// addresses");

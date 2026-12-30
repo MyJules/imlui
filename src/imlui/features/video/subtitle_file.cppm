@@ -1,16 +1,11 @@
 // Reads the file a Video's `subtitles` names. Any thread, not the main one: the file may be on a slow drive.
-module;
-
-#if defined(__ANDROID__)
-#include <SDL3/SDL.h> // what a content:// address names
-#endif
-
 export module imlui.features.video.subtitle_file;
 
 import std;
 
 import imlui.features.video.decoder;
 import imlui.features.video.subtitles;
+import imlui.platform.file_address;
 
 export namespace imlui::video {
 
@@ -49,14 +44,17 @@ std::expected<std::string, std::string> readFile(const std::filesystem::path& pa
 
 std::expected<std::string, std::string> readAddress([[maybe_unused]] const std::string& address) {
 #if defined(__ANDROID__)
-    if (address.starts_with("content://")) {
-        const std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> in{SDL_IOFromFile(address.c_str(), "rb"),
-                                                                       &SDL_CloseIO};
-        if (!in) return std::unexpected{std::string{SDL_GetError()}};
+    if (platform::isContentAddress(address)) {
+        const auto file = platform::ContentFile::open(address, platform::ContentFile::Purpose::Read);
+        if (!file) return std::unexpected{file.error()};
         std::string text(mostRead, '\0');
         std::size_t had = 0;
-        while (const std::size_t got = SDL_ReadIO(in.get(), text.data() + had, text.size() - had)) had += got;
-        if (SDL_GetIOStatus(in.get()) == SDL_IO_STATUS_ERROR) return std::unexpected{std::string{SDL_GetError()}};
+        std::ptrdiff_t got = 1;
+        while (got > 0 && had < text.size()) {
+            got = file->read(std::as_writable_bytes(std::span{text}.subspan(had)));
+            if (got > 0) had += static_cast<std::size_t>(got);
+        }
+        if (got < 0) return std::unexpected{std::string{"the file can't be read"}};
         text.resize(had);
         return text;
     }
