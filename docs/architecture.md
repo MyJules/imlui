@@ -4092,7 +4092,8 @@ cache may keep the decoded image longer, as any. Lua sees a few bytes where ther
 and has Lua collect its garbage for every 64 MB newly held.
 
 **When it was taken.** Who takes a photo sets `ShownPicture::takenAt` (`Camera::takePhoto`, the moment it copies the
-picture; one lit by the flash is copied when the light is on), and `Picture` keeps it; a video's picture has none.
+picture; one lit by the flash is copied when the light is on; of a photo the camera took itself, `Still::takenAt`, the moment Android says that it is exposed, as the
+file comes later), and `Picture` keeps it; a video's picture has none.
 `encodedPicture` then puts one block of fixed fields into the file (`exifData`, a constant whose times are filled in: 4 KB of code on Windows, where one put together at run time was 17), after a JPEG's JFIF segment and in an `eXIf` chunk after a
 PNG's header: a few lines beside stb_image_write, which writes no metadata, so there is no EXIF library. The time is the local one with its offset
 from UTC, which is asked for when the file is made. The files for an `Image` (`picture:/`) have none. Not every reader looks
@@ -4389,13 +4390,13 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 
 | Module | Purpose |
 |---|---|
-| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`, and which `device` it turned out to be; `present(maxTextureSize)` → a `MovingPicture`; `capture()` → a copy of the picture shown as a `ShownPicture`, or why there is none; `control(Controls)`: its zoom, light and focus; `takeStill(flash, taken)`: a photo of the camera's own, as a file's bytes, from any thread, or never once the stream is gone; its destructor turns the camera off without waiting). `Abilities` and `Exposure`, in the state: what this camera can do, whether it is too dark, whether it is used to its light. `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
+| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`, and which `device` it turned out to be; `present(maxTextureSize)` → a `MovingPicture`; `capture()` → a copy of the picture shown as a `ShownPicture`, or why there is none; `control(Controls)`: its zoom, light and focus; `takeStill(flash, taken)`: a photo of the camera's own, a `Still` (a file's bytes and when it was exposed), from any thread, or never once the stream is gone; its destructor turns the camera off without waiting). `Abilities` and `Exposure`, in the state: what this camera can do, whether it is too dark, whether it is used to its light. `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
 | `imlui.features.camera.formats` | `chooseFormat(formats, wish)`, `chooseDevice(devices, "front")`, `keepDevice` (the same while one is on), `listed(formats)`: sorted, each once |
 | `imlui.features.camera.frame_stream` | `FrameStream`: a `Stream` for frames in memory, and its `FrameSink`, where a thread puts them (`opened`, `frame`, `failed`) |
 | `imlui.features.camera.driver_backend` | `driverBackend(Driver)`: a `Backend` made of a system's calls that block: a `Driver` lists the cameras and waits for a change, a `Reader` opens one and reads it, each on a thread of its own |
 | `imlui.features.camera.raw_picture` | `frameOf(RawPicture)`: a camera's bytes (NV12, I420, YV12, YUY2, RGBA, Motion JPEG) as a `Frame`, or why they are none: every size is checked against the bytes there are |
 | `imlui.features.camera.phone_camera` | What a phone's camera says, in the feature's terms, with nothing of Android's: `pictureTurn(sensor, display, facing)`, `phoneFormats` and `rangeFor` (sizes, their shortest times and the ranges of rates), `nameByFacing`, and `frameOf(SampledPicture)`: planes with any step from sample to sample (Android's YUV_420_888) as a `Frame`; `zoomedArea` and `focusArea` on the sensor, `stillSize`: which of its photos goes with a stream, and `LightWatch` and `FlashWatch`: when a light that went on has settled, and when a flash is worked out |
-| `imlui.features.camera.still_picture` | `stillPicture(file, shape)`: a photo the camera took itself as a `Picture` that shows what the stream showed: its middle in those proportions, mirrored, zoomed |
+| `imlui.features.camera.still_picture` | `stillPicture(still, shape)`: a photo the camera took itself as a `Picture` that shows what the stream showed: its middle in those proportions, mirrored, zoomed |
 | `imlui.features.camera.motion_jpeg` | `decodeMotionJpeg`: a webcam's JPEG, which leaves out its Huffman tables |
 | `imlui.features.camera.cameras` | The service: `setBackend`, `devices()`, `devicesVersion()`, `setForeground`, and `CameraUse`, a hold on a camera, which is on while there is one |
 | `imlui.features.camera.permission` | `permission()`: the app's one question for the `camera` permission (`imlui.app.permission_question`, the microphone's too), asked by itself, once |
@@ -4439,7 +4440,7 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 - **A photo of the camera's own** (`photoResolution = "full"`) is `Wish::stills`: part of what a camera is opened with, as a second output can't be
   added to a running session without a break in its pictures. So for a `Device` with `stills` a change of it opens the camera again.
   `Abilities::stills` says what became of it; without it `capture()` takes the picture shown. With it, `Camera::takeOwnPhoto` asks for a file (`Stream::takeStill`), and
-  `stillPicture` makes the `Picture` on the pool, from the shape, mirroring and crop of when it was asked for. The element keeps the promises (`OwnPhoto`) to reject
+  `stillPicture` makes the `Picture` on the pool, from the shape, mirroring and crop of when it was asked for. Of the file only the pixels are kept, so the phone's own metadata ends there. The element keeps the promises (`OwnPhoto`) to reject
   them when its camera goes; the file of one that went is dropped with the stream.
 - **A recording is another feature's** ([Recording](#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)),
   which this one doesn't know. What it has for it, and what every preview carries, is little: `Stream::tappable`/`tap` (a

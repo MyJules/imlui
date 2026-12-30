@@ -1,10 +1,12 @@
 // A photo a camera took itself (a Still: a JPEG in the size of its sensor, larger than its stream) as a Picture that
-// shows what the stream showed: its middle in the stream's proportions, mirrored and zoomed as that was. On the pool:
-// it takes a moment, and for that moment twice the memory of the picture (4 bytes a pixel).
+// shows what the stream showed: its middle in the stream's proportions, mirrored and zoomed as that was. Of the file
+// only the pixels are kept, so nothing the phone wrote into it (its maker, a place) gets into one imlui saves. On the
+// pool: it takes a moment, and for that moment twice the memory of the picture (4 bytes a pixel).
 export module imlui.features.camera.still_picture;
 
 import std;
 
+import imlui.features.camera.backend;
 import imlui.features.video.picture;
 import imlui.image.decode;
 
@@ -19,7 +21,7 @@ struct StillShape {
 };
 
 /// Throws std::runtime_error for a damaged file, or one too large to decode.
-[[nodiscard]] video::Picture stillPicture(std::span<const std::byte> file, const StillShape& shape);
+[[nodiscard]] video::Picture stillPicture(const Still& still, const StillShape& shape);
 
 } // namespace imlui::camera
 
@@ -27,8 +29,8 @@ module :private;
 
 namespace imlui::camera {
 
-video::Picture stillPicture(std::span<const std::byte> file, const StillShape& shape) {
-    DecodedImage whole = decodeImage(file);
+video::Picture stillPicture(const Still& still, const StillShape& shape) {
+    DecodedImage whole = decodeImage(still.file);
     if (!whole.ok()) throw std::runtime_error{"the camera's photo can't be read: " + whole.error};
     int width = whole.width;
     int height = whole.height;
@@ -45,7 +47,8 @@ video::Picture stillPicture(std::span<const std::byte> file, const StillShape& s
                               .shownWidth = width,
                               .shownHeight = height,
                               .mirrored = shape.mirrored,
-                              .zoom = shape.zoom};
+                              .zoom = shape.zoom,
+                              .takenAt = still.takenAt};
     const std::size_t row = static_cast<std::size_t>(width) * 4;
     const std::size_t wholeRow = static_cast<std::size_t>(whole.width) * 4;
     const std::size_t first = static_cast<std::size_t>((whole.height - height) / 2) * wholeRow +

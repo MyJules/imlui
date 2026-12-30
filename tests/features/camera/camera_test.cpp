@@ -1464,6 +1464,28 @@ TEST_F(CameraTest, APhotoInFullIsTheCamerasOwnAndShowsWhatThePictureDoes) {
     }
 }
 
+TEST_F(CameraTest, APhotoInFullSaysWhenItWasTakenAndNothingOfThePhone) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.still = {.width = 160, .height = 120}; // its file names its maker
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, photoResolution = 'full' }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got"));
+    const auto at = fake->with("a", [](const FakeCamera& f) {
+        EXPECT_EQ(f.stills.size(), 1U);
+        return std::chrono::floor<std::chrono::milliseconds>(f.stillAt);
+    });
+    for (const std::string_view name : {"photo.jpg", "photo.png"}) {
+        const std::string file = photoFile(name);
+        const auto tags = test::readExif(file);
+        ASSERT_TRUE(tags) << name;
+        EXPECT_EQ(test::takenTime(*tags), at) << name;
+        EXPECT_FALSE(tags->contains(0x010F)) << name; // Make
+        EXPECT_FALSE(file.contains("Ace")) << name;
+    }
+}
+
 TEST_F(CameraTest, APhotoInFullIsZoomedAsThePicture) {
     FakeCamera camera = small("a", Facing::Back);
     camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};

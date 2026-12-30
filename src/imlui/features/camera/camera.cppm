@@ -831,13 +831,13 @@ Camera::Photo Camera::takeOwnPhoto(std::optional<TrueOrFalse> mirrored, bool fla
                            .height = m_videoHeight,
                            .mirrored = mirrored ? mirrored->value : mirrors(),
                            .zoom = m_use->crop()};
-    m_use->takeStill(flash, [promise, taken, shape](std::expected<std::vector<std::byte>, std::string> file) {
+    m_use->takeStill(flash, [promise, taken, shape](std::expected<Still, std::string> still) {
         *taken = true;
-        if (!file) return promise.reject("Camera:capture: " + file.error());
-        runInBackground([promise, shape, file = std::move(*file)](std::stop_token) {
+        if (!still) return promise.reject("Camera:capture: " + still.error());
+        runInBackground([promise, shape, still = std::move(*still)](std::stop_token) {
             if (promise.stopToken().stop_requested()) return;
             try {
-                promise.resolve(video::holdPicture(stillPicture(file, shape)));
+                promise.resolve(video::holdPicture(stillPicture(still, shape)));
             } catch (const std::exception& e) {
                 promise.reject(std::format("Camera:capture: {}", e.what()));
             }

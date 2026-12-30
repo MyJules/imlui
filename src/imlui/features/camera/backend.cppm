@@ -100,10 +100,16 @@ struct Exposure {
     bool lit = false;  ///< its own is on, and it has got used to that
 };
 
-/// What comes of a photo the camera takes itself: a JPEG, upright once the orientation in its EXIF data is followed, of
-/// all that the camera sees with its zoom, so in other proportions than its pictures; or why there is none. Called once
-/// on any thread, or destroyed uncalled when the camera goes off first.
-using StillTaken = std::function<void(std::expected<std::vector<std::byte>, std::string>)>;
+/// A photo the camera took itself.
+struct Still {
+    /// A JPEG, upright once the orientation in its EXIF data is followed, of all that the camera sees with its zoom, so
+    /// in other proportions than its pictures.
+    std::vector<std::byte> file;
+    std::chrono::system_clock::time_point takenAt; ///< when it was exposed: the file may come a while after
+};
+/// What comes of one, or why there is none. Called once on any thread, or destroyed uncalled when the camera goes off
+/// first.
+using StillTaken = std::function<void(std::expected<Still, std::string>)>;
 
 /// A camera that is on, or about to be. Its destructor turns it off, without waiting for that. Main thread.
 class Stream {

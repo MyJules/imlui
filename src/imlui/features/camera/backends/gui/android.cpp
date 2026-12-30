@@ -366,6 +366,7 @@ public:
         m_toldFlash.context = this;
         m_toldFlash.onCaptureCompleted = &AndroidReader::flashTold;
         m_toldPhoto.context = this;
+        m_toldPhoto.onCaptureStarted = &AndroidReader::photoStarted;
         m_toldPhoto.onCaptureCompleted = &AndroidReader::photoTold;
         m_toldPhoto.onCaptureFailed = &AndroidReader::photoFailed;
     }
@@ -413,6 +414,11 @@ private:
                           const ACameraMetadata* result);
     static void photoTold(void* self, ACameraCaptureSession* session, ACaptureRequest* request,
                           const ACameraMetadata* result);
+    static void photoStarted(void* self, ACameraCaptureSession* /*session*/, const ACaptureRequest* /*request*/,
+                             std::int64_t /*timestamp*/) {
+        auto& reader = *static_cast<AndroidReader*>(self);
+        reader.note([&] { reader.m_photoTakenAt = std::chrono::system_clock::now(); });
+    }
     static void photoCame(void* self, AImageReader* /*reader*/) {
         auto& reader = *static_cast<AndroidReader*>(self);
         reader.note([&] { reader.m_photoCame = true; });
@@ -445,9 +451,9 @@ private:
     /// Goes on with the photo asked for: the next step, once it can be taken.
     void followPhoto();
     camera_status_t askForPhoto();
-    void endPhoto(std::expected<std::vector<std::byte>, std::string> file);
+    void endPhoto(std::expected<Still, std::string> still);
     /// The photo that came.
-    [[nodiscard]] std::expected<std::vector<std::byte>, std::string> photoFile();
+    [[nodiscard]] std::expected<Still, std::string> photoThatCame();
     camera_status_t repeat();
     /// What the callbacks said went wrong.
     std::optional<Failure> toldFailure();
@@ -481,6 +487,7 @@ private:
     FlashWatch m_flash;
     bool m_photoCame = false;
     bool m_photoFailed = false;
+    std::optional<std::chrono::system_clock::time_point> m_photoTakenAt;
 
     // Destroyed from the last: the session, the camera, then what it writes to.
     Ndk<AImageReader> m_pictures;
@@ -658,6 +665,7 @@ void AndroidReader::followPhoto() {
             m_photo->until = std::chrono::steady_clock::now() + photoWait;
             m_flash = {};
             m_photoCame = m_photoFailed = false;
+            m_photoTakenAt.reset();
         } else if (m_photo) {
             ready = m_flash.ready();
             came = std::exchange(m_photoCame, false);
@@ -669,7 +677,7 @@ void AndroidReader::followPhoto() {
     const auto refused = [this](camera_status_t status) {
         endPhoto(std::unexpected{std::format("the camera took no photo (Android's error {})", int{status})});
     };
-    if (came) return endPhoto(photoFile());
+    if (came) return endPhoto(photoThatCame());
     if (failed) return endPhoto(std::unexpected{std::string{"the camera failed to take the photo"}});
     if (std::chrono::steady_clock::now() >= m_photo->until)
         return endPhoto(std::unexpected{std::string{"the camera took no photo"}});
@@ -725,7 +733,7 @@ camera_status_t AndroidReader::askForPhoto() {
     return ACameraCaptureSession_capture(m_session.get(), &m_toldPhoto, 1, &request, nullptr);
 }
 
-std::expected<std::vector<std::byte>, std::string> AndroidReader::photoFile() {
+std::expected<Still, std::string> AndroidReader::photoThatCame() {
     Ndk<AImage> image;
     std::uint8_t* data = nullptr;
     int length = 0;
@@ -733,10 +741,12 @@ std::expected<std::vector<std::byte>, std::string> AndroidReader::photoFile() {
             image, [&](auto** out) { return AImageReader_acquireNextImage(m_photos.get(), out); }) != AMEDIA_OK ||
         !image || AImage_getPlaneData(image.get(), 0, &data, &length) != AMEDIA_OK || !data || length <= 0)
         return std::unexpected{std::string{"Android doesn't give the camera's photo"}};
-    return std::vector<std::byte>{std::from_range, std::as_bytes(std::span{data, static_cast<std::size_t>(length)})};
+    const std::scoped_lock lock{m_mutex};
+    return Still{.file{std::from_range, std::as_bytes(std::span{data, static_cast<std::size_t>(length)})},
+                 .takenAt = m_photoTakenAt.value_or(std::chrono::system_clock::now())};
 }
 
-void AndroidReader::endPhoto(std::expected<std::vector<std::byte>, std::string> file) {
+void AndroidReader::endPhoto(std::expected<Still, std::string> still) {
     const AskedPhoto photo = std::move(*std::exchange(m_photo, std::nullopt));
     if (photo.flash) {
         (void)ACaptureRequest_setEntry_u8(m_request.get(), ACAMERA_CONTROL_AE_MODE, 1, &m_lightMode);
@@ -744,7 +754,7 @@ void AndroidReader::endPhoto(std::expected<std::vector<std::byte>, std::string> 
         if (!photo.going) (void)triggerFlash(ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER_CANCEL);
         (void)repeat();
     }
-    photo.taken(std::move(file));
+    photo.taken(std::move(still));
 }
 
 camera_status_t AndroidReader::steer(const Controls& controls) {

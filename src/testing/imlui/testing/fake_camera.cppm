@@ -54,6 +54,7 @@ struct FakeCamera {
     int most = 0;   ///< the most `on` was
     int pictures = 0;
     std::vector<camera::Controls> told{}; ///< how it was to be, in order
+    std::chrono::system_clock::time_point stillAt{}; ///< when it took the last one
     std::vector<bool> stills{};           ///< the photos it took itself, each whether with its flash
     int lit = 0;                          ///< pictures since its light went on
     camera::Controls now{};               ///< and is, since it was turned on
@@ -181,15 +182,17 @@ void FakeCameras::holdList(bool hold) {
     m_wake.notify_all();
 }
 
-/// `jpeg` with an EXIF segment after its first two bytes, that says how it lies.
+/// `jpeg` with an EXIF segment after its first two bytes, as a phone writes it: who made it, and how it lies.
 std::vector<std::byte> turnedJpeg(std::vector<std::byte> jpeg, video::Rotation rotation) {
     constexpr std::string_view orientations{"\x01\x06\x03\x08"}; // as Rotation
-    std::string exif{"\xFF\xE1\0\x22"
+    std::string exif{"\xFF\xE1\0\x2E"
                      "Exif\0\0"
-                     "MM\0*\0\0\0\x08"             // a TIFF, whose directory is at 8
-                     "\0\x01"                      // with one entry
+                     "MM\0*\0\0\0\x08" // a TIFF, whose directory is at 8
+                     "\0\x02"          // with two entries
+                     "\x01\x0F\0\x02\0\0\0\x04"
+                     "Ace\0"                       // the maker
                      "\x01\x12\0\x03\0\0\0\x01\0", // the orientation
-                     29};
+                     41};
     exif += orientations.at(static_cast<std::size_t>(rotation));
     exif.append(6, '\0');
     jpeg.insert_range(jpeg.begin() + 2, std::as_bytes(std::span{exif}));
@@ -293,9 +296,12 @@ public:
                 continue;
             }
             const auto luma = [&](std::uint8_t own) { return flash ? cornerLuma : own; };
-            taken(turnedJpeg(fakePixels(camera::RawLayout::MotionJpeg, still.width, still.height, luma(left),
-                                        luma(right), luma(corner), framed),
-                             rotation));
+            const auto now = std::chrono::system_clock::now();
+            m_cameras->with(m_id, [&](FakeCamera& own) { own.stillAt = now; });
+            taken(camera::Still{.file = turnedJpeg(fakePixels(camera::RawLayout::MotionJpeg, still.width, still.height,
+                                                              luma(left), luma(right), luma(corner), framed),
+                                                   rotation),
+                                .takenAt = now});
         }
         const std::vector<std::byte> pixels =
             fakePixels(raw.layout, raw.width, raw.height, left, right, corner, framed);

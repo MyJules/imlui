@@ -3956,6 +3956,7 @@ local photo = await(camera:capture { flash = "auto" }) -- 4000 x 2250 of a 4000 
   one shown when `capture()` was called. The preview goes on.
 - **`flash`** is the camera's real one, short and brighter than its light: `"on"` measures with it first, which makes it about
   a second longer; `"auto"` fires it where the camera says that it is too dark. With `torch` on the photo has that light instead.
+- **Its file says what any photo's does**, [when it was taken](features.md#camera), and nothing else: the phone's own notes (its maker and model, a place) aren't passed on.
 - **It takes memory**: a `Picture` is 4 bytes a pixel, 48 MB for 12 megapixels, and twice that while it is made. A photo is at most
   25 megapixels, 100 MB; a sensor with more has smaller ones too. Let go of a `Picture` that was saved (`last.photo = nil`), and show the file
   [as small as it is seen](#image).

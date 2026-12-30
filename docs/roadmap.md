@@ -214,10 +214,10 @@ The steps, each landing alone with tests that need no hardware (a generated clip
    a real phone, a browser's real camera, a Linux desktop's gallery with that date. Left:
    - **Photos in the camera's own size on Android, with its real flash** are done (2026-12-30): `photoResolution = "full"`. *Proposed, for the user's review*:
      a prop and not an option of `capture()`, as the camera has to be opened with it (an option would stop the preview, and end a recording, at the
-     first photo); `"stream"` stays the default; in the stream's proportions; 25 megapixels at most. Tried with made-up cameras and on Android 16's emulator, whose
+     first photo); `"stream"` stays the default; in the stream's proportions; 25 megapixels at most. Tried with made-up cameras, on Android 10's emulator (1080 x 1920, no flash) and on Android 16's, whose
      cameras gave 1080 x 1920 and 1856 x 1044 of stills of 1920 x 1440 and 1856 x 1392, upright held upright and sideways, zoomed, during a
-     recording, and said that their flash fired. Not tried: a real phone at all (whether its session takes both outputs, how large and how fast its photos are, how
-     they look with the flash in the dark, what 12 megapixels do to its memory), Android 10.
+     recording, and said that their flash fired. Of the phone's own file only the pixels are kept, so a saved one says when it was taken and nothing else. Not tried: a real phone at all (whether its session takes both outputs, how large and how fast its photos are, how
+     they look with the flash in the dark, what 12 megapixels do to its memory).
    - **A browser's own photo** (`ImageCapture.takePhoto`): not now. Chrome has it, and on a phone it takes the photo in a new session of the camera, so
      the preview and a recording stop for it; what it shows beside the stream (its proportions, a zoom, the turn) would have to be tried on phones. The prop is there for it.
    - **On Windows and Linux** a webcam's photo is its stream's: some have a still of their own, which SDL's drivers don't offer.
