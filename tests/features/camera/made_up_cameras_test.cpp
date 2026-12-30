@@ -77,6 +77,7 @@ TEST_F(MadeUpCamerasTest, AScriptPlugsThemIn) {
     run(R"(
         madeUp:plug { id = "lid" }
         madeUp:plug { id = "back", name = "Back camera", facing = "back", maxZoom = 8, hasTorch = true, canFocus = true,
+                      canMeter = true, minExposure = -2, maxExposure = 2,
                       formats = { { width = 320, height = 240, frameRate = 60 } } }
         root = Column { Camera { id = "c", "back", width = 160, height = 120, zoom = 2 } })");
     ASSERT_TRUE(until("c.status == 'running' and #cameras() == 2"));
@@ -84,13 +85,16 @@ TEST_F(MadeUpCamerasTest, AScriptPlugsThemIn) {
         assert(cameras()[1].name == "lid" and cameras()[1].formats[1].width == 1280)
         assert(cameras()[2].name == "Back camera" and cameras()[2].facing == "back")
         assert(c.hasTorch and c.canFocus and c.maxZoom == 8)
+        assert(c.canMeter and c.minExposure == -2 and c.maxExposure == 2)
         assert(madeUp:isOn("back") and not madeUp:isOn("lid"))
         c.torch = true
+        c.exposure = 1
         c:focusAt(40, 90))");
     ASSERT_TRUE(until("madeUp:controls('back').torch and madeUp:controls('back').focus"));
     run(R"(
         local now = madeUp:controls("back")
         assert(now.zoom == 2, now.zoom)
+        assert(now.exposure == 1, now.exposure)
         assert(math.abs(now.focus.x - 0.25) < 0.01 and math.abs(now.focus.y - 0.75) < 0.01)
         madeUp:setBusy("lid", true)
         madeUp:unplug("back"))");
@@ -126,6 +130,7 @@ TEST_F(MadeUpCamerasTest, SaysWhatIsWrong) {
         end
         fails("needs an id", function() madeUp:plug {} end)
         fails("needs formats", function() madeUp:plug { id = "a", formats = { { width = 640, height = 480 } } } end)
+        fails("a minExposure of at most 0", function() madeUp:plug { id = "a", minExposure = 1, maxExposure = 2 } end)
         for _, name in ipairs { "unplug", "setBusy", "setDark", "isOn", "controls" } do
             fails("no made-up camera 'gone' was plugged in", function() madeUp[name](madeUp, "gone", true) end)
         end)");

@@ -1075,8 +1075,8 @@ build/clang-debug/bin/imlui_camera_host on 5 default look                      #
 The photo is two files, a PNG or JPEG by the name's end: `me.jpg` as shown (a webcam's is mirrored) and `me-unmirrored.jpg`.
 A recording ends the program when its file is finished; the log says how long and large it is and whether the GPU encoded it.
 
-Its window has a slider for the zoom, a switch for the light where the camera has one, and a click or tap on the picture focuses
-there; the log says what the camera can.
+Its window has a slider for the zoom, one for the brightness (grey for a camera without it), a switch for the light where the camera has one, and a click or tap on the picture focuses
+and measures the light there; the log says what the camera can.
 
 For Android it is an app, with a button for each camera, one that takes
 a photo, and two that record a video, without sound and with it. They go to the phone's gallery (Pictures and Movies,

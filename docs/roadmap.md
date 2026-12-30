@@ -258,10 +258,11 @@ The steps, each landing alone with tests that need no hardware (a generated clip
     Android's emulators: 16 has a camera with a zoom, a light and a focus of its own, 10 takes the zoom and doesn't show it. Not tried: a real phone at all
     (whether its lenses change with the zoom, how long its light and its focus take, when it says that it is dark), a phone's browser (whether Chrome on Android gives a page
     the zoom without asking for it first; the picture's middle takes over if not). Left:
-    - **The light and the focus on Windows and Linux**: SDL's camera drivers offer neither, nor a webcam's own zoom. Both systems have them
+    - **`exposure` and a tap that sets the brightness alone** (`canMeter`) are done (2026-12-30). *Proposed, for the user's review*: EV with the camera's own
+      range, as `zoom` has its own, not -1 to 1; `focusAt()` does both for one tap and the two abilities say what, no `meterAt()`. Tried with made-up cameras,
+      in Chrome with one that says it can, and on Android 16's emulator, whose front camera gets darker and brighter with it and takes the place for the light. Not tried: a real phone, a phone's browser.
+    - **The light, the focus and the brightness on Windows and Linux**: SDL's camera drivers offer none of them, nor a webcam's own zoom. Both systems have them
       (Windows' `IAMCameraControl`, V4L2's controls); imlui would talk to them beside SDL.
-    - **A tap that sets the brightness alone**, for the cameras that can't focus on a place (most front cameras) but can
-      measure the light there: `canFocus` is `false` for them.
     - **A flash of the camera's own** (a short, brighter one than its light) comes with photos in the sensor's full resolution
       (step 7), which need a still capture.
 12. **A camera's frames for an app's C++**: done ([changelog](changelog.md),

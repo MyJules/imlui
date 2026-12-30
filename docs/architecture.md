@@ -4419,9 +4419,11 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   and after a turn or a mirroring, and each place applies it to what it has: `drawMovingPicture` (`PicturePlace::zoom`), `makePicture`
   (`ShownPicture::zoom`), the recorder (`Recording::setZoom`, told each tick by the session). None starts the stream again. A phone's
   zoom arrives a few frames after it was asked for, in the preview, the photo and the recording alike.
-- **`focusAt`** undoes what the drawing did (`pointInPicture`: the fill mode, the mirroring, the crop), and `FrameStream` turns the point to the stored
+- **`focusAt`** is told to a camera that focuses or measures the light at a point (`Abilities::focus`, `meter`), and the backend does what the camera can. It undoes what the drawing did (`pointInPicture`: the fill mode, the mirroring, the crop), and `FrameStream` turns the point to the stored
   picture (`inStored`), as the camera's sensor lies. The backend gets 0 to 1 across what the camera sees with its own zoom. The service ends it after
   `focusStays`.
+- **`exposure`** is the longest use's, clamped to the camera's range (`SharedCamera::steer`); a backend takes the nearest of its steps. Nothing is
+  done to the pixels, so the preview, a photo and a recording have it by themselves.
 - **A flash is the light, on for a photo.** `capture { flash }` holds the light on in the element (`LitPhoto`), waits until the frame shown says
   `Exposure::lit`, 3 s at most, takes the photo as any other and lets go. There is no still capture in the session whose flash could fire. `Exposure` comes with
   each frame through `FrameSink`, as the light's change is seen in the frames that follow it.
@@ -4469,10 +4471,12 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
     rest is the same code. Not as a photo is read (the whole texture by `readPixels`), as that is the full size each time.
   - *A track that ended* was unplugged, unless the camera is still listed and the permission gone: then it was taken back
     (`Denied`, not tried again by the clock).
-  - *Zoom, light, focus* are `applyConstraints` on the track, as far as `getCapabilities` has them; the browser is asked for no more than it
+  - *Zoom, light, focus, brightness* are `applyConstraints` on the track, as far as `getCapabilities` has them; the browser is asked for no more than it
     gives by itself (`zoom` in `getUserMedia` would turn its question into one for moving the camera too). Each call
     replaces the one before, so all of them go in one set, the last alone while one is under way. Nothing tells when a
-    camera is used to its light: a second counts as that.
+    camera is used to its light: a second counts as that. `exposureCompensation` is in EV there too. `pointsOfInterest` is no
+    capability: Chrome on Android sets the regions of the focus, the light and the white together where the camera has any, and doesn't say which. So
+    `Abilities::meter` is true for a camera that focuses on a point, and for one that knows where it looks (`facingMode`), as only a phone's does.
   - *A page nobody sees* renders no frames, so nothing would tick a camera off: `visibilitychange` calls the service's
     `setForeground` itself. A question the browser still shows can't be taken back; allowed after nobody waits for it
     any more, the camera's tracks are stopped at once.
@@ -4487,10 +4491,11 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   Android would take it back for this one, unless Android says that the apps' priorities changed. Nothing tells that
   the camera service is there again after it ended: a list with a camera that couldn't be asked about is read again after
   2 s.
-  - *Zoom, light, focus* change the repeating request of the running session, on the reader's thread between two pictures. Zoom is
+  - *Zoom, light, focus, brightness* change the repeating request of the running session, on the reader's thread between two pictures. Zoom is
     `CONTROL_ZOOM_RATIO` where the camera has a range for it (Android 11 and later: below 1 with a wide lens), else
     `SCALER_CROP_REGION`. The light is `FLASH_MODE_TORCH`. `focusAt` is one request with the focus's trigger, in `AF_MODE_AUTO`, with
-    regions for the focus and, where there are some, the exposure; back to the continuous mode afterwards. With a zoom by the ratio
+    regions for the focus and, where there are some, the exposure; back to the continuous mode afterwards. A camera with regions for the exposure alone
+    gets those and no trigger. `exposure` is `CONTROL_AE_EXPOSURE_COMPENSATION`, a count of the camera's steps. With a zoom by the ratio
     regions are told in the zoomed picture's coordinates, with a crop in the sensor's. The results' `AE_STATE` says when it is dark
     (`FLASH_REQUIRED`) and, with the light on, when the exposure has settled.
 - **For another platform**: a unit next to `sdl.cpp` with `platformBackend()`, chosen in the feature's `CMakeLists.txt`.

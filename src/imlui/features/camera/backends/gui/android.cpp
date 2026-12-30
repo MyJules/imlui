@@ -100,7 +100,7 @@ struct Description {
     std::vector<Format> formats;
     Abilities abilities;
     bool zoomsByRatio = false; ///< Android 11's way, which may choose among lenses; else by the part of the sensor read
-    bool meters = false;       ///< the light, at a point
+    ExposureSteps exposure;
     SensorArea sensor;
 };
 
@@ -132,9 +132,15 @@ void describeAbilities(const ACameraMetadata* data, Description& camera) {
     can.light = has(ACAMERA_FLASH_INFO_AVAILABLE, 1) && entry.data.u8[0] == ACAMERA_FLASH_INFO_AVAILABLE_TRUE;
     // How many areas at most, for the light, the white and the focus.
     const auto areas = numbers(data, ACAMERA_CONTROL_MAX_REGIONS);
-    camera.meters = areas.size() >= 3 && areas[0] > 0;
+    can.meter = measured && areas.size() >= 3 && areas[0] > 0;
     can.focus = measured && areas.size() >= 3 && areas[2] > 0 && has(ACAMERA_CONTROL_AF_AVAILABLE_MODES, 1) &&
                 std::ranges::contains(std::span{entry.data.u8, entry.count}, ACAMERA_CONTROL_AF_MODE_AUTO);
+    if (const auto range = numbers(data, ACAMERA_CONTROL_AE_COMPENSATION_RANGE);
+        range.size() >= 2 && has(ACAMERA_CONTROL_AE_COMPENSATION_STEP, 1) && entry.data.r[0].denominator != 0)
+        camera.exposure = {.least = range[0],
+                           .most = range[1],
+                           .step = double(entry.data.r[0].numerator) / entry.data.r[0].denominator};
+    describeExposure(camera.exposure, can);
 }
 
 /// The sizes of its pictures in memory, each with the shortest time from one to the next.
@@ -548,8 +554,13 @@ camera_status_t AndroidReader::steer(const Controls& controls) {
         const std::uint8_t mode = controls.light ? ACAMERA_FLASH_MODE_TORCH : ACAMERA_FLASH_MODE_OFF;
         step(ACaptureRequest_setEntry_u8(request, ACAMERA_FLASH_MODE, 1, &mode));
     }
-    const bool refocuses = controls.focus && (!before.focus || controls.focusing != before.focusing);
-    if (refocuses || (!controls.focus && before.focus)) {
+    if (controls.exposure != before.exposure) {
+        const std::int32_t steps = stepsOf(m_camera.exposure, controls.exposure);
+        step(ACaptureRequest_setEntry_i32(request, ACAMERA_CONTROL_AE_EXPOSURE_COMPENSATION, 1, &steps));
+    }
+    const Abilities& can = m_camera.abilities;
+    const bool refocuses = can.focus && controls.focus && (!before.focus || controls.focusing != before.focusing);
+    if (refocuses || (can.focus && !controls.focus && before.focus)) {
         // One that goes on is given up first.
         step(triggerFocus(ACAMERA_CONTROL_AF_TRIGGER_CANCEL));
         const std::uint8_t mode = controls.focus ? ACAMERA_CONTROL_AF_MODE_AUTO : m_focusMode;
@@ -560,8 +571,9 @@ camera_status_t AndroidReader::steer(const Controls& controls) {
         const SensorArea at =
             controls.focus ? focusArea(seen, m_format.width, m_format.height, *controls.focus) : SensorArea{};
         const std::array<std::int32_t, 5> area{at.left, at.top, at.right, at.bottom, controls.focus ? areaWeight : 0};
-        step(ACaptureRequest_setEntry_i32(request, ACAMERA_CONTROL_AF_REGIONS, area.size(), area.data()));
-        if (m_camera.meters)
+        if (can.focus)
+            step(ACaptureRequest_setEntry_i32(request, ACAMERA_CONTROL_AF_REGIONS, area.size(), area.data()));
+        if (can.meter)
             step(ACaptureRequest_setEntry_i32(request, ACAMERA_CONTROL_AE_REGIONS, area.size(), area.data()));
     }
     step(repeat());

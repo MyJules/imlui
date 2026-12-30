@@ -560,6 +560,24 @@ TEST_F(RecordingTest, IsZoomedAsItIsShownAndGoesOn) {
     cameras->with("a", [](const FakeCamera& c) { EXPECT_EQ(c.opened, 1); });
 }
 
+TEST_F(RecordingTest, ACamerasExposureIsInTheRecording) {
+    FakeCamera camera = recorded("a");
+    camera.flat = true;
+    camera.abilities = {.minExposure = -2, .maxExposure = 2};
+    cameras->plug(std::move(camera));
+    show();
+    recordSome();
+    const auto grays = [&] { return encoders->with([](const FakeEncoders& e) { return e.got.back().grays; }); };
+    const auto recordedAs = [](int luma) { return 16 + luma * 219 / 255; };
+    EXPECT_NEAR(grays()[0], recordedAs(60), 1); // leftLuma
+    run("c.exposure = -2");
+    ASSERT_TRUE(until([&] { return std::abs(grays().back() - recordedAs(15)) <= 1; }, "darker"));
+    check("c.recording");
+    run("c:stopRecording()");
+    expectEnded("stopped", "");
+    cameras->with("a", [](const FakeCamera& c) { EXPECT_EQ(c.opened, 1); });
+}
+
 TEST_F(RecordingTest, TwoElementsRecordOneCamera) {
     show();
     run("other = Camera { width = 160, mirrored = true }; root = Column { c, other }");

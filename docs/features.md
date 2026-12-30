@@ -561,10 +561,10 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
   save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
 - **Recordings** are a feature of their own, [`recording`](#recording).
-- **Zoom, light and focus** ([how](elements.md#camera)): `zoom` works everywhere, in photos and recordings as in the preview. By
+- **Zoom, light, focus and brightness** ([how](elements.md#camera)): `zoom` works everywhere, in photos and recordings as in the preview. By
   the camera itself on Android and in a browser that lets a page do it, elsewhere as the middle of the picture, up to 4 times. The light
-  (`torch`, and `flash` for a photo) and `focusAt()` are Android's, and a phone's browser's where it gives them; on Windows and
-  Linux SDL's drivers offer neither.
+  (`torch`, and `flash` for a photo), `focusAt()` and `exposure` are Android's, and a phone's browser's where it gives them; on Windows and
+  Linux SDL's drivers offer none of them.
 - **The pictures in an app's own C++**, for a QR decoder it brings and the like: a
   [`FrameListener`](extending.md#reading-a-cameras-pictures-in-your-own-c), on every platform, a browser too.
 - **Not there yet:** photos larger than the stream ([roadmap](roadmap.md#video-and-camera)).

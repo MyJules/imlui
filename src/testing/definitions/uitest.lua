@@ -331,6 +331,9 @@ function expect(value, label) end
 ---@field maxZoom? number
 ---@field hasTorch? boolean
 ---@field canFocus? boolean
+---@field canMeter? boolean
+---@field minExposure? number EV; both 0 when unset: its pictures can't be made brighter or darker.
+---@field maxExposure? number
 
 ---The computer's cameras in a test, none at first (C++: imlui::testing::MadeUpCameras). An id that was never plugged in is an error.
 ---@class uitest.MadeUpCameras
@@ -358,9 +361,10 @@ function MadeUpCameras:setDark(id, dark) end
 function MadeUpCameras:isOn(id) end
 
 ---What the app has told it since it was turned on. `zoom` is the camera's own (1 where the element enlarges its
----pictures), `focus` a place of the picture, from (0, 0) at its top left to (1, 1).
+---pictures), `focus` a place of the picture, from (0, 0) at its top left to (1, 1), where it focuses and measures the
+---light, `exposure` in EV.
 ---@param id string
----@return { zoom: number, torch: boolean, focus?: { x: number, y: number } }
+---@return { zoom: number, torch: boolean, focus?: { x: number, y: number }, exposure: number }
 function MadeUpCameras:controls(id) end
 
 ---A microphone to plug in.

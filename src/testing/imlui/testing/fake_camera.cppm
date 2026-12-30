@@ -247,6 +247,9 @@ public:
             if (own.dark)
                 for (std::uint8_t* luma : {&left, &right, &corner})
                     *luma /= darkness;
+            // Its Controls' exposure, as a real one's: twice as bright for each EV.
+            for (std::uint8_t* luma : {&left, &right, &corner})
+                *luma = static_cast<std::uint8_t>(std::min(std::lround(*luma * std::exp2(own.now.exposure)), 255l));
             if (m_exposure.lit) left = right = corner = cornerLuma;
             if (own.paced) raw.time = audio::captureNow();
             if (own.flash && raw.time >= *own.flash) left = right = corner = cornerLuma;

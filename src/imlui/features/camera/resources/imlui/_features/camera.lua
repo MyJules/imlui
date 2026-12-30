@@ -13,7 +13,8 @@ local native = dsl.native
 local camera = ui.element("Camera")
 -- What the element writes back when it changes: these until then, so a script reads them at once.
 local defaults = { status = "off", currentDevice = "", videoWidth = 0, videoHeight = 0, videoFrameRate = 0,
-    minZoom = 1, maxZoom = 1, hasTorch = false, canFocus = false }
+    minZoom = 1, maxZoom = 1, hasTorch = false, canFocus = false, canMeter = false,
+    minExposure = 0, maxExposure = 0 }
 -- record() and what belongs to it are the recording feature's (imlui.features.recording.recording_camera). Without it
 -- the two methods say so, and the two properties aren't there.
 local canRecord = dsl.isLinked("recording")
@@ -24,6 +25,7 @@ function ui.Camera(props)
     if type(props) ~= "table" then props = { props } end
     for k, v in pairs(defaults) do rawset(props, k, v) end
     if props.zoom == nil then props.zoom = 1 end -- for `camera.zoom = camera.zoom * scale`
+    if props.exposure == nil then props.exposure = 0 end
     local element = camera(props)
     if not canRecord then
         rawset(element, "record", noRecord)

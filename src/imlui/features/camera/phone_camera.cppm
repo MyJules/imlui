@@ -46,6 +46,21 @@ struct RateRange {
 /// "Front camera", "Back camera", "Camera"; from the second of a kind on with its number. Android has no names.
 void nameByFacing(std::span<Device> devices);
 
+// ---- brightness
+
+/// How much brighter or darker a camera can be told to make its pictures: a count of steps of `step` EV each.
+struct ExposureSteps {
+    int least = 0;
+    int most = 0;
+    double step = 0;
+
+    bool operator==(const ExposureSteps&) const = default;
+};
+/// Its Abilities' minExposure and maxExposure, 0 and 0 where it says nothing that can be used.
+void describeExposure(const ExposureSteps& steps, Abilities& abilities);
+/// The count nearest to `ev`.
+[[nodiscard]] int stepsOf(const ExposureSteps& steps, double ev);
+
 // ---- zoom and focus, on the sensor
 
 /// Of its pixels; `right` and `bottom` are the first beyond it.
@@ -163,6 +178,17 @@ std::optional<RateRange> rangeFor(std::span<const RateRange> ranges, double rate
         bestScore = score;
     }
     return best;
+}
+
+void describeExposure(const ExposureSteps& steps, Abilities& abilities) {
+    const bool usable = steps.step > 0 && steps.least <= 0 && steps.most >= 0;
+    abilities.minExposure = usable ? steps.least * steps.step : 0.0;
+    abilities.maxExposure = usable ? steps.most * steps.step : 0.0;
+}
+
+int stepsOf(const ExposureSteps& steps, double ev) {
+    if (!(steps.step > 0) || steps.least > steps.most) return 0;
+    return static_cast<int>(std::lround(std::clamp(ev / steps.step, double(steps.least), double(steps.most))));
 }
 
 SensorArea zoomedArea(const SensorArea& whole, double zoom) {

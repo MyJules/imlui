@@ -78,9 +78,10 @@ struct CaptureOptions {
 /// Props:   device = "default" (positional; "front", "back" or an id of cameras()), active = true, resolution = "auto"
 ///          ({ width, height }), frameRate = "auto" (a number), mirrored = "auto" (true, false), fillMode = "fit"
 ///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text), zoom = 1, torch = false,
-///          frameListener = nil (an app's FrameListener, imlui.features.camera.frame_listener)
+///          exposure = 0 (EV), frameListener = nil (an app's FrameListener, imlui.features.camera.frame_listener)
 /// Read-only: status ("off", "asking", "denied", "missing", "starting", "running", "busy", "error"), currentDevice (an
-///          id), videoWidth, videoHeight, videoFrameRate, minZoom, maxZoom, hasTorch, canFocus
+///          id), videoWidth, videoHeight, videoFrameRate, minZoom, maxZoom, hasTorch, canFocus,
+///          canMeter, minExposure, maxExposure
 /// Raw:     width, height (dp), __terminal
 /// Methods: capture({ mirrored, flash }) -> a future of a Picture, focusAt(x, y) -> whether it does
 /// Signals: onError(self, message)
@@ -130,6 +131,8 @@ public:
     void setZoom(double zoom);
     [[nodiscard]] bool torch() const { return m_torch; }
     void setTorch(bool torch) { m_torch = torch; }
+    [[nodiscard]] double exposure() const { return m_exposure; }
+    void setExposure(double exposure);
     [[nodiscard]] const std::shared_ptr<FrameReceiver>& frameListener() const { return m_listener; }
     void setFrameListener(std::shared_ptr<FrameReceiver> listener);
 
@@ -142,11 +145,14 @@ public:
     [[nodiscard]] double maxZoom() const { return m_maxZoom; }
     [[nodiscard]] bool hasTorch() const { return m_hasTorch; }
     [[nodiscard]] bool canFocus() const { return m_canFocus; }
+    [[nodiscard]] bool canMeter() const { return m_canMeter; }
+    [[nodiscard]] double minExposure() const { return m_minExposure; }
+    [[nodiscard]] double maxExposure() const { return m_maxExposure; }
 
     /// The camera's picture of this moment, whole and upright, to keep.
     [[nodiscard]] Photo capture(std::optional<CaptureOptions> options);
-    /// Focuses on what is shown at a point of the element (dp, from its top left). False: it doesn't, as the camera
-    /// can't or isn't running, or the point is beside the picture.
+    /// Focuses on what is shown at a point of the element (dp, from its top left) and measures the light there, whichever
+    /// the camera can. False: neither, or it isn't running, or the point is beside the picture.
     bool focusAt(double x, double y);
 
 protected:
@@ -172,7 +178,7 @@ private:
     [[nodiscard]] Wish wish() const;
     /// leaving(), once the photos that wait were told.
     void leave(EndedBy why, const std::string& message);
-    /// Tells the camera how far to zoom and whether its light is to be on.
+    /// Tells the camera how far to zoom, whether its light is to be on and how bright its pictures.
     void want();
     /// What the camera can do, and how it is to be: in each tick that it runs.
     void steer(const Stream::State& state);
@@ -206,6 +212,7 @@ private:
     std::string m_alt;
     double m_zoom = 1;
     bool m_torch = false;
+    double m_exposure = 0;
     Status m_status = Status::Off;
     std::string m_problem; ///< what onError was told of the status, where it is one of its
     std::string m_currentDevice;
@@ -217,6 +224,9 @@ private:
     double m_maxZoom = 1;
     bool m_hasTorch = false;
     bool m_canFocus = false;
+    bool m_canMeter = false;
+    double m_minExposure = 0;
+    double m_maxExposure = 0;
 
     std::vector<LitPhoto> m_litPhotos;
     video::PicturePlace m_place{}; ///< the last render's, from the element's corner
@@ -429,6 +439,12 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .property("torch", &Camera::torch, &Camera::setTorch)
         .doc("Whether the camera's light is on while the camera is (`false`). Without a light (`hasTorch`) it does "
              "nothing.")
+        .property("exposure", &Camera::exposure, &Camera::setExposure)
+        .doc("How much brighter the picture is than the camera would make it, in EV (exposure compensation): `0` "
+             "(default) as it chooses, `1` twice as bright, `-1` half as bright. From `minExposure` to `maxExposure`: "
+             "a number outside is set to the nearest of them once the camera runs, and `onExposureChanged` told; the "
+             "camera takes the nearest of its own steps, often thirds. It is the camera's own, so photos and "
+             "recordings have it too. Of several that show one camera, the one that has shown it longest decides.")
         .property("minZoom", &Camera::minZoom)
         .doc("Read-only: the least `zoom`: `1`, or below it on a phone whose camera has a wider lens. Of the camera "
              "that "
@@ -443,12 +459,22 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .property("canFocus", &Camera::canFocus)
         .doc("Read-only: whether the camera focuses on a point, for `focusAt()`: most phones' at the back, no "
              "desktop's. Of the camera that runs, or ran last.")
+        .property("canMeter", &Camera::canMeter)
+        .doc("Read-only: whether the camera sets its brightness by the light at a point, for `focusAt()`: most "
+             "phones', at the front too, no desktop's. Of the camera that runs, or ran last.")
+        .property("minExposure", &Camera::minExposure)
+        .doc("Read-only: the least `exposure`, in EV: `-2` on many phones; `0`, as `maxExposure`, for a camera without "
+             "one, as every desktop's. Of the camera that runs, or ran last; `0` before the first.")
+        .property("maxExposure", &Camera::maxExposure)
+        .doc("Read-only: the most `exposure`, in EV; `0` for a camera without one. Of the camera that runs, or ran "
+             "last; `0` before the first.")
         .defaultProperty("device")
         .method("focusAt", &Camera::focusAt, {"x", "y"})
         .doc("Focuses on what is shown at a point of the element, in dp from its top left as `onClicked` has it, and "
-             "measures the light there: `onClicked = function(self, x, y) self:focusAt(x, y) end`. After 5 seconds the "
-             "camera focuses by itself again, as it does without this. Returns whether it does: `false` for a camera "
-             "that can't (`canFocus`) or isn't running, and for a point beside the picture.")
+             "sets the brightness by the light there: `onClicked = function(self, x, y) self:focusAt(x, y) end`. A "
+             "camera that can only one of the two (`canFocus`, `canMeter`) does that one: most front cameras only "
+             "measure. After 5 seconds it does both by itself again, as without this. Returns whether it does "
+             "anything: `false` for a camera that can neither or isn't running, and for a point beside the picture.")
         .method("capture", &Camera::capture, {"options"})
         .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
              "off, zoomed as it is shown and as large as the stream (`videoWidth` x `videoHeight`; ask for more with "
@@ -612,7 +638,8 @@ void Camera::followStream(double now) {
 }
 
 void Camera::want() {
-    if (m_use) m_use->want(std::isnan(m_zoom) ? 1.0 : m_zoom, m_torch || !m_litPhotos.empty());
+    if (m_use) m_use->want(std::isnan(m_zoom) ? 1.0 : m_zoom, m_torch || !m_litPhotos.empty(),
+                         std::isnan(m_exposure) ? 0.0 : m_exposure);
 }
 
 void Camera::steer(const Stream::State& state) {
@@ -624,7 +651,14 @@ void Camera::steer(const Stream::State& state) {
     set(&Camera::m_maxZoom, limits.max, "maxZoom");
     set(&Camera::m_hasTorch, state.abilities.light, "hasTorch");
     set(&Camera::m_canFocus, state.abilities.focus, "canFocus");
+    set(&Camera::m_canMeter, state.abilities.meter, "canMeter");
+    set(&Camera::m_minExposure, state.abilities.minExposure, "minExposure");
+    set(&Camera::m_maxExposure, state.abilities.maxExposure, "maxExposure");
     set(&Camera::m_zoom, std::isnan(m_zoom) ? 1.0 : std::clamp(m_zoom, limits.min, limits.max), "zoom");
+    set(&Camera::m_exposure,
+        std::isnan(m_exposure) ? 0.0
+                               : std::clamp(m_exposure, state.abilities.minExposure, state.abilities.maxExposure),
+        "exposure");
 }
 
 void Camera::followListener() {
@@ -671,6 +705,10 @@ void Camera::setActive(bool active) {
 }
 void Camera::setZoom(double zoom) {
     m_zoom = zoom; // within the limits in the next tick
+    if (m_status == Status::Running) want();
+}
+void Camera::setExposure(double exposure) {
+    m_exposure = exposure; // as the zoom
     if (m_status == Status::Running) want();
 }
 void Camera::setResolution(ResolutionChoice resolution) {
@@ -769,7 +807,7 @@ Camera::Photo Camera::takePhoto(std::optional<TrueOrFalse> mirrored) {
 }
 
 bool Camera::focusAt(double x, double y) {
-    if (!whyNotRunning().empty() || !m_canFocus) return false;
+    if (!whyNotRunning().empty() || !(m_canFocus || m_canMeter)) return false;
     const auto at =
         video::pointInPicture({static_cast<float>(x) * m_place.scale, static_cast<float>(y) * m_place.scale}, m_place);
     if (!at) return false;

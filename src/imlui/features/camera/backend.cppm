@@ -67,6 +67,9 @@ struct Abilities {
     double maxZoom = 1;
     bool light = false; ///< it has one, for the picture
     bool focus = false; ///< on a point of the picture
+    bool meter = false; ///< and measures the light at one
+    double minExposure = 0; ///< EV, at most 0; both 0: its pictures can't be made brighter or darker
+    double maxExposure = 0;
 
     bool operator==(const Abilities&) const = default;
 };
@@ -81,8 +84,10 @@ struct PicturePoint {
 struct Controls {
     double zoom = 1; ///< within its Abilities
     bool light = false;
-    std::optional<PicturePoint> focus{}; ///< and measure the light there; none: it does both by itself
+    /// Where to focus and to measure the light, whichever of the two it can; none: it does both by itself.
+    std::optional<PicturePoint> focus{};
     int focusing = 0;                    ///< another number: focus again, though the point is the same
+    double exposure = 0; ///< EV brighter (or darker) than it would choose, within its Abilities; it takes its nearest
 
     bool operator==(const Controls&) const = default;
 };

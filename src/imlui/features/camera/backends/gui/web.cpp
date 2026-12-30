@@ -22,8 +22,8 @@ int imlui_web_camera_open(const char* id, const char* facing, int width, int hei
 void imlui_web_camera_close(int camera);
 /// Fills `numbers` (Numbers) and returns a Stream::Status.
 int imlui_web_camera_state(int camera, double* numbers);
-/// Controls: `focusing` 0: it focuses by itself, else on that point.
-void imlui_web_camera_control(int camera, double zoom, bool light, int focusing, double x, double y);
+/// Controls: `focusing` 0: it focuses and measures by itself, else on that point.
+void imlui_web_camera_control(int camera, double zoom, bool light, double exposure, int focusing, double x, double y);
 /// The id of the one it turned out to be.
 char* imlui_web_camera_device(int camera);
 char* imlui_web_camera_error(int camera);
@@ -72,6 +72,9 @@ struct Numbers {
     double light = 0;
     double focus = 0;
     double lit = 0; ///< Exposure's
+    double meter = 0; ///< Abilities again
+    double minExposure = 0;
+    double maxExposure = 0;
 };
 
 /// How often its next picture is looked for, in a browser that doesn't tell of it.
@@ -92,8 +95,8 @@ public:
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
     void control(const Controls& controls) override {
         const PicturePoint at = controls.focus.value_or(PicturePoint{});
-        imlui_web_camera_control(m_camera, controls.zoom, controls.light, controls.focus ? controls.focusing : 0,
-                                 double{at.x}, double{at.y});
+        imlui_web_camera_control(m_camera, controls.zoom, controls.light, controls.exposure,
+                                 controls.focus ? controls.focusing : 0, double{at.x}, double{at.y});
     }
     [[nodiscard]] std::string cannotRecord() const override {
         return streamRecorder() ? streamRecorder()->cannotRecord() : Stream::cannotRecord();
@@ -148,7 +151,10 @@ Stream::State WebStream::state() const {
         state.abilities = {.minZoom = numbers.minZoom,
                            .maxZoom = numbers.maxZoom,
                            .light = numbers.light != 0,
-                           .focus = numbers.focus != 0};
+                           .focus = numbers.focus != 0,
+                           .meter = numbers.meter != 0,
+                           .minExposure = numbers.minExposure,
+                           .maxExposure = numbers.maxExposure};
         state.exposure.lit = numbers.lit != 0; // how dark it is a browser doesn't say
     }
     return state;

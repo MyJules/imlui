@@ -154,6 +154,28 @@ TEST(PhoneCamera, RefusesPlanesThatAreTooShort) {
     EXPECT_FALSE(frameOf(none, sorted));
 }
 
+TEST(PhoneCamera, CountsItsExposureInSteps) {
+    const ExposureSteps thirds{.least = -6, .most = 9, .step = 1.0 / 3};
+    Abilities can;
+    describeExposure(thirds, can);
+    EXPECT_DOUBLE_EQ(can.minExposure, -2);
+    EXPECT_DOUBLE_EQ(can.maxExposure, 3);
+    EXPECT_EQ(stepsOf(thirds, 0), 0);
+    EXPECT_EQ(stepsOf(thirds, 1), 3);
+    EXPECT_EQ(stepsOf(thirds, 0.5), 2);
+    EXPECT_EQ(stepsOf(thirds, -0.4), -1);
+    EXPECT_EQ(stepsOf(thirds, 99), 9);
+    EXPECT_EQ(stepsOf(thirds, -99), -6);
+    // One without (0 to 0), one that says nothing, and nonsense.
+    for (const ExposureSteps& none : {ExposureSteps{.step = 1}, ExposureSteps{}, ExposureSteps{-4, 4, 0},
+                                      ExposureSteps{2, 4, 0.5}}) {
+        can = {.minExposure = -1, .maxExposure = 1};
+        describeExposure(none, can);
+        EXPECT_EQ(can, Abilities{});
+    }
+    EXPECT_EQ(stepsOf({}, 1), 0);
+}
+
 TEST(PhoneCamera, ZoomsIntoTheMiddleOfTheSensor) {
     const SensorArea whole{.left = 8, .top = 4, .right = 4008, .bottom = 3004};
     EXPECT_EQ(zoomedArea(whole, 1), whole);

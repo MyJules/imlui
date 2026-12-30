@@ -1221,6 +1221,7 @@ TEST_F(CameraTest, WhatACameraCanIsToldAndFollowsTheDevice) {
     run("c.active = true; c.device = 'front'");
     ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'front'"));
     check("c.minZoom == 1 and c.maxZoom == 4 and c.zoom == 4 and not c.hasTorch and not c.canFocus");
+    check("not c.canMeter and c.minExposure == 0 and c.maxExposure == 0 and c.exposure == 0");
     check("c.torch and not c:focusAt(80, 60)"); // no error, and nothing is told a camera without
     fake->with("front", [](const FakeCamera& f) { EXPECT_TRUE(f.told.empty()); });
     run("c.device = 'back'");
@@ -1228,6 +1229,71 @@ TEST_F(CameraTest, WhatACameraCanIsToldAndFollowsTheDevice) {
     frames(2);
     EXPECT_EQ(fake->with("back", [](const FakeCamera& f) { return f.told.back(); }),
               (Controls{.zoom = 4, .light = true}));
+}
+
+TEST_F(CameraTest, TheExposureIsTheCamerasOwnSoAPhotoHasIt) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities = {.minExposure = -2, .maxExposure = 1.5};
+    fake->plug(std::move(camera));
+    run(R"(c = Camera { width = 160, exposure = 1, onExposureChanged = function(self, e) told[#told + 1] = e end }
+           root = Column { c })");
+    check("c.exposure == 1 and c.minExposure == 0 and c.maxExposure == 0"); // kept until it runs
+    ASSERT_TRUE(until("c.status == 'running'"));
+    check("c.exposure == 1 and c.minExposure == -2 and c.maxExposure == 1.5 and #told == 0");
+    const auto exposures = [&] {
+        return fake->with("a", [](const FakeCamera& f) {
+            return f.told | std::views::transform(&Controls::exposure) | std::ranges::to<std::vector>();
+        });
+    };
+    EXPECT_EQ(exposures(), std::vector{1.0});
+    ASSERT_TRUE(until([&] { return red(20, 60) > leftLuma * 2 - 4; }, "brighter"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {leftLuma * 2, 255, leftLuma * 2, 255});
+    run("c.exposure = -9");
+    ASSERT_TRUE(until("c.exposure == -2 and told[#told] == -2"));
+    ASSERT_TRUE(until([&] { return red(20, 60) < leftLuma / 4 + 4; }, "darker"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {leftLuma / 4, rightLuma / 4, leftLuma / 4, rightLuma / 4});
+    run("c.exposure = 9");
+    ASSERT_TRUE(until("c.exposure == 1.5"));
+    run("c.exposure = 0/0");
+    ASSERT_TRUE(until("c.exposure == 0"));
+    EXPECT_EQ(exposures(), (std::vector{1.0, -2.0, 1.5, 0.0}));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 1);
+}
+
+TEST_F(CameraTest, OfSeveralTheOneThatShowsItLongestSaysHowBright) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities = {.minExposure = -2, .maxExposure = 2};
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("d = Camera { width = 160, exposure = 2 }; root = Column { c, d }");
+    ASSERT_TRUE(until("d.status == 'running'"));
+    frames(3);
+    fake->with("a", [](const FakeCamera& f) { EXPECT_TRUE(f.told.empty()); });
+    run("root = Column { d }; c = nil; collectgarbage()");
+    ASSERT_TRUE(until([&] { return fake->with("a", [](const FakeCamera& f) { return f.now.exposure == 2; }); },
+                      "the other's"));
+}
+
+TEST_F(CameraTest, ATapSetsTheBrightnessWhereTheCameraCannotFocus) {
+    FakeCamera camera = small("a", Facing::Front);
+    camera.abilities.meter = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, mirrored = false }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running' and c.canMeter"));
+    check("not c.canFocus");
+    frames(2);
+    check("c:focusAt(40, 90)");
+    const auto now = [&] { return fake->with("a", [](const FakeCamera& f) { return f.now.focus; }); };
+    ASSERT_TRUE(now());
+    EXPECT_NEAR(now()->x, 0.25f, 0.01f);
+    EXPECT_NEAR(now()->y, 0.75f, 0.01f);
+    m_h.advanceTime(focusStays);
+    ASSERT_TRUE(until([&] { return !now(); }, "by itself again"));
 }
 
 TEST_F(CameraTest, AZoomBoundToAStateIsWrittenBackWithinTheLimits) {

@@ -3,7 +3,8 @@
 -- `record <path>` it records for those seconds; the path `gallery` is the user's own pictures or videos. On a phone it
 -- stays open, with a button for each camera, one for a photo and two for a recording, with and without sound, and saves
 -- to the phone's gallery; what it put in the gallery last is shown again from there, a photo also after it was closed. Everywhere it has a slider for the zoom, which a
--- pinch on the picture moves too, the camera's light and a photo's flash where there is one, and a tap focuses.
+-- pinch on the picture moves too, one for the brightness where the camera has it, the camera's light and a photo's flash
+-- where there is one, and a tap focuses and measures the light.
 local phone = ui.platform == "android"
 local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
@@ -93,8 +94,9 @@ local camera = Camera {
     onStatusChanged = function(self, status)
         log.info("camera_host: %s, %d x %d, %g a second", status, self.videoWidth, self.videoHeight, self.videoFrameRate)
         if status == "running" then
-            log.info("camera_host: zoom %g to %g, a light: %s, focuses on a point: %s", self.minZoom, self.maxZoom,
-                self.hasTorch, self.canFocus)
+            log.info("camera_host: zoom %g to %g, a light: %s, focuses on a point: %s, measures at one: %s, %g to %g EV",
+                self.minZoom, self.maxZoom, self.hasTorch, self.canFocus, self.canMeter, self.minExposure,
+                self.maxExposure)
         end
         if status == "running" and photoPath then
             local path = photoPath
@@ -198,6 +200,10 @@ return ApplicationWindow {
             Slider { min = function() return camera.minZoom end, max = function() return camera.maxZoom end,
                      value = function() return camera.zoom end, format = "%.1f x", width = 130,
                      onValueChanged = function(_, zoom) camera.zoom = zoom end },
+            Slider { min = function() return camera.minExposure end, max = function() return camera.maxExposure end,
+                     value = function() return camera.exposure end, format = "%+.1f EV", width = 130,
+                     enabled = function() return camera.maxExposure > camera.minExposure end,
+                     onValueChanged = function(_, exposure) camera.exposure = exposure end },
             Switch { "Light", enabled = function() return camera.hasTorch end,
                      onCheckedChanged = function(_, on) camera.torch = on end },
             phone and Button { text = function() return "Flash: " .. shared.flash end,

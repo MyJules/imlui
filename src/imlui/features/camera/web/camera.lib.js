@@ -77,7 +77,7 @@ addToLibrary({
                 device: '',     // the one it turned out to be
                 id: '',         // the same, once the list has it
                 frameRate: 0,
-                can: { minZoom: 1, maxZoom: 1 }, // able()'s
+                can: { minZoom: 1, maxZoom: 1, minExposure: 0, maxExposure: 0 }, // able()'s
                 wished: null,   // steer()'s, until the browser was told
                 steering: false,
                 litAt: Infinity, // when it got used to its light
@@ -158,15 +158,23 @@ addToLibrary({
 
         // What the track can do: Chrome on a phone has most of it, on a desktop next to nothing, Firefox nothing.
         able(track) {
-            const { zoom, torch, focusMode = [] } = track.getCapabilities?.() ?? {};
+            const { zoom, torch, focusMode = [], exposureMode = [], exposureCompensation: exposure } =
+                track.getCapabilities?.() ?? {};
             const unit = zoom?.min >= 1 ? zoom.min : 1; // some webcams count from 100
+            const points = !!navigator.mediaDevices.getSupportedConstraints().pointsOfInterest;
+            const focus = points && focusMode.includes('single-shot') && focusMode.includes('continuous');
+            const exposes = exposure?.min <= 0 && exposure.max >= 0;
             return {
                 unit,
                 minZoom: zoom?.max > zoom?.min ? zoom.min / unit : 1,
                 maxZoom: zoom?.max > zoom?.min ? zoom.max / unit : 1,
                 light: !!torch,
-                focus: !!navigator.mediaDevices.getSupportedConstraints().pointsOfInterest
-                    && focusMode.includes('single-shot') && focusMode.includes('continuous'),
+                focus,
+                // Chrome doesn't say whether a point counts for the light. On a phone it sets that with the focus's, and
+                // only a phone's camera knows where it looks.
+                meter: focus || (points && exposureMode.includes('continuous') && !!track.getSettings().facingMode),
+                minExposure: exposes ? exposure.min : 0,
+                maxExposure: exposes ? exposure.max : 0,
             };
         },
 
@@ -179,13 +187,14 @@ addToLibrary({
             if (camera.steering) return;
             camera.steering = true;
             while (camera.wished && !gone.signal.aborted) {
-                const { zoom, light, focusing, x, y } = camera.wished;
+                const { zoom, light, exposure, focusing, x, y } = camera.wished;
                 camera.wished = null;
                 await stream.getVideoTracks()[0].applyConstraints({ advanced: [{
                     ...can.maxZoom > 1 && { zoom: zoom * can.unit },
                     ...can.light && { torch: light },
-                    ...can.focus && (focusing ? { focusMode: 'single-shot', pointsOfInterest: [{ x, y }] }
-                                              : { focusMode: 'continuous', pointsOfInterest: [] }),
+                    ...can.maxExposure > can.minExposure && { exposureCompensation: exposure },
+                    ...can.focus && { focusMode: focusing ? 'single-shot' : 'continuous' },
+                    ...can.meter && { pointsOfInterest: focusing ? [{ x, y }] : [] },
                 }] }).catch(({ message }) => console.warn(`imlui: camera: ${message}`));
                 // Nothing says when the picture is right again.
                 if (light && !Number.isFinite(camera.litAt)) camera.litAt = performance.now() + 1000;
@@ -261,13 +270,14 @@ addToLibrary({
     imlui_web_camera_state: (number, numbers) => {
         const { element, asks, shows, id, frameRate, problem, can, litAt } = imluiCamera.all[number];
         HEAPF64.set([element.videoWidth, element.videoHeight, frameRate, problem, id ? 1 : 0, can.minZoom, can.maxZoom,
-                     can.light ? 1 : 0, can.focus ? 1 : 0, performance.now() >= litAt ? 1 : 0], numbers / 8);
+                     can.light ? 1 : 0, can.focus ? 1 : 0, performance.now() >= litAt ? 1 : 0,
+                     can.meter ? 1 : 0, can.minExposure, can.maxExposure], numbers / 8);
         return problem ? 3 : shows ? 2 : asks ? 0 : 1; // Stream::Status's
     },
 
     imlui_web_camera_control__deps: ['$imluiCamera'],
-    imlui_web_camera_control: (number, zoom, light, focusing, x, y) => {
-        imluiCamera.steer(imluiCamera.all[number], { zoom, light: !!light, focusing, x, y });
+    imlui_web_camera_control: (number, zoom, light, exposure, focusing, x, y) => {
+        imluiCamera.steer(imluiCamera.all[number], { zoom, light: !!light, exposure, focusing, x, y });
     },
 
     imlui_web_camera_device__deps: ['$imluiCamera', '$stringToNewUTF8'],
