@@ -216,9 +216,9 @@ TEST(PictureTest, HasANameWhileItIsHeld) {
     const std::size_t before = heldPictureBytes();
     auto held = holdPicture(manyColors(3, 2));
     auto other = holdPicture(manyColors(1, 1));
-    const std::string name = pictureName(*held);
+    const std::string name = pictureName(held->number);
     ASSERT_TRUE(name.starts_with(pictureFolder));
-    EXPECT_NE(name, pictureName(*other));
+    EXPECT_NE(name, pictureName(other->number));
     const std::string file = name.substr(pictureFolder.size());
     EXPECT_EQ(heldPictureBytes(), before + 28);
     EXPECT_TRUE(mount->exists(file));

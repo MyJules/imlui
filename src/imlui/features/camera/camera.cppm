@@ -520,8 +520,8 @@ void Camera::declare(TypeBuilder<Camera>& type) {
             "later). With `capture { flash = \"on\" }` the camera's light or flash is on for it. "
             "It is mirrored if the picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
             "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
-            "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
-            "off while the element isn't seen, also when it goes off before a photo of its own came.")
+            "`save(path)`, `encode(format)`, `release()`. It fails, saying why, unless `status` is `\"running\"`: the "
+            "camera is off while the element isn't seen, also when it goes off before a photo of its own came.")
         .signal<std::string>("onError", {"message"})
         .doc("Called when `status` becomes `\"denied\"`, `\"missing\"`, `\"busy\"` or `\"error\"`, with what is wrong. "
              "Without a handler an `\"error\"` is reported as a script error, and the others are written to the log.");
@@ -685,6 +685,8 @@ void Camera::want() {
 void Camera::steer(const Stream::State& state) {
     const ZoomLimits limits = zoomLimits(state.abilities);
     want();
+    // A promise keeps its value: one that settled would hold the photo's pixels for as long as the camera is on.
+    std::erase_if(m_ownPhotos, [](const OwnPhoto& photo) { return photo.taken->load(); });
     takeLitPhotos(state.exposure.lit);
     // From here on a script may be told, and do anything.
     set(&Camera::m_minZoom, limits.min, "minZoom");
@@ -826,7 +828,6 @@ Camera::Photo Camera::capture(std::optional<CaptureOptions> options) {
 }
 
 Camera::Photo Camera::takeOwnPhoto(std::optional<TrueOrFalse> mirrored, bool flash) {
-    std::erase_if(m_ownPhotos, [](const OwnPhoto& photo) { return photo.taken->load(); });
     auto [promise, future] = makePromise<std::shared_ptr<const video::Picture>>();
     auto taken = std::make_shared<std::atomic<bool>>(false);
     m_ownPhotos.push_back({.promise = promise, .taken = taken});

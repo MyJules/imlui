@@ -3971,7 +3971,7 @@ queue, the presenter, the drawing and the picture taken are what the [`Camera`](
 | `imlui.features.video.picture` | `ShownPicture` (what is on screen as it is stored: pixels, turn, the size to show) and `makePicture` of it, a `Picture`: upright, that size, opaque. `encodedPicture`, `savePicture`, `plainPng`. Any thread |
 | `imlui.features.video.exif` | `exifData(taken, offset)`: the metadata of a photo's file; `localOffset`. Any thread |
 | `imlui.features.video.picture_store` | `holdPicture`: a `Picture` with a name (`picture:/3.png`) for as long as it is held, and `pictureMount()`, which serves the held ones |
-| `imlui.features.video.picture_object` | A held `Picture` as Lua's value of that name (`LuaConvert`) |
+| `imlui.features.video.picture_object` | A held `Picture` as Lua's value of that name (`LuaConvert`), which `release()` empties |
 | `imlui.features.video.full_screen` | `FullScreen`: an element over the whole window and the window over the screen. `enter`, `leave`, `follow` (each tick), `begin` and `end` around what it draws |
 | `imlui.features.video.awake` | `ScreenHold`: a video's part in keeping the screen on. The first asks the system (`OsServices::keepScreenOn`, SDL's; in a browser the page's wake lock), the last lets go; `screenHolds` |
 | `imlui.features.video.linked` | The entry, `imlui::video::linkedFeature`: `Video`, its Lua part (which stores the creating script as `__base`, as `ui.Image` does), the Engine's shutdown |
@@ -4089,7 +4089,11 @@ its leave), so it is the picture that was on screen. The turn, the stretch and t
 `Image` it is a resource like any: the feature brings a mount for `picture:/`, whose files are PNGs without compression
 made when they are read, so the image cache needs to know nothing of it. The name lives as long as Lua's value; the
 cache may keep the decoded image longer, as any. Lua sees a few bytes where there are megabytes, so the store counts them
-and has Lua collect its garbage for every 64 MB newly held.
+and has Lua collect its garbage for every 64 MB newly held. That bounds what piles up, loosely: a script that keeps the last picture
+and releases none has up to four of 48 MB at a time, three of 100 MB. `release()` (and `<close>`) is exact: Lua's value (`PictureValue`) lets go of
+its `shared_ptr` and keeps the number and the size. Each task that encodes has a `shared_ptr` of its own, so it needs no word of
+a release; whoever else keeps one keeps the pixels, a settled `Promise` too, so `Camera` drops those of its own photos when they
+are taken.
 
 **When it was taken.** Who takes a photo sets `ShownPicture::takenAt` (`Camera::takePhoto`, the moment it copies the
 picture; one lit by the flash is copied when the light is on; of a photo the camera took itself, `Still::takenAt`, the moment Android says that it is exposed, as the

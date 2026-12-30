@@ -32,9 +32,16 @@ TEST(GalleryPicture, IsSavedInBothFormats) {
         state, video::holdPicture(
                    {.width = 2, .height = 2, .pixels = std::vector<std::uint8_t>(16, 255), .takenAt = taken}));
     lua::setglobal(state, "picture");
-    ASSERT_EQ(h.run("a = saveToGallery(picture, { name = 'a' }) b = saveToGallery(picture, { name = 'b', format = 'png' })"),
+    // Released while it is saved, which then still is; not after.
+    ASSERT_EQ(h.run("a = saveToGallery(picture, { name = 'a' }) b = saveToGallery(picture, { name = 'b', format = 'png' }) "
+                    "picture:release() c = saveToGallery(picture, { name = 'c' }) c:catch(function() end)"),
               "");
-    ASSERT_TRUE(posts.runUntil([&] { return h.run("assert(a.state ~= 'pending' and b.state ~= 'pending')").empty(); }));
+    ASSERT_TRUE(posts.runUntil([&] {
+        return h.run("assert(a.state ~= 'pending' and b.state ~= 'pending' and c.state ~= 'pending')").empty();
+    }));
+    ASSERT_EQ(h.run("assert(c.state == 'failed' and c.error:find('Picture:encode: the picture was released', 1, true), c.error)"),
+              "");
+    EXPECT_EQ(std::ranges::distance(fs::directory_iterator{temp.path() / "Pictures"}), 2);
     ASSERT_EQ(h.run("assert(a.state == 'done', a.error) assert(b.state == 'done', b.error)"), "");
     // What a worker posts once it is done, its promise's end, is no leak.
     shutdownBackground();

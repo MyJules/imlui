@@ -7,14 +7,15 @@ import std;
 
 import imlui.diag.cache_registry;
 import imlui.features.video.picture;
+import imlui.log;
 import imlui.resources.mount;
 
 export namespace imlui::video {
 
 /// Gives `picture` its number, and its name for as long as the result (or a copy) lives. Any thread.
 [[nodiscard]] std::shared_ptr<const Picture> holdPicture(Picture picture);
-/// The resource name of a held one.
-[[nodiscard]] std::string pictureName(const Picture& picture);
+/// The resource name of the held one with this number.
+[[nodiscard]] std::string pictureName(std::uint64_t number);
 /// The pixels of every held one, bytes.
 [[nodiscard]] std::size_t heldPictureBytes();
 
@@ -44,7 +45,7 @@ const std::shared_ptr<HeldPictures>& heldPictures() {
     return held;
 }
 
-std::string pictureFile(const Picture& picture) { return std::format("{}.png", picture.number); }
+std::string pictureFile(std::uint64_t number) { return std::format("{}.png", number); }
 
 const bool heldPicturesRegistered =
     diag::registerCache("video.pictures", diag::Bound::ownedByScript(), [](const diag::CacheContext&) {
@@ -57,7 +58,11 @@ class PictureMount final : public Mount {
 public:
     [[nodiscard]] std::optional<ResourceData> read(std::string_view path) const override {
         const auto picture = find(path);
-        if (!picture) return std::nullopt;
+        if (!picture) { // the Image that asked says only that there is none
+            log::warn("{}{}: its Picture was released, or let go: keep it until an Image has shown it", pictureFolder,
+                      path);
+            return std::nullopt;
+        }
         auto png = std::make_shared<const std::vector<std::byte>>(plainPng(*picture));
         const std::span<const std::byte> bytes = *png;
         return ResourceData{bytes, std::move(png)};
@@ -92,17 +97,17 @@ std::shared_ptr<const Picture> holdPicture(Picture picture) {
     const std::shared_ptr<const Picture> made{new Picture{std::move(picture)}, [held, bytes](const Picture* gone) {
                                                   {
                                                       const std::scoped_lock leaving{held->mutex};
-                                                      held->byFile.erase(pictureFile(*gone));
+                                                      held->byFile.erase(pictureFile(gone->number));
                                                       held->bytes -= bytes;
                                                   }
                                                   delete gone;
                                               }};
-    held->byFile.emplace(pictureFile(*made), made);
+    held->byFile.emplace(pictureFile(made->number), made);
     held->bytes += bytes;
     return made;
 }
 
-std::string pictureName(const Picture& picture) { return std::string{pictureFolder} + pictureFile(picture); }
+std::string pictureName(std::uint64_t number) { return std::string{pictureFolder} + pictureFile(number); }
 
 std::size_t heldPictureBytes() {
     HeldPictures& held = *heldPictures();

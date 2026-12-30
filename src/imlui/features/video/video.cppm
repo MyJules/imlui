@@ -498,8 +498,8 @@ void Video::declare(TypeBuilder<Video>& type) {
         .method("capture", &Video::capture)
         .doc("Takes the picture that is on screen, upright and at the video's size (`videoWidth` x `videoHeight`), "
              "without subtitles, poster or controls. The future's value is a `Picture`: `source` for an `Image` (while "
-             "the `Picture` is kept), `width`, `height`, `save(path)`, `encode(format)`. It fails when there is no "
-             "picture yet, in a terminal and for sound alone.")
+             "the `Picture` is kept), `width`, `height`, `save(path)`, `encode(format)`, `release()`. It fails when "
+             "there is no picture yet, in a terminal and for sound alone.")
         .signal<>("onEnded")
         .doc("Called when the video played to its end (not after `stop()`, a pause or a `source` change).")
         .signal<std::string>("onError", {"message"})

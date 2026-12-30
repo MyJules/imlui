@@ -1486,6 +1486,22 @@ TEST_F(CameraTest, APhotoInFullSaysWhenItWasTakenAndNothingOfThePhone) {
     }
 }
 
+// The camera, which goes on, keeps nothing of it.
+TEST_F(CameraTest, APhotoInFullIsReleased) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.still = {.width = 160, .height = 120};
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, photoResolution = 'full' }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got"));
+    EXPECT_EQ(video::heldPictureBytes(), 160U * 120U * 4U);
+    run("got:release()");
+    frames(3);
+    check("c.status == 'running'");
+    EXPECT_EQ(video::heldPictureBytes(), 0U);
+}
+
 TEST_F(CameraTest, APhotoInFullIsZoomedAsThePicture) {
     FakeCamera camera = small("a", Facing::Back);
     camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
