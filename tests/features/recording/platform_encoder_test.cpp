@@ -9,6 +9,7 @@ import std;
 import imlui.features.audio.mix_format;
 import imlui.features.camera.raw_picture;
 import imlui.features.camera.recording;
+import imlui.features.recording.encoder;
 import imlui.features.recording.platform_encoder;
 import imlui.features.recording.recorder;
 import imlui.features.recording.whole_mp4;
@@ -46,14 +47,49 @@ struct Watched {
     std::vector<float> sound{}; ///< its left side
 };
 
+/// The encoders a recording had, and the pictures the last of them got.
+struct Counted {
+    std::atomic<int> encoders = 0;
+    std::atomic<int> pictures = 0;
+};
+
+/// The platform's, whose pictures are counted.
+class CountedEncoder final : public Encoder {
+public:
+    CountedEncoder(std::unique_ptr<Encoder> encoder, Counted& counted)
+        : m_encoder{std::move(encoder)}, m_counted{counted} {
+        m_counted.pictures = 0;
+        ++m_counted.encoders;
+    }
+    std::expected<void, std::string> open(const EncoderPlan& plan) override { return m_encoder->open(plan); }
+    std::expected<void, std::string> picture(const video::Frame& picture) override {
+        auto done = m_encoder->picture(picture);
+        if (done) ++m_counted.pictures;
+        return done;
+    }
+    std::expected<void, std::string> sound(std::span<const std::int16_t> samples) override {
+        return m_encoder->sound(samples);
+    }
+    std::expected<void, std::string> finish(double duration) override { return m_encoder->finish(duration); }
+    std::expected<void, std::string> rescue() override { return m_encoder->rescue(); }
+    [[nodiscard]] bool onGpu() const override { return m_encoder->onGpu(); }
+    [[nodiscard]] bool full() const override { return m_encoder->full(); }
+
+private:
+    std::unique_ptr<Encoder> m_encoder;
+    Counted& m_counted;
+};
+
 class PlatformEncoderTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
         if (const auto made = platformEncoder({.gpu = GetParam()}); !made) GTEST_SKIP() << made.error();
-        setEncoderMaker([this](PlatformEncoderOptions options) {
+        setEncoderMaker([this](PlatformEncoderOptions options) -> MadeEncoder {
             options.gpu = options.gpu && GetParam();
             options.breaksAt = m_breaksAt.exchange(0);
-            return platformEncoder(options);
+            auto made = platformEncoder(options);
+            if (!made) return made;
+            return std::make_unique<CountedEncoder>(std::move(*made), m_counted);
         });
     }
     void TearDown() override {
@@ -106,12 +142,15 @@ protected:
         m_tap = started->tap;
 
         constexpr double clock = 7000;
-        double begun = -1; // the time of the first one in the file, as near as time() tells it
-        double before = 0; // time(), as it was looked at last
-        int heard = 0;     // blocks
+        constexpr double step = 1 / encodedRate;
+        double time = 0.5; // there is sound before the first picture
+        double begun = -1; // the time of the first one in the file
+        int encoder = m_counted.encoders;
+        int heard = 0; // blocks
         std::mt19937 random{1};
-        for (int i = 0; i < 100000 && m_recording->going(); ++i) {
-            const double time = i / encodedRate;
+        // Until the encoder has one, all are of the same moment, of which a recording has one picture: so its time is
+        // known, whichever it took.
+        for (int i = 0; i < 100000 && m_recording->going(); ++i, time += begun < 0 ? 0 : step) {
             const double at = begun < 0 ? -1 : time - begun;
             if (at > scene.seconds) break;
             const bool on = gray && at >= scene.click - 1e-6;
@@ -141,13 +180,19 @@ protected:
                                   .color = {.matrix = video::ColorMatrix::Bt601, .fullRange = true}});
             ASSERT_TRUE(frame) << frame.error();
             frame->rotation = scene.rotation;
-            (void)m_tap->frame(*frame, clock + time);
-            // As fast as the encoder: none is to be left out here.
+            // As fast as the encoder: none is to be left out here, so one that found too many waiting comes again. One
+            // that is there already isn't taken twice.
             for (int wait = 0; wait < (begun < 0 ? 20 : 5000) && m_recording->going(); ++wait) {
-                const double in = m_recording->time();
-                if (in < std::exchange(before, in)) begun = -1; // another encoder began it anew
-                if (begun < 0 && in > 0) begun = time - in;
-                if (begun >= 0 && in > time - begun - 1.5 / encodedRate) break;
+                if (wait % 100 == 0) {
+                    frame->time = time += 1e-9;
+                    (void)m_tap->frame(*frame, clock + time);
+                }
+                if (const int now = m_counted.encoders; now != encoder) { // another began it anew
+                    encoder = now;
+                    begun = -1;
+                }
+                if (begun < 0 && m_counted.pictures > 0) begun = time;
+                if (begun >= 0 && m_recording->time() > time - begun - step / 2) break;
                 std::this_thread::sleep_for(std::chrono::milliseconds{1});
             }
         }
@@ -223,6 +268,7 @@ protected:
     std::mutex m_mutex;
     std::optional<Outcome> m_made;
     std::atomic<int> m_breaksAt = 0; ///< the next encoder's
+    Counted m_counted;
 };
 
 INSTANTIATE_TEST_SUITE_P(By, PlatformEncoderTest, ::testing::Bool(),
