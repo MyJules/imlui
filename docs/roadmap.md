@@ -209,12 +209,18 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 7. **Photos**: done on Windows, Linux, Android and the web ([changelog](changelog.md)): [`Camera`](elements.md#camera)'s
    `capture()`, the stream's picture as a [`Picture`](elements.md#a-picture-taken). *Decided* 2026-12-28: a photo is as shown,
    so mirrored if the preview is, and `capture { mirrored = false }` is what the camera saw; it is as large as the
-   stream. Its file says when it was taken (EXIF) and nothing of the camera, the app or the place; the date was read
+   stream, but on Android, where the camera takes its own. Its file says when it was taken (EXIF) and nothing of the camera, the app or the place; the date was read
    back by Windows (WIC, Explorer), by Android's gallery (API 29 and 36 emulators) and in Chrome's download. Not tried:
    a real phone, a browser's real camera, a Linux desktop's gallery with that date. Left:
-   - **Photos in the sensor's full resolution on Android** (12 megapixels and more, where the stream has one or two), to
-     be looked at after recording (step 9): a second `AImageReader` for JPEGs in the capture session and a still capture
-     request, with the turn in the file's EXIF or done by imlui.
+   - **Photos in the camera's own size on Android, with its real flash** are done (2026-12-30): `photoResolution = "full"`. *Decided* 2026-12-30:
+     a prop and not an option of `capture()`, as the camera has to be opened with it (an option would stop the preview, and end a recording, at the
+     first photo); `"full"` is the default, `"stream"` the way without it; in the stream's proportions; 25 megapixels at most. Tried with made-up cameras, on Android 10's emulator (1080 x 1920, no flash) and on Android 16's, whose
+     cameras gave 1080 x 1920 and 1856 x 1044 of stills of 1920 x 1440 and 1856 x 1392, upright held upright and sideways, zoomed, during a
+     recording, and said that their flash fired. Of the phone's own file only the pixels are kept, so a saved one says when it was taken and nothing else. Not tried: a real phone at all (whether its session takes both outputs, how large and how fast its photos are, how
+     they look with the flash in the dark, what 12 megapixels do to its memory).
+   - **A browser's own photo** (`ImageCapture.takePhoto`): not now. Chrome has it, and on a phone it takes the photo in a new session of the camera, so
+     the preview and a recording stop for it; what it shows beside the stream (its proportions, a zoom, the turn) would have to be tried on phones. The prop is there for it.
+   - **On Windows and Linux** a webcam's photo is its stream's: some have a still of their own, which SDL's drivers don't offer.
 8. **Microphone capture**, a feature of its own (`microphone`, on `audio`): done on Windows, Linux, Android and the web
    ([changelog](changelog.md), [Architecture](architecture.md#microphone-feature-srcimluifeaturesmicrophone-target-imluifeature_microphone)): [`Microphone`](elements.md#microphone), `microphones()`, and timed samples
    in C++ for step 9. Tried with made-up microphones, miniaudio's null device and Chrome's. Not tried: a real
@@ -261,12 +267,11 @@ The steps, each landing alone with tests that need no hardware (a generated clip
     Android's emulators: 16 has a camera with a zoom, a light and a focus of its own, 10 takes the zoom and doesn't show it. Not tried: a real phone at all
     (whether its lenses change with the zoom, how long its light and its focus take, when it says that it is dark), a phone's browser (whether Chrome on Android gives a page
     the zoom without asking for it first; the picture's middle takes over if not). Left:
-    - **The light and the focus on Windows and Linux**: SDL's camera drivers offer neither, nor a webcam's own zoom. Both systems have them
+    - **`exposure` and a tap that sets the brightness alone** (`canMeter`) are done (2026-12-30). *Proposed, for the user's review*: EV with the camera's own
+      range, as `zoom` has its own, not -1 to 1; `focusAt()` does both for one tap and the two abilities say what, no `meterAt()`. Tried with made-up cameras,
+      in Chrome with one that says it can, and on Android 16's emulator, whose front camera gets darker and brighter with it and takes the place for the light. Not tried: a real phone, a phone's browser.
+    - **The light, the focus and the brightness on Windows and Linux**: SDL's camera drivers offer none of them, nor a webcam's own zoom. Both systems have them
       (Windows' `IAMCameraControl`, V4L2's controls); imlui would talk to them beside SDL.
-    - **A tap that sets the brightness alone**, for the cameras that can't focus on a place (most front cameras) but can
-      measure the light there: `canFocus` is `false` for them.
-    - **A flash of the camera's own** (a short, brighter one than its light) comes with photos in the sensor's full resolution
-      (step 7), which need a still capture.
 12. **A camera's frames for an app's C++**: done ([changelog](changelog.md),
     [Extending](extending.md#reading-a-cameras-pictures-in-your-own-c)): a `FrameListener`. Tried with made-up cameras. Not
     tried: a real camera, a phone, a real decoder, Firefox. Not planned: a decoder in imlui, or pixels in Lua (too slow

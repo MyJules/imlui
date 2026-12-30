@@ -258,12 +258,12 @@ end)
 
 | `MadeUpCameras` | |
 |---|---|
-| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it neither zooms by itself nor has a light nor focuses. |
+| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus, canMeter, minExposure, maxExposure, photoSize }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it can do nothing else: no zoom by itself, no light, no focus, no `exposure`, no photos of its own: `capture()` gives the picture shown at once, as on a desktop. `photoSize = { width, height }` has it take them itself, as an Android camera does unless `photoResolution = "stream"`. |
 | `unplug(id)` | |
 | `setBusy(id, busy)` | Another program has it: it can't be turned on (`status` `"busy"`). One that is on stays on. |
 | `setDark(id, dark)` | It is dark where it looks: `capture { flash = "auto" }` uses its light, and the picture is nearly black (see below). |
 | `isOn(id)` | Whether it is on. |
-| `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y } }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is a place of the picture, from (0, 0) at the top left to (1, 1), nil for none. |
+| `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y }, exposure, photos, flashes }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is the place of the picture where it focuses and measures the light, from (0, 0) at the top left to (1, 1), nil for none; `exposure` is in EV; `photos` counts those it took itself, `flashes` those of them with its flash. |
 
 | `MadeUpMicrophones` | |
 |---|---|
@@ -279,6 +279,8 @@ they are, of 255, for an app that looks at them itself (a [`frameListener`](exte
 | As plugged in | 60 | 180 |
 | After `setDark(id, true)` | 5 | 15 |
 | With its light on (`torch`, a flash), dark or not, from the fourth picture | 230 | 230 |
+
+Without the light on, each EV of `exposure` makes them twice as bright, up to 255.
 
 In C++ the words for `facing` and `focus` are `imlui::testing::Facing` (`Front`, `Back`, `Unknown`) and
 `imlui::testing::PicturePoint`, from the same module.

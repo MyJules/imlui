@@ -3,7 +3,8 @@
 -- `record <path>` it records for those seconds; the path `gallery` is the user's own pictures or videos. On a phone it
 -- stays open, with a button for each camera, one for a photo and two for a recording, with and without sound, and saves
 -- to the phone's gallery; what it put in the gallery last is shown again from there, a photo also after it was closed. Everywhere it has a slider for the zoom, which a
--- pinch on the picture moves too, the camera's light and a photo's flash where there is one, and a tap focuses.
+-- pinch on the picture moves too, one for the brightness where the camera has it, the camera's light and a photo's flash
+-- where there is one, and a tap focuses and measures the light. On a phone a button has the photos in the stream's size.
 local phone = ui.platform == "android"
 local on = phone or args[1] == "on"
 local seconds = tonumber(args[2]) or (on and 5 or 1)
@@ -36,7 +37,7 @@ local photoPath = args[4] == "photo" and args[5] or nil
 local looks = phone or args[4] == "look"
 local photoAfter = 1500 -- ms after the first picture: a webcam's first ones are dark
 local lastPhoto = "last_photo.txt" -- in the app's storage: where in the gallery it is
-local shared = state { photo = ui.storage.read(lastPhoto) or "", video = "", flash = "off" } -- shown: addresses in the gallery
+local shared = state { photo = ui.storage.read(lastPhoto) or "", video = "", flash = "off", full = true } -- shown: addresses in the gallery
 local recordings = 0
 
 --- Puts a photo or a recording in the user's gallery.
@@ -56,7 +57,10 @@ end)
 local takePhoto = async(function(camera, path)
     local taken, problem = pcall(function()
         if path == "gallery" then
+            local asked = time()
             local photo = await(camera:capture { flash = shared.flash })
+            log.info("camera_host: photo %d x %d, flash '%s', after %.2f s", photo.width, photo.height, shared.flash,
+                time() - asked)
             return await(toGallery(photo))
         end
         local shown, seen = camera:capture(), camera:capture { mirrored = false }
@@ -90,11 +94,13 @@ local camera = Camera {
     width = "fill",
     height = "fill",
     frameListener = looks and light.listener or nil,
+    photoResolution = function() return shared.full and "full" or "stream" end,
     onStatusChanged = function(self, status)
         log.info("camera_host: %s, %d x %d, %g a second", status, self.videoWidth, self.videoHeight, self.videoFrameRate)
         if status == "running" then
-            log.info("camera_host: zoom %g to %g, a light: %s, focuses on a point: %s", self.minZoom, self.maxZoom,
-                self.hasTorch, self.canFocus)
+            log.info("camera_host: zoom %g to %g, a light: %s, focuses on a point: %s, measures at one: %s, %g to %g EV",
+                self.minZoom, self.maxZoom, self.hasTorch, self.canFocus, self.canMeter, self.minExposure,
+                self.maxExposure)
         end
         if status == "running" and photoPath then
             local path = photoPath
@@ -173,6 +179,16 @@ return ApplicationWindow {
         } or nil,
         phone and Row {
             spacing = 8,
+            Button { text = function() return "Photos: " .. (shared.full and "full" or "stream") end,
+                     onClicked = function() shared.full = not shared.full end },
+            Button { text = function() return "Flash: " .. shared.flash end,
+                     enabled = function() return camera.hasTorch end,
+                     onClicked = function()
+                         shared.flash = ({ off = "on", on = "auto", auto = "off" })[shared.flash]
+                     end },
+        } or nil,
+        phone and Row {
+            spacing = 8,
             Button { "Photo", onClicked = function()
                 takePhoto(camera, "gallery")
             end },
@@ -198,13 +214,12 @@ return ApplicationWindow {
             Slider { min = function() return camera.minZoom end, max = function() return camera.maxZoom end,
                      value = function() return camera.zoom end, format = "%.1f x", width = 130,
                      onValueChanged = function(_, zoom) camera.zoom = zoom end },
+            Slider { min = function() return camera.minExposure end, max = function() return camera.maxExposure end,
+                     value = function() return camera.exposure end, format = "%+.1f EV", width = 130,
+                     enabled = function() return camera.maxExposure > camera.minExposure end,
+                     onValueChanged = function(_, exposure) camera.exposure = exposure end },
             Switch { "Light", enabled = function() return camera.hasTorch end,
                      onCheckedChanged = function(_, on) camera.torch = on end },
-            phone and Button { text = function() return "Flash: " .. shared.flash end,
-                     enabled = function() return camera.hasTorch end,
-                     onClicked = function()
-                         shared.flash = ({ off = "on", on = "auto", auto = "off" })[shared.flash]
-                     end } or nil,
         } or nil,
         on and Viewfinder() or nil,
     },

@@ -35,6 +35,9 @@ const before = `
     // What the next cameras say they can do, on top of what they can, and what they were told.
     window.abilities = null;
     window.told = [];
+    window.settings = null; // and of how they are
+    const { getSettings } = MediaStreamTrack.prototype;
+    MediaStreamTrack.prototype.getSettings = function() { return { ...getSettings.call(this), ...settings }; };
     const { getCapabilities, applyConstraints } = MediaStreamTrack.prototype;
     MediaStreamTrack.prototype.getCapabilities = function() {
         return { ...getCapabilities.call(this), ...abilities };
@@ -236,6 +239,39 @@ const checks = {
         await untilLive(0);
         await page.run('abilities = null, 0');
         await running('width = 320');
+    },
+
+    async 'its exposure is the camera\'s own, and a tap sets the brightness where it can\'t focus'() {
+        await lua('c.active = false');
+        await untilLive(0);
+        // A phone's at the front, as Chrome there tells it: no focus on a point, and it knows where it looks.
+        await page.run(`abilities = { exposureCompensation: { min: -2, max: 2, step: 0.5 },
+                                      exposureMode: ['continuous', 'manual'] },
+                        settings = { facingMode: 'user' }, told.length = 0, 0`);
+        await running('width = 320, height = 180, mirrored = false');
+        const can = 'return ("%g %g %s %s"):format(c.minExposure, c.maxExposure, c.canFocus, c.canMeter)';
+        assert.equal(await lua(can), '-2 2 false true');
+        const last = () => page.run('told.at(-1)?.advanced[0]');
+        await lua('c.exposure = 1.5');
+        await page.until('told', async () => (await last())?.exposureCompensation === 1.5);
+        assert.equal(await lua('return c:focusAt(240, 45)'), 'true');
+        await page.until('told where', async () => (await last()).pointsOfInterest.length === 1);
+        const { exposureCompensation, focusMode, pointsOfInterest: [point] } = await last();
+        assert.deepEqual([exposureCompensation, focusMode], [1.5, undefined]);
+        assert.ok(Math.abs(point.x - 0.75) < 0.01 && Math.abs(point.y - 0.25) < 0.01, JSON.stringify(point));
+        await lua('c.exposure = -9');
+        await until('c.exposure == -2');
+        // A computer's says nothing of where it looks: a point does nothing there.
+        await lua('c.active = false');
+        await untilLive(0);
+        await page.run('settings = null, 0');
+        await running('width = 320');
+        assert.equal(await lua(can), '-2 2 false false');
+        await lua('c.active = false');
+        await untilLive(0);
+        await page.run('abilities = null, 0');
+        await running('width = 320');
+        assert.equal(await lua(can), '0 0 false false');
     },
 
     async 'hidden it is off, and on again'() {

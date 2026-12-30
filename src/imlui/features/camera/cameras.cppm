@@ -69,14 +69,17 @@ public:
     [[nodiscard]] video::MovingPicture present(int maxTextureSize);
     /// Stream::capture().
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const;
-    /// How far this use zooms, within zoomLimits(), and whether it wants the camera's light. Of several uses the camera
-    /// itself zooms as far as the one that sees the most; its light is on while one wants it.
-    void want(double zoom, bool light);
+    /// Stream::takeStill(), for a camera with Abilities::stills.
+    void takeStill(bool flash, StillTaken taken);
+    /// How far this use zooms, within zoomLimits(), whether it wants the camera's light, and how much brighter its
+    /// pictures (EV, as far as the camera can). Of several uses the camera itself zooms as far as the one that sees the
+    /// most; its light is on while one wants it; the one that has used it longest says how bright.
+    void want(double zoom, bool light, double exposure);
     /// What is left of the zoom, as the camera doesn't do it: at least 1. Of its pictures the middle is to be shown, 1
     /// / crop() of each side.
     [[nodiscard]] double crop() const;
-    /// Has the camera focus, and measure the light, on a point of its picture, upright and not mirrored, for
-    /// focusStays.
+    /// Has the camera focus and measure the light, whichever it can, on a point of its picture, upright and not
+    /// mirrored, for focusStays.
     void focusAt(PicturePoint point);
     /// What gives its pictures now, for who records them; null while nothing does.
     [[nodiscard]] Stream* stream() const;
@@ -93,6 +96,7 @@ private:
     Wish m_wish;
     double m_zoom = 1;
     bool m_light = false;
+    double m_exposure = 0;
 };
 
 /// The cameras that are on.
@@ -185,7 +189,9 @@ void SharedCamera::identify() {
 }
 
 bool SharedCamera::differ(const Wish& a, const Wish& b) const {
-    if (device.formats.empty()) return a != b;
+    if (device.stills && a.stills != b.stills) return true;
+    if (device.formats.empty())
+        return std::tie(a.width, a.height, a.frameRate) != std::tie(b.width, b.height, b.frameRate);
     return chooseFormat(device.formats, a) != chooseFormat(device.formats, b);
 }
 
@@ -212,6 +218,7 @@ void SharedCamera::steer() {
     Controls wanted = controls;
     wanted.zoom = std::ranges::min(users, {}, &CameraUse::m_zoom)->m_zoom;
     wanted.light = std::ranges::any_of(users, &CameraUse::m_light);
+    wanted.exposure = users.front()->m_exposure;
     if (const double left = focusUntil - clockTime(); wanted.focus && left > 0)
         requestFrameAfter(left);
     else
@@ -222,6 +229,7 @@ void SharedCamera::steer() {
 void SharedCamera::steer(Controls wanted) {
     wanted.zoom = std::clamp(wanted.zoom, abilities.minZoom, abilities.maxZoom);
     wanted.light = wanted.light && abilities.light;
+    wanted.exposure = std::clamp(wanted.exposure, abilities.minExposure, abilities.maxExposure);
     if (wanted == controls) return;
     controls = wanted;
     stream->control(controls);
@@ -297,14 +305,19 @@ std::expected<video::ShownPicture, std::string> CameraUse::capture() const {
     return m_camera->stream->capture();
 }
 
+void CameraUse::takeStill(bool flash, StillTaken taken) {
+    if (m_camera->stream) m_camera->stream->takeStill(flash, std::move(taken));
+}
+
 ZoomLimits zoomLimits(const Abilities& abilities) {
     return {.min = std::min(abilities.minZoom, 1.0), .max = abilities.maxZoom > 1 ? abilities.maxZoom : mostCrop};
 }
 
-void CameraUse::want(double zoom, bool light) {
+void CameraUse::want(double zoom, bool light, double exposure) {
     const ZoomLimits limits = zoomLimits(m_camera->abilities);
     m_zoom = std::clamp(zoom, limits.min, limits.max);
     m_light = light;
+    m_exposure = exposure;
     m_camera->steer();
 }
 
@@ -312,7 +325,7 @@ double CameraUse::crop() const { return std::max(m_zoom / m_camera->controls.zoo
 
 void CameraUse::focusAt(PicturePoint point) {
     SharedCamera& camera = *m_camera;
-    if (!camera.stream || !camera.abilities.focus) return;
+    if (!camera.stream || !(camera.abilities.focus || camera.abilities.meter)) return;
     camera.focusUntil = clockTime() + focusStays;
     Controls wanted = camera.controls;
     wanted.focus = point;

@@ -912,7 +912,7 @@ TEST_F(CameraTest, ACameraWithoutFormatsIsOpenedAgainForAnotherWish) {
     ASSERT_TRUE(until("c.status == 'running'"));
     run("c.resolution = { width = 1280, height = 720 }");
     ASSERT_TRUE(until([&] { return browser.opened.size() == 2; }, "opened again"));
-    EXPECT_EQ(browser.wishes.back(), (Wish{.width = 1280, .height = 720}));
+    EXPECT_EQ(browser.wishes.back(), (Wish{.width = 1280, .height = 720, .stills = true}));
     EXPECT_EQ(browser.on, 1);
     run("c.resolution = { width = 1280, height = 720 }"); // the same
     frames(5);
@@ -1242,6 +1242,7 @@ TEST_F(CameraTest, WhatACameraCanIsToldAndFollowsTheDevice) {
     run("c.active = true; c.device = 'front'");
     ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'front'"));
     check("c.minZoom == 1 and c.maxZoom == 4 and c.zoom == 4 and not c.hasTorch and not c.canFocus");
+    check("not c.canMeter and c.minExposure == 0 and c.maxExposure == 0 and c.exposure == 0");
     check("c.torch and not c:focusAt(80, 60)"); // no error, and nothing is told a camera without
     fake->with("front", [](const FakeCamera& f) { EXPECT_TRUE(f.told.empty()); });
     run("c.device = 'back'");
@@ -1249,6 +1250,71 @@ TEST_F(CameraTest, WhatACameraCanIsToldAndFollowsTheDevice) {
     frames(2);
     EXPECT_EQ(fake->with("back", [](const FakeCamera& f) { return f.told.back(); }),
               (Controls{.zoom = 4, .light = true}));
+}
+
+TEST_F(CameraTest, TheExposureIsTheCamerasOwnSoAPhotoHasIt) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities = {.minExposure = -2, .maxExposure = 1.5};
+    fake->plug(std::move(camera));
+    run(R"(c = Camera { width = 160, exposure = 1, onExposureChanged = function(self, e) told[#told + 1] = e end }
+           root = Column { c })");
+    check("c.exposure == 1 and c.minExposure == 0 and c.maxExposure == 0"); // kept until it runs
+    ASSERT_TRUE(until("c.status == 'running'"));
+    check("c.exposure == 1 and c.minExposure == -2 and c.maxExposure == 1.5 and #told == 0");
+    const auto exposures = [&] {
+        return fake->with("a", [](const FakeCamera& f) {
+            return f.told | std::views::transform(&Controls::exposure) | std::ranges::to<std::vector>();
+        });
+    };
+    EXPECT_EQ(exposures(), std::vector{1.0});
+    ASSERT_TRUE(until([&] { return red(20, 60) > leftLuma * 2 - 4; }, "brighter"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {leftLuma * 2, 255, leftLuma * 2, 255});
+    run("c.exposure = -9");
+    ASSERT_TRUE(until("c.exposure == -2 and told[#told] == -2"));
+    ASSERT_TRUE(until([&] { return red(20, 60) < leftLuma / 4 + 4; }, "darker"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {leftLuma / 4, rightLuma / 4, leftLuma / 4, rightLuma / 4});
+    run("c.exposure = 9");
+    ASSERT_TRUE(until("c.exposure == 1.5"));
+    run("c.exposure = 0/0");
+    ASSERT_TRUE(until("c.exposure == 0"));
+    EXPECT_EQ(exposures(), (std::vector{1.0, -2.0, 1.5, 0.0}));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.opened; }), 1);
+}
+
+TEST_F(CameraTest, OfSeveralTheOneThatShowsItLongestSaysHowBright) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities = {.minExposure = -2, .maxExposure = 2};
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("d = Camera { width = 160, exposure = 2 }; root = Column { c, d }");
+    ASSERT_TRUE(until("d.status == 'running'"));
+    frames(3);
+    fake->with("a", [](const FakeCamera& f) { EXPECT_TRUE(f.told.empty()); });
+    run("root = Column { d }; c = nil; collectgarbage()");
+    ASSERT_TRUE(until([&] { return fake->with("a", [](const FakeCamera& f) { return f.now.exposure == 2; }); },
+                      "the other's"));
+}
+
+TEST_F(CameraTest, ATapSetsTheBrightnessWhereTheCameraCannotFocus) {
+    FakeCamera camera = small("a", Facing::Front);
+    camera.abilities.meter = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, mirrored = false }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running' and c.canMeter"));
+    check("not c.canFocus");
+    frames(2);
+    check("c:focusAt(40, 90)");
+    const auto now = [&] { return fake->with("a", [](const FakeCamera& f) { return f.now.focus; }); };
+    ASSERT_TRUE(now());
+    EXPECT_NEAR(now()->x, 0.25f, 0.01f);
+    EXPECT_NEAR(now()->y, 0.75f, 0.01f);
+    m_h.advanceTime(focusStays);
+    ASSERT_TRUE(until([&] { return !now(); }, "by itself again"));
 }
 
 TEST_F(CameraTest, AZoomBoundToAStateIsWrittenBackWithinTheLimits) {
@@ -1351,6 +1417,194 @@ TEST_F(CameraTest, AFlashThatIsNotWaitedFor) {
     ASSERT_TRUE(until("got or failed"));
     check("got and not failed");
     fake->with("b", [](const FakeCamera& f) { EXPECT_TRUE(f.told.empty()); });
+}
+
+// ---- photos the camera takes itself
+
+TEST_F(CameraTest, APhotoInFullIsTheCamerasOwnAndShowsWhatThePictureDoes) {
+    for (const video::Rotation rotation : {video::Rotation::None, video::Rotation::Clockwise90,
+                                           video::Rotation::Clockwise180, video::Rotation::Clockwise270}) {
+        for (const bool mirrored : {false, true}) {
+            SCOPED_TRACE(std::format("{} {}", std::to_underlying(rotation), mirrored));
+            FakeCamera camera = small("a", Facing::Back);
+            camera.device.formats = {{.width = 64, .height = 32, .frameRate = 30}};
+            camera.marked = true;
+            camera.rotation = rotation;
+            camera.still = {.width = 160, .height = 120}; // higher: it sees more above and below
+            fake->plug(std::move(camera));
+            run(std::format(
+                "c = Camera {{ width = 160, mirrored = {}, photoResolution = 'full' }}; root = Column {{ c }}",
+                mirrored));
+            ASSERT_TRUE(until("c.status == 'running'"));
+            frames(2);
+            capture();
+            ASSERT_TRUE(until("got or failed"));
+            const DecodedImage taken = photo();
+            const bool sideways = rotation == video::Rotation::Clockwise90 || rotation == video::Rotation::Clockwise270;
+            ASSERT_EQ(taken.width, sideways ? 80 : 160);
+            ASSERT_EQ(taken.height, sideways ? 160 : 80);
+            // Each quarter is as on screen.
+            const float shown = 160.0f / static_cast<float>(taken.width);
+            for (const auto& [across, down] :
+                 std::initializer_list<std::pair<int, int>>{{1, 1}, {3, 1}, {1, 3}, {3, 3}}) {
+                const int x = taken.width * across / 4;
+                const int y = taken.height * down / 4;
+                const int gray = taken.rgba[static_cast<std::size_t>(y * taken.width + x) * 4];
+                EXPECT_NEAR(gray, red(static_cast<float>(x) * shown, static_cast<float>(y) * shown), 4)
+                    << across << ", " << down;
+            }
+            fake->with("a", [](const FakeCamera& f) {
+                EXPECT_EQ(f.stills, std::vector{false});
+                EXPECT_EQ(f.opened, 1);
+            });
+            check("c.status == 'running' and c.videoWidth + c.videoHeight == 96"); // the picture goes on
+            run("root = Column {}; c = nil; collectgarbage()");
+            ASSERT_TRUE(untilOff("a"));
+        }
+    }
+}
+
+TEST_F(CameraTest, APhotoInFullSaysWhenItWasTakenAndNothingOfThePhone) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.still = {.width = 160, .height = 120}; // its file names its maker
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, photoResolution = 'full' }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got"));
+    const auto at = fake->with("a", [](const FakeCamera& f) {
+        EXPECT_EQ(f.stills.size(), 1U);
+        return std::chrono::floor<std::chrono::milliseconds>(f.stillAt);
+    });
+    for (const std::string_view name : {"photo.jpg", "photo.png"}) {
+        const std::string file = photoFile(name);
+        const auto tags = test::readExif(file);
+        ASSERT_TRUE(tags) << name;
+        EXPECT_EQ(test::takenTime(*tags), at) << name;
+        EXPECT_FALSE(tags->contains(0x010F)) << name; // Make
+        EXPECT_FALSE(file.contains("Ace")) << name;
+    }
+}
+
+TEST_F(CameraTest, APhotoInFullIsZoomedAsThePicture) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.device.formats = {{.width = 64, .height = 48, .frameRate = 30}};
+    camera.framed = true;
+    camera.still = {.width = 160, .height = 120};
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, zoom = 2.5, photoResolution = 'full' }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    const DecodedImage taken = photo();
+    EXPECT_EQ(taken.width, 160);
+    EXPECT_NEAR(taken.rgba[0], leftLuma, 3); // the frame, a quarter of each side, is out of sight
+}
+
+TEST_F(CameraTest, APhotoIsInFullUnlessThePictureShownIsAskedFor) {
+    FakeCamera camera = small("a");
+    camera.still = {.width = 160, .height = 120};
+    fake->plug(std::move(camera));
+    fake->plug(small("b"));
+    run("c = Camera { 'a', width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    EXPECT_EQ(photo().width, 160);
+    fake->with("a", [](const FakeCamera& f) {
+        EXPECT_EQ(f.stills.size(), 1U);
+        EXPECT_EQ(f.opened, 1);
+    });
+    // Another wish is another session.
+    run("c.photoResolution = 'stream'");
+    ASSERT_TRUE(until([&] { return fake->with("a", [](const FakeCamera& f) { return f.opened == 2; }); }, "again"));
+    ASSERT_TRUE(until("c.status == 'running'"));
+    ASSERT_TRUE(until(
+        [&] {
+            capture();
+            return until("got or failed") && photo().width == 16;
+        },
+        "the picture shown"));
+    EXPECT_EQ(fake->with("a", [](const FakeCamera& f) { return f.stills.size(); }), 1U);
+    // One that takes none gives the picture shown, and isn't turned on again for it.
+    run("c.photoResolution = 'full'; c.device = 'b'");
+    ASSERT_TRUE(until("c.status == 'running' and c.currentDevice == 'b'"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    EXPECT_EQ(photo().width, 16);
+    run("c.photoResolution = 'stream'");
+    frames(5);
+    EXPECT_EQ(fake->with("b", [](const FakeCamera& f) { return f.opened; }), 1);
+}
+
+// As a phone's that can't give pictures and photos at once: it is on all the same.
+TEST_F(CameraTest, APhotoIsThePictureShownWhereTheCameraRefusesItsOwn) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.still = {.width = 160, .height = 120};
+    camera.stillRefused = true;
+    camera.abilities.light = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    EXPECT_EQ(photo().width, 16);
+    capture("{ flash = 'on' }"); // its light, as it has no photo to flash for
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {cornerLuma, cornerLuma, cornerLuma, cornerLuma});
+    fake->with("a", [](const FakeCamera& f) {
+        EXPECT_TRUE(f.stills.empty());
+        EXPECT_EQ(f.opened, 1);
+    });
+}
+
+TEST_F(CameraTest, APhotoInFullHasTheCamerasFlash) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.still = {.width = 160, .height = 120};
+    camera.abilities.light = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, photoResolution = 'full' }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    const auto stills = [&] { return fake->with("a", [](const FakeCamera& f) { return f.stills; }); };
+    capture("{ flash = 'on' }");
+    ASSERT_TRUE(until("got or failed"));
+    expectNear(quarters(photo()), {cornerLuma, cornerLuma, cornerLuma, cornerLuma});
+    capture("{ flash = 'auto' }"); // light enough
+    ASSERT_TRUE(until("got or failed"));
+    EXPECT_EQ(stills(), (std::vector{true, false}));
+    fake->with("a", [](FakeCamera& f) { f.dark = true; });
+    frames(20);
+    capture("{ flash = 'auto' }");
+    ASSERT_TRUE(until("got or failed"));
+    EXPECT_EQ(stills(), (std::vector{true, false, true}));
+    EXPECT_TRUE(fake->with("a", [](const FakeCamera& f) { return f.told.empty(); })); // the light was never on
+    // Its light is on already: that is enough.
+    run("c.torch = true");
+    frames(5);
+    capture("{ flash = 'on' }");
+    ASSERT_TRUE(until("got or failed"));
+    EXPECT_EQ(stills(), (std::vector{true, false, true, false}));
+}
+
+TEST_F(CameraTest, APhotoInFullThatDoesNotCome) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.still = {.width = 160, .height = 120};
+    camera.stillFails = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160, photoResolution = 'full' }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture();
+    ASSERT_TRUE(until("got or failed"));
+    check("failed == 'Camera:capture: the camera failed to take the photo'");
+    check("c.status == 'running'");
+    // The camera goes off before it came.
+    fake->with("a", [](FakeCamera& f) { f.stillHangs = true; });
+    capture();
+    frames(5);
+    check("not got and not failed");
+    run("c.active = false");
+    ASSERT_TRUE(until("got or failed"));
+    check("failed == 'Camera:capture: the camera is off (active = false)'");
 }
 
 TEST_F(CameraTest, FocusesWhereTheElementIsTapped) {

@@ -40,6 +40,8 @@ public:
     /// From another thread, at any time: how it is to be from now on, the pictures going on. The point is of the
     /// picture as read() gives it, not turned.
     virtual void control(const Controls& /*controls*/) {}
+    /// From another thread, at any time: Stream::takeStill(). Several are taken one after the other.
+    virtual void takeStill(bool /*flash*/, StillTaken /*taken*/) {}
 };
 
 class Driver {
@@ -211,6 +213,10 @@ struct ReaderSlot {
         const std::scoped_lock lock{mutex};
         if (!gone) reader->control(controls);
     }
+    void takeStill(bool flash, StillTaken taken) {
+        const std::scoped_lock lock{mutex};
+        if (!gone) reader->takeStill(flash, std::move(taken));
+    }
     void destroy() {
         {
             const std::scoped_lock lock{mutex};
@@ -262,7 +268,8 @@ std::unique_ptr<Stream> DriverBackend::open(const Device& device, const Wish& wi
     });
     return std::make_unique<FrameStream>(
         std::move(sink), [state] { stopCameraThread(*state); },
-        [slot](const Controls& controls) { slot->control(controls); });
+        [slot](const Controls& controls) { slot->control(controls); },
+        [slot](bool flash, StillTaken taken) { slot->takeStill(flash, std::move(taken)); });
 }
 
 void DriverBackend::stopWatching() {

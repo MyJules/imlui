@@ -36,6 +36,7 @@ struct Device {
     std::string name{}; ///< for the user to read; may be empty
     Facing facing = Facing::Unknown;
     std::vector<Format> formats{}; ///< each once, by size, then rate; empty where the system doesn't tell
+    bool stills = false; ///< it may take photos of its own, larger than its pictures, when it is opened for them
 
     bool operator==(const Device&) const = default;
 };
@@ -45,6 +46,7 @@ struct Wish {
     int width = 0; ///< 0, as `height`: any
     int height = 0;
     double frameRate = 0; ///< 0: any
+    bool stills = false;  ///< also photos of its own, as large as it has them (Abilities::stills)
 
     bool operator==(const Wish&) const = default;
 };
@@ -67,6 +69,10 @@ struct Abilities {
     double maxZoom = 1;
     bool light = false; ///< it has one, for the picture
     bool focus = false; ///< on a point of the picture
+    bool meter = false; ///< and measures the light at one
+    double minExposure = 0; ///< EV, at most 0; both 0: its pictures can't be made brighter or darker
+    double maxExposure = 0;
+    bool stills = false; ///< it was opened for photos of its own and takes them, larger than its pictures
 
     bool operator==(const Abilities&) const = default;
 };
@@ -81,8 +87,10 @@ struct PicturePoint {
 struct Controls {
     double zoom = 1; ///< within its Abilities
     bool light = false;
-    std::optional<PicturePoint> focus{}; ///< and measure the light there; none: it does both by itself
+    /// Where to focus and to measure the light, whichever of the two it can; none: it does both by itself.
+    std::optional<PicturePoint> focus{};
     int focusing = 0;                    ///< another number: focus again, though the point is the same
+    double exposure = 0; ///< EV brighter (or darker) than it would choose, within its Abilities; it takes its nearest
 
     bool operator==(const Controls&) const = default;
 };
@@ -91,6 +99,17 @@ struct Exposure {
     bool dark = false; ///< too little without its own light
     bool lit = false;  ///< its own is on, and it has got used to that
 };
+
+/// A photo the camera took itself.
+struct Still {
+    /// A JPEG, upright once the orientation in its EXIF data is followed, of all that the camera sees with its zoom, so
+    /// in other proportions than its pictures.
+    std::vector<std::byte> file;
+    std::chrono::system_clock::time_point takenAt; ///< when it was exposed: the file may come a while after
+};
+/// What comes of one, or why there is none. Called once on any thread, or destroyed uncalled when the camera goes off
+/// first.
+using StillTaken = std::function<void(std::expected<Still, std::string>)>;
 
 /// A camera that is on, or about to be. Its destructor turns it off, without waiting for that. Main thread.
 class Stream {
@@ -130,6 +149,9 @@ public:
     /// From Running on, whenever they change, and only what its Abilities have. The point is of the picture shown,
     /// upright and not mirrored.
     virtual void control(const Controls& /*controls*/) {}
+    /// Has the camera take a photo of its own, by its Controls, the pictures going on; with Abilities::stills alone.
+    /// `flash`: with its flash, which it works out first; with Abilities::light alone.
+    virtual void takeStill(bool /*flash*/, StillTaken /*taken*/) {}
 
     // ---- for the recording feature (imlui.features.recording), which takes the one way or the other. A recording
     // doesn't keep the camera on: who turns it off ends the recording first (imlui.features.camera.cameras).

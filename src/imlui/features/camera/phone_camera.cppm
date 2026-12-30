@@ -46,6 +46,21 @@ struct RateRange {
 /// "Front camera", "Back camera", "Camera"; from the second of a kind on with its number. Android has no names.
 void nameByFacing(std::span<Device> devices);
 
+// ---- brightness
+
+/// How much brighter or darker a camera can be told to make its pictures: a count of steps of `step` EV each.
+struct ExposureSteps {
+    int least = 0;
+    int most = 0;
+    double step = 0;
+
+    bool operator==(const ExposureSteps&) const = default;
+};
+/// Its Abilities' minExposure and maxExposure, 0 and 0 where it says nothing that can be used.
+void describeExposure(const ExposureSteps& steps, Abilities& abilities);
+/// The count nearest to `ev`.
+[[nodiscard]] int stepsOf(const ExposureSteps& steps, double ev);
+
 // ---- zoom and focus, on the sensor
 
 /// Of its pixels; `right` and `bottom` are the first beyond it.
@@ -63,6 +78,17 @@ struct SensorArea {
 /// pictures of, of which one with other proportions shows the middle.
 [[nodiscard]] SensorArea focusArea(const SensorArea& seen, int width, int height, PicturePoint point);
 
+// ---- photos
+
+/// The size of the photos to have the camera take for a stream of `width` x `height`: of what the stream shows (a photo
+/// of other proportions shows more at two sides) the most pixels, up to mostStillPixels. nullopt: none has more than
+/// the stream.
+[[nodiscard]] std::optional<PhoneSize> stillSize(std::span<const PhoneSize> sizes, int width, int height);
+/// A picture of it takes 100 MB, twice that while it is made. A sensor with more has smaller ones too.
+inline constexpr double mostStillPixels = 25e6;
+/// A turn in degrees, clockwise.
+[[nodiscard]] int degreesOf(video::Rotation turn);
+
 // ---- its light
 
 /// What the camera says of its exposure (Android's AE_STATE).
@@ -70,7 +96,8 @@ enum class Metering {
     Unknown,   ///< nothing: an old device
     Searching, ///< it changes still
     Settled,
-    TooDark, ///< settled, and too dark without a light
+    TooDark,  ///< settled, and too dark without a light
+    Flashing, ///< it works out its flash
 };
 /// Whether a picture is lit well by the camera's light. The pictures right after it went on still say "settled", of
 /// before.
@@ -83,6 +110,23 @@ public:
 private:
     Exposure m_exposure;
     std::optional<double> m_litSince;
+};
+
+/// Whether the flash for a photo is worked out: the camera is asked to (Android's precapture), flashes shortly, and
+/// what it says turns to Flashing and then to something else.
+class FlashWatch {
+public:
+    /// The picture of `time` (seconds) is the one it was asked with.
+    void begin(double time);
+    /// Each picture after that, and that one.
+    void picture(Metering metering, double time);
+    /// The photo can be taken.
+    [[nodiscard]] bool ready() const { return m_ready; }
+
+private:
+    std::optional<double> m_since;
+    bool m_flashed = false;
+    bool m_ready = false;
 };
 
 // ---- pictures
@@ -121,6 +165,10 @@ constexpr double focusSize = 0.15;
 /// settled whatever is said.
 constexpr double lightNoticed = 0.4;
 constexpr double lightSettles = 1.5;
+/// How long (seconds) after a camera was asked to work out its flash one that says nothing of it, but is settled, has
+/// done so; and any other.
+constexpr double flashNoticed = 0.5;
+constexpr double flashSettles = 3.0;
 
 /// A rate counts as reached a little below it: 30 a second is said as 33.334 ms too.
 constexpr double nearly = 0.99;
@@ -165,6 +213,17 @@ std::optional<RateRange> rangeFor(std::span<const RateRange> ranges, double rate
     return best;
 }
 
+void describeExposure(const ExposureSteps& steps, Abilities& abilities) {
+    const bool usable = steps.step > 0 && steps.least <= 0 && steps.most >= 0;
+    abilities.minExposure = usable ? steps.least * steps.step : 0.0;
+    abilities.maxExposure = usable ? steps.most * steps.step : 0.0;
+}
+
+int stepsOf(const ExposureSteps& steps, double ev) {
+    if (!(steps.step > 0) || steps.least > steps.most) return 0;
+    return static_cast<int>(std::lround(std::clamp(ev / steps.step, double(steps.least), double(steps.most))));
+}
+
 SensorArea zoomedArea(const SensorArea& whole, double zoom) {
     const int width = whole.right - whole.left;
     const int height = whole.bottom - whole.top;
@@ -205,6 +264,40 @@ void LightWatch::picture(bool light, Metering metering, double time) {
     const double on = time - *m_litSince;
     const bool settled = metering == Metering::Settled || metering == Metering::TooDark;
     if ((settled && on >= lightNoticed) || on >= lightSettles) m_exposure.lit = true;
+}
+
+std::optional<PhoneSize> stillSize(std::span<const PhoneSize> sizes, int width, int height) {
+    if (width <= 0 || height <= 0) return std::nullopt;
+    std::optional<PhoneSize> best;
+    double most = double{1} * width * height;
+    for (const PhoneSize& size : sizes) {
+        if (double{1} * size.width * size.height > mostStillPixels) continue;
+        const double shown = std::min<double>(size.width, double(size.height) * width / height) *
+                             std::min<double>(size.height, double(size.width) * height / width);
+        if (shown <= most) continue;
+        most = shown;
+        best = size;
+    }
+    return best;
+}
+
+int degreesOf(video::Rotation turn) { return static_cast<int>(std::to_underlying(turn)) * 90; }
+
+void FlashWatch::begin(double time) {
+    *this = {};
+    m_since = time;
+}
+
+void FlashWatch::picture(Metering metering, double time) {
+    if (!m_since || m_ready) return;
+    const double after = time - *m_since;
+    if (metering == Metering::Flashing)
+        m_flashed = true;
+    else if (m_flashed)
+        m_ready = metering != Metering::Searching;
+    else if (metering != Metering::Searching)
+        m_ready = after >= flashNoticed;
+    if (after >= flashSettles) m_ready = true;
 }
 
 void nameByFacing(std::span<Device> devices) {

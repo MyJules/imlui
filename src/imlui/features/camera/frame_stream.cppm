@@ -55,15 +55,19 @@ private:
 class FrameStream final : public Stream {
 public:
     /// `stop` is called once, on the main thread, when the camera is to be turned off, after the sink is closed.
-    /// `control` gets the Controls, the point turned to the picture as the camera gives it.
+    /// `control` gets the Controls, the point turned to the picture as the camera gives it; `still` what takeStill()
+    /// does.
     FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> stop,
-                std::function<void(const Controls&)> control = {});
+                std::function<void(const Controls&)> control = {}, std::function<void(bool, StillTaken)> still = {});
     ~FrameStream() override;
 
     [[nodiscard]] State state() const override;
     video::MovingPicture present(int maxTextureSize) override;
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const override;
     void control(const Controls& controls) override;
+    void takeStill(bool flash, StillTaken taken) override {
+        if (m_still) m_still(flash, std::move(taken));
+    }
     [[nodiscard]] bool tappable() const override { return true; }
     void tap(std::shared_ptr<FrameTap> tap) override { m_sink->add(std::move(tap)); }
     void listen(std::shared_ptr<PictureTap> tap) override { m_sink->add(std::move(tap)); }
@@ -72,6 +76,7 @@ private:
     std::shared_ptr<FrameSink> m_sink;
     std::function<void()> m_stop;
     std::function<void(const Controls&)> m_control;
+    std::function<void(bool, StillTaken)> m_still;
     video::FramePresenter m_presenter;
 };
 
@@ -154,8 +159,9 @@ void FrameSink::add(std::shared_ptr<FrameTap> tap) {
 }
 
 FrameStream::FrameStream(std::shared_ptr<FrameSink> sink, std::function<void()> stop,
-                         std::function<void(const Controls&)> control)
-    : m_sink{std::move(sink)}, m_stop{std::move(stop)}, m_control{std::move(control)}, m_presenter{m_sink->m_queue} {}
+                         std::function<void(const Controls&)> control, std::function<void(bool, StillTaken)> still)
+    : m_sink{std::move(sink)}, m_stop{std::move(stop)}, m_control{std::move(control)}, m_still{std::move(still)},
+      m_presenter{m_sink->m_queue} {}
 
 FrameStream::~FrameStream() {
     m_sink->m_queue->close();

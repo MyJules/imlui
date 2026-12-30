@@ -558,21 +558,23 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   turn one on.
 - **An app with its own SDL** ([one it added before imlui](getting-started.md)) gets no cameras: the drivers are compiled
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
-- **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
-  save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
+- **Photos** (`capture()`) are a [`Picture`](elements.md#a-picture-taken) to save as PNG or JPEG, in a browser as a download. On Android the camera
+  takes [its own](elements.md#photos-in-the-cameras-own-size), up to 25 megapixels, with its flash (48 MB of memory for 12 megapixels, twice that while it is made, and about
+  half a second or more); `photoResolution = "stream"` has the preview's picture at the stream's size instead, at once. Elsewhere it is always
+  that one, and a larger photo takes a larger `resolution`, for the preview too.
 - **What a photo's file says about itself** (EXIF; `save`, `encode` and [`saveToGallery`](#gallery) alike): when it was
   taken, as the device's local date and time with milliseconds and the offset from UTC (`DateTimeOriginal` and `DateTime`, with their
   `SubSecTime` and `OffsetTime`), and that it is upright (`Orientation` 1). **Nothing else**: not the place, not the camera, the device,
   the app or the user. The offset does tell the time zone, so an app that sends photos to others may
   want to say so. It is in a JPEG and in a PNG; Windows and Android 10 read it in a JPEG only.
 - **Recordings** are a feature of their own, [`recording`](#recording).
-- **Zoom, light and focus** ([how](elements.md#camera)): `zoom` works everywhere, in photos and recordings as in the preview. By
+- **Zoom, light, focus and brightness** ([how](elements.md#camera)): `zoom` works everywhere, in photos and recordings as in the preview. By
   the camera itself on Android and in a browser that lets a page do it, elsewhere as the middle of the picture, up to 4 times. The light
-  (`torch`, and `flash` for a photo) and `focusAt()` are Android's, and a phone's browser's where it gives them; on Windows and
-  Linux SDL's drivers offer neither.
+  (`torch`, and `flash` for a photo), `focusAt()` and `exposure` are Android's, and a phone's browser's where it gives them; on Windows and
+  Linux SDL's drivers offer none of them.
 - **The pictures in an app's own C++**, for a QR decoder it brings and the like: a
   [`FrameListener`](extending.md#reading-a-cameras-pictures-in-your-own-c), on every platform, a browser too.
-- **Not there yet:** photos larger than the stream ([roadmap](roadmap.md#video-and-camera)).
+- **Not there yet:** photos larger than the stream anywhere but on Android ([roadmap](roadmap.md#video-and-camera)).
 
 ## microphone
 

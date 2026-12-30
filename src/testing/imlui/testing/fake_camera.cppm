@@ -42,6 +42,12 @@ struct FakeCamera {
     camera::Abilities abilities{};
     bool dark = false; ///< its pictures are, by `darkness`, and it says so; with its light, until `litAfter`
     int litAfter = 3;  ///< pictures it takes to get used to its light; before, and without it, they are as they are
+    /// The size of the photos it takes itself, as wide as its pictures are before their turn; none: it takes none. They
+    /// have the halves too, all `cornerLuma` with its flash, and say in their EXIF data how they are turned.
+    std::optional<camera::Format> still{};
+    bool stillRefused = false;     ///< it can't be opened for them, as a phone's that can't do both at once
+    bool stillFails = false;       ///< it fails to take them
+    bool stillHangs = false;       ///< they never come
     std::optional<double> flash{}; ///< paced: they are `cornerLuma` all over from then on (audio::captureNow())
 
     int opened = 0; ///< times it was turned on
@@ -49,6 +55,8 @@ struct FakeCamera {
     int most = 0;   ///< the most `on` was
     int pictures = 0;
     std::vector<camera::Controls> told{}; ///< how it was to be, in order
+    std::chrono::system_clock::time_point stillAt{}; ///< when it took the last one
+    std::vector<bool> stills{};           ///< the photos it took itself, each whether with its flash
     int lit = 0;                          ///< pictures since its light went on
     camera::Controls now{};               ///< and is, since it was turned on
     camera::Format format{};              ///< the one it was opened with
@@ -136,6 +144,7 @@ std::vector<std::byte> fakePixels(camera::RawLayout layout, int width, int heigh
 void FakeCameras::plug(FakeCamera camera) {
     const std::scoped_lock lock{m_mutex};
     const std::string id = camera.device.id;
+    camera.device.stills = camera.still.has_value();
     std::erase(m_plugged, id);
     m_plugged.push_back(id);
     if (const auto old = m_all.find(id); old != m_all.end()) {
@@ -174,6 +183,23 @@ void FakeCameras::holdList(bool hold) {
     m_wake.notify_all();
 }
 
+/// `jpeg` with an EXIF segment after its first two bytes, as a phone writes it: who made it, and how it lies.
+std::vector<std::byte> turnedJpeg(std::vector<std::byte> jpeg, video::Rotation rotation) {
+    constexpr std::string_view orientations{"\x01\x06\x03\x08"}; // as Rotation
+    std::string exif{"\xFF\xE1\0\x2E"
+                     "Exif\0\0"
+                     "MM\0*\0\0\0\x08" // a TIFF, whose directory is at 8
+                     "\0\x02"          // with two entries
+                     "\x01\x0F\0\x02\0\0\0\x04"
+                     "Ace\0"                       // the maker
+                     "\x01\x12\0\x03\0\0\0\x01\0", // the orientation
+                     41};
+    exif += orientations.at(static_cast<std::size_t>(rotation));
+    exif.append(6, '\0');
+    jpeg.insert_range(jpeg.begin() + 2, std::as_bytes(std::span{exif}));
+    return jpeg;
+}
+
 camera::Failure failureOf(camera::Problem problem) {
     switch (problem) {
     case camera::Problem::Busy: return {problem, "another app uses the camera"};
@@ -205,6 +231,7 @@ public:
         if (!chosen) return std::unexpected{failureOf(camera::Problem::Failed)};
         own.format = own.device.formats[*chosen];
         own.now = {};
+        m_stills = wish.stills && own.still && !own.stillRefused;
         own.most = std::max(own.most, ++own.on);
         m_on = true;
         return own.format.frameRate;
@@ -217,6 +244,9 @@ public:
         std::uint8_t right = rightLuma;
         std::uint8_t corner = leftLuma;
         bool framed = false;
+        std::vector<std::pair<bool, camera::StillTaken>> asked;
+        camera::Format still;
+        bool fails = false;
         {
             std::unique_lock lock{m_cameras->m_mutex};
             FakeCamera& own = m_cameras->m_all.at(m_id);
@@ -247,9 +277,32 @@ public:
             if (own.dark)
                 for (std::uint8_t* luma : {&left, &right, &corner})
                     *luma /= darkness;
+            // Its Controls' exposure, as a real one's: twice as bright for each EV.
+            for (std::uint8_t* luma : {&left, &right, &corner})
+                *luma = static_cast<std::uint8_t>(std::min(std::lround(*luma * std::exp2(own.now.exposure)), 255l));
             if (m_exposure.lit) left = right = corner = cornerLuma;
+            if (own.still && !own.stillHangs) {
+                asked = std::exchange(m_asked, {});
+                still = *own.still;
+                fails = own.stillFails;
+                for (const auto& [flash, taken] : asked)
+                    if (!fails) own.stills.push_back(flash);
+            }
             if (own.paced) raw.time = audio::captureNow();
             if (own.flash && raw.time >= *own.flash) left = right = corner = cornerLuma;
+        }
+        for (auto& [flash, taken] : asked) {
+            if (fails) {
+                taken(std::unexpected{std::string{"the camera failed to take the photo"}});
+                continue;
+            }
+            const auto luma = [&](std::uint8_t own) { return flash ? cornerLuma : own; };
+            const auto now = std::chrono::system_clock::now();
+            m_cameras->with(m_id, [&](FakeCamera& own) { own.stillAt = now; });
+            taken(camera::Still{.file = turnedJpeg(fakePixels(camera::RawLayout::MotionJpeg, still.width, still.height,
+                                                              luma(left), luma(right), luma(corner), framed),
+                                                   rotation),
+                                .takenAt = now});
         }
         const std::vector<std::byte> pixels =
             fakePixels(raw.layout, raw.width, raw.height, left, right, corner, framed);
@@ -262,7 +315,9 @@ public:
     }
 
     camera::Abilities abilities() const override {
-        return m_cameras->with(m_id, [](const FakeCamera& own) { return own.abilities; });
+        camera::Abilities can = m_cameras->with(m_id, [](const FakeCamera& own) { return own.abilities; });
+        can.stills = m_stills;
+        return can;
     }
     camera::Exposure exposure() const override { return m_exposure; }
     void control(const camera::Controls& controls) override {
@@ -270,6 +325,11 @@ public:
             own.told.push_back(controls);
             own.now = controls;
         });
+    }
+
+    void takeStill(bool flash, camera::StillTaken taken) override {
+        const std::scoped_lock lock{m_cameras->m_mutex};
+        m_asked.push_back({flash, std::move(taken)});
     }
 
     void cancel() override {
@@ -283,6 +343,8 @@ private:
     std::string m_id;
     bool m_cancelled = false; ///< under the cameras' mutex
     bool m_on = false;
+    bool m_stills = false;                                    ///< it was opened for photos of its own
+    std::vector<std::pair<bool, camera::StillTaken>> m_asked; ///< under the cameras' mutex: those it is to take
     camera::Exposure m_exposure;
     std::chrono::steady_clock::time_point m_due{}; ///< the next picture
 };

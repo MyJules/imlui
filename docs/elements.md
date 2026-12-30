@@ -3731,12 +3731,12 @@ has; a browser tells none, and may cut or scale a picture to the size asked for.
 pictures than they say.
 
 **Several `Camera`s show one camera at once**, the same picture, each with its own size, `fillMode`, `mirrored` and `zoom`. The one
-that has shown it longest decides on `resolution` and `frameRate`. The light is on while one of them wants it, and the last
+that has shown it longest decides on `resolution`, `frameRate`, `photoResolution` and `exposure`. The light is on while one of them wants it, and the last
 `focusAt` counts.
 
 **Mirrored**, as people know themselves, unless the camera is known to look away from the user.
 
-**Zoom, light and focus.** What the camera that is on can do is in four read-only props, for controls that show or hide
+**Zoom, light, focus and brightness.** What the camera that is on can do is in read-only props, for controls that show or hide
 themselves:
 
 ```lua
@@ -3756,6 +3756,10 @@ Column {
              onValueChanged = function(_, zoom) camera.zoom = zoom end },
     Switch { "Light", visible = function() return camera.hasTorch end,
              onCheckedChanged = function(_, on) camera.torch = on end },
+    Slider { visible = function() return camera.maxExposure > camera.minExposure end,
+             min = function() return camera.minExposure end, max = function() return camera.maxExposure end,
+             value = function() return camera.exposure end, format = "%+.1f EV",
+             onValueChanged = function(_, exposure) camera.exposure = exposure end },
 }
 ```
 
@@ -3768,12 +3772,21 @@ Column {
 - **`torch = true`** has the camera's light on while the camera is, and where there is none (`hasTorch`) it does nothing. A photo's
   flash is [`capture`'s](#camera) `flash`.
 - **`focusAt(x, y)`** has the camera focus on what is at that place of the element, in dp from its top left corner, as `onClicked`
-  gives them, its own or that of a `Canvas` over it; zoomed, mirrored or cut off by `fillMode`, it is what is seen there. A phone sets its brightness by
-  that place too, where it can. After 5 seconds the camera focuses by itself again, as it does without it. It returns `false`
-  when there is nothing to do: the camera can't (`canFocus`) or isn't running, or the place is beside the picture.
-- **What works where**: zoom everywhere; the light and the focus on Android, and in a browser that gives them to a page (Chrome on
-  Android does, for cameras that have them). On Windows and Linux `hasTorch` and `canFocus` are `false`: a webcam focuses by itself.
-- After another `device` was set, and while the camera is off, the four still say what the last one could, so that a slider
+  gives them, its own or that of a `Canvas` over it; zoomed, mirrored or cut off by `fillMode`, it is what is seen there. The camera also
+  sets its brightness by the light at that place (a face against a bright window). One that can do only one of the two does that one:
+  `canFocus` says whether it focuses, `canMeter` whether it measures the light, which most front cameras do though they
+  can't focus. After 5 seconds the camera does both by itself again, as it does without it. It returns `false`
+  when there is nothing to do: the camera can neither or isn't running, or the place is beside the picture.
+- **`exposure`** is how much brighter than the camera would choose, in EV (what cameras call exposure compensation): `0` is as it chooses, `1`
+  twice as bright, `-1` half as bright. The camera goes on following the light, and `focusAt` works with it. It goes from
+  `minExposure` to `maxExposure`, both `0` for a camera without it, and is limited and kept as `zoom` is, told by `onExposureChanged`. A
+  camera has steps, often thirds of an EV, and takes the nearest; `exposure` stays what was set. It takes a few pictures to get there, and as it is the
+  camera's own, **photos and recordings have it too**.
+- **What works where**: zoom everywhere; the light, the focus and the brightness on Android, and in a browser that gives them to a page (Chrome on
+  Android does, for cameras that have them). On Windows and Linux `hasTorch`, `canFocus` and `canMeter` are `false` and there is no
+  `exposure`: a webcam does it all by itself. A browser doesn't say whether a camera measures the light at a place: `canMeter` is `true` there
+  for one that focuses on a place, and for a phone's.
+- After another `device` was set, and while the camera is off, these props still say what the last one could, so that a slider
   doesn't jump.
 
 **`capture()` takes a photo**: a future of a [`Picture`](#a-picture-taken), to save, to encode or to show in an `Image`.
@@ -3796,17 +3809,21 @@ Column {
 - **It is the whole picture**, zoomed as the preview is, upright however a phone is held (a phone held upright gives a portrait photo), whatever
   `fillMode`, `rounding` and the element's size leave of it on screen.
 - **`flash = "on"`** lights the photo with the camera's light: it goes on, the camera gets used to it, the photo is taken, and it
-  goes off again, about a second in all, in which the preview is lit too. `"auto"` does so where the camera says that it is too
+  goes off again, about a second in all, in which the preview is lit too; a photo of the camera's own has its real flash. `"auto"` does so where the camera says that it is too
   dark, which only Android's do; `"off"` is the way without it. A camera without a light takes the photo at once.
-- **It is as large as the stream**, `videoWidth` x `videoHeight`: about 1280 x 720 by itself, however many
-  megapixels the camera has for its own app. An app that wants large photos sets `resolution` high, `{ width = 1920, height =
-  1080 }` or the last of the camera's `formats`. That is the preview's too, which then takes more memory and
+- **On Android it is one the camera takes itself**, of up to 25 megapixels, with its real flash. It comes about half a second later or more, takes
+  48 MB for 12 megapixels, and the camera has to stay on until it came: [Photos in the camera's own size](#photos-in-the-cameras-own-size).
+  `photoResolution = "stream"` has the picture shown there too.
+- **Elsewhere it is the picture shown**, at once and as large as the stream, `videoWidth` x `videoHeight`: about 1280 x 720 by itself, however many
+  megapixels the camera has for its own app. A larger `resolution`, `{ width = 1920, height =
+  1080 }` or the last of the camera's `formats`, makes both larger: the preview then takes more memory and
   power, and may come at fewer pictures a second.
 - **It fails unless `status` is `"running"`**, with a message that says why: the camera is off, the user is being asked,
   there is none, another app has it, no picture has come yet. As the camera is on only while the element is seen, an app that
   wants a photo shows a `Camera`, as small as it likes, and takes the photo once it runs:
   `onStatusChanged = function(self, status) if status == "running" then ... end end`. The first pictures of many
-  webcams are dark, so waiting a second longer is worth it. The `Picture` stays when the camera goes off.
+  webcams are dark, so waiting a second longer is worth it. The `Picture` stays when the camera goes off, but an Android camera
+  that goes off before its own photo came gives none.
 
 **`record(path, options?)` records a video**, until `stopRecording()`: a future of what became of it. It is part of the
 `recording` [feature](features.md#recording), which brings `camera`: a program has it when its build names `FEATURES
@@ -3901,10 +3918,12 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `active` | bool | `true` | Whether it may turn the camera on. |
 | `resolution` | `"auto"` or `{ width, height }` | `"auto"` | The size to ask for, in pixels: `{ width = 1920, height = 1080 }`. |
 | `frameRate` | `"auto"` or number | `"auto"` | The pictures a second to ask for. |
+| `photoResolution` | `"full"`, `"stream"` | `"full"` | How large `capture()`'s photos are: [the camera's own](#photos-in-the-cameras-own-size) where it takes some (Android), or always the picture shown. |
 | `mirrored` | `"auto"` or bool | `"auto"` | Left and right swapped. `"auto"`: unless the camera is known to look away from the user. Anything else is reported, as a wrong name is. |
 | `fillMode` | `"fit"`, `"stretch"`, `"crop"`, `"tile"` | `"fit"` | As [`Image`](#image)'s. |
 | `zoom` | number | `1` | How many times larger things are, from `minZoom` to `maxZoom`. |
 | `torch` | bool | `false` | The camera's light is on while the camera is. |
+| `exposure` | number | `0` | How much brighter than the camera would choose, in EV, from `minExposure` to `maxExposure`. |
 | `frameListener` | a listener or `nil` | `nil` | The app's own C++ that gets the camera's pictures ([how](extending.md#reading-a-cameras-pictures-in-your-own-c)). |
 | `rounding` | number | `0` | The picture's corner radius (dp); not with `"tile"`. |
 | `alt` | string | `""` | What a terminal shows in its place. |
@@ -3914,17 +3933,52 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `videoFrameRate` | number, read-only | `0` | The pictures a second the camera says it gives; `0` when it doesn't say. |
 | `minZoom`, `maxZoom` | number, read-only | `1` | What `zoom` can be with this camera; both `1` until one ran. |
 | `hasTorch` | bool, read-only | `false` | It has a light, for `torch` and a photo's `flash`. |
-| `canFocus` | bool, read-only | `false` | `focusAt()` does something. |
+| `canFocus` | bool, read-only | `false` | `focusAt()` focuses. |
+| `canMeter` | bool, read-only | `false` | `focusAt()` sets the brightness by the light at that place. |
+| `minExposure`, `maxExposure` | number, read-only | `0` | What `exposure` can be with this camera, in EV; both `0`: it has none, or none ran yet. |
 | `recording` | bool, read-only | `false` | A `record()` goes on. With the `recording` feature. |
 | `recordedTime` | number, read-only | `0` | The seconds recorded so far; `0` when it doesn't record. With the `recording` feature. |
 
 **Methods:** `capture(options?)` (above): `mirrored`, `true` or `false`; left out, as the picture is shown; `flash`, `"off"` (as it is),
-`"on"` or `"auto"`. `focusAt(x, y)` (above) returns whether it focuses there. `record(path, options?)` (above): `microphone`, `quality`, `mirrored`. `stopRecording()` ends it; without one it does nothing. Both with the `recording` feature.
+`"on"` or `"auto"`. `focusAt(x, y)` (above) returns whether it does anything. `record(path, options?)` (above): `microphone`, `quality`, `mirrored`. `stopRecording()` ends it; without one it does nothing. Both with the `recording` feature.
 
 | Signal | Description |
 |---|---|
 | `onError(self, message)` | `status` became `"denied"`, `"missing"`, `"busy"` or `"error"`. Without a handler an `"error"` is a script error, as the script's or the system's fault; the others, which every app meets, are a line in the log. |
 | `onZoomChanged(self, zoom)` | `zoom` was beyond what the camera can, and is the nearest now. |
+| `onExposureChanged(self, exposure)` | The same of `exposure`. |
+
+#### Photos in the camera's own size
+
+A phone's camera has a sensor of 12 megapixels and more, of which the preview shows one or two. `photoResolution = "full"`, the default,
+has `capture()` on Android make the camera take a photo of its own, beside the preview, with what the phone does to make one better. `photoResolution = "stream"`
+gives the picture shown instead, at once and as large as the stream: for an app that wants many photos, small ones or no delay.
+
+```lua
+local camera = Camera { "back", width = "fill", height = "fill" }
+-- ...
+local photo = await(camera:capture { flash = "auto" }) -- 4000 x 2250 of a 4000 x 3000 sensor
+```
+
+- **It shows what the preview shows**: the stream's proportions (a sensor of 4:3 with a stream of 16:9 gives its middle), zoomed, turned
+  and mirrored as `capture()`'s other photos. For all of the sensor ask for a stream of its proportions, `resolution = { width =
+  1440, height = 1080 }`.
+- **It comes later**: the camera takes it after it was asked to, then it is decoded: 0.4 to 0.8 seconds on
+  Android's emulators (once 2.4 for the first one) for 2 megapixels; a phone's many more pixels take their own time. It is of that moment, not of the
+  one shown when `capture()` was called. The preview goes on.
+- **`flash`** is the camera's real one, short and brighter than its light: `"on"` measures with it first, which makes it about
+  a second longer (1.5 seconds in all there); `"auto"` fires it where the camera says that it is too dark. With `torch` on the photo has that light instead.
+- **Its file says what any photo's does**, [when it was taken](features.md#camera), and nothing else: the phone's own notes (its maker and model, a place) aren't passed on.
+- **It takes memory**: a `Picture` is 4 bytes a pixel, 48 MB for 12 megapixels, and twice that while it is made. A photo is at most
+  25 megapixels, 100 MB; a sensor with more has smaller ones too. Let go of a `Picture` that was saved (`last.photo = nil`), and show the file
+  [as small as it is seen](#image).
+- **While it records** too: the recording goes on, and the flash is in it.
+- **Set it before**: a change turns such a camera off and on again, a second without a picture, and ends a recording (`"changed"`).
+- **The camera is opened for it** from the start, also in an app that takes no photo: it may keep a second, large picture ready, and a slow phone may give
+  fewer pictures a second. An app that only shows, records or [reads](extending.md#reading-a-cameras-pictures-in-your-own-c) them can say `"stream"`.
+- **Android alone.** A camera without a photo larger than the stream, or one that can't have both at once (the log says so), gives the picture shown, as
+  everywhere else: on Windows, on Linux and in a browser the prop changes nothing. The `Picture`'s `width` and `height` say what it became.
+- **It fails** as any other, and also when the camera gives no photo within 10 seconds or goes off meanwhile: keep the element shown until the future is done.
 
 #### Recording in a browser
 

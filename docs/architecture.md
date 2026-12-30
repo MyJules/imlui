@@ -4092,7 +4092,8 @@ cache may keep the decoded image longer, as any. Lua sees a few bytes where ther
 and has Lua collect its garbage for every 64 MB newly held.
 
 **When it was taken.** Who takes a photo sets `ShownPicture::takenAt` (`Camera::takePhoto`, the moment it copies the
-picture; one lit by the flash is copied when the light is on), and `Picture` keeps it; a video's picture has none.
+picture; one lit by the flash is copied when the light is on; of a photo the camera took itself, `Still::takenAt`, the moment Android says that it is exposed, as the
+file comes later), and `Picture` keeps it; a video's picture has none.
 `encodedPicture` then puts one block of fixed fields into the file (`exifData`, a constant whose times are filled in: 4 KB of code on Windows, where one put together at run time was 17), after a JPEG's JFIF segment and in an `eXIf` chunk after a
 PNG's header: a few lines beside stb_image_write, which writes no metadata, so there is no EXIF library. The time is the local one with its offset
 from UTC, which is asked for when the file is made. The files for an `Image` (`picture:/`) have none. Not every reader looks
@@ -4389,12 +4390,13 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 
 | Module | Purpose |
 |---|---|
-| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`, and which `device` it turned out to be; `present(maxTextureSize)` → a `MovingPicture`; `capture()` → a copy of the picture shown as a `ShownPicture`, or why there is none; `control(Controls)`: its zoom, light and focus; its destructor turns the camera off without waiting). `Abilities` and `Exposure`, in the state: what this camera can do, whether it is too dark, whether it is used to its light. `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
+| `imlui.features.camera.backend` | What a platform implements: `Backend` (`unsupported`, `watch(found)`, `open(Device, Wish)` → `Stream`, `shutdown`) and `Stream` (`state()`: `Asking`, `Starting`, `Running` with the size and rate, or `Failed` with a `Failure`, and which `device` it turned out to be; `present(maxTextureSize)` → a `MovingPicture`; `capture()` → a copy of the picture shown as a `ShownPicture`, or why there is none; `control(Controls)`: its zoom, light and focus; `takeStill(flash, taken)`: a photo of the camera's own, a `Still` (a file's bytes and when it was exposed), from any thread, or never once the stream is gone; its destructor turns the camera off without waiting). `Abilities` and `Exposure`, in the state: what this camera can do, whether it is too dark, whether it is used to its light. `Device` (`id`, `name`, `Facing`, `Format`s), `Wish` (0: any), `Problem` (`Busy`, `Unplugged`, `Denied`, `Failed`) |
 | `imlui.features.camera.formats` | `chooseFormat(formats, wish)`, `chooseDevice(devices, "front")`, `keepDevice` (the same while one is on), `listed(formats)`: sorted, each once |
 | `imlui.features.camera.frame_stream` | `FrameStream`: a `Stream` for frames in memory, and its `FrameSink`, where a thread puts them (`opened`, `frame`, `failed`) |
 | `imlui.features.camera.driver_backend` | `driverBackend(Driver)`: a `Backend` made of a system's calls that block: a `Driver` lists the cameras and waits for a change, a `Reader` opens one and reads it, each on a thread of its own |
 | `imlui.features.camera.raw_picture` | `frameOf(RawPicture)`: a camera's bytes (NV12, I420, YV12, YUY2, RGBA, Motion JPEG) as a `Frame`, or why they are none: every size is checked against the bytes there are |
-| `imlui.features.camera.phone_camera` | What a phone's camera says, in the feature's terms, with nothing of Android's: `pictureTurn(sensor, display, facing)`, `phoneFormats` and `rangeFor` (sizes, their shortest times and the ranges of rates), `nameByFacing`, and `frameOf(SampledPicture)`: planes with any step from sample to sample (Android's YUV_420_888) as a `Frame`; `zoomedArea` and `focusArea` on the sensor, and `LightWatch`: when a light that went on has settled |
+| `imlui.features.camera.phone_camera` | What a phone's camera says, in the feature's terms, with nothing of Android's: `pictureTurn(sensor, display, facing)`, `phoneFormats` and `rangeFor` (sizes, their shortest times and the ranges of rates), `nameByFacing`, and `frameOf(SampledPicture)`: planes with any step from sample to sample (Android's YUV_420_888) as a `Frame`; `zoomedArea` and `focusArea` on the sensor, `stillSize`: which of its photos goes with a stream, and `LightWatch` and `FlashWatch`: when a light that went on has settled, and when a flash is worked out |
+| `imlui.features.camera.still_picture` | `stillPicture(still, shape)`: a photo the camera took itself as a `Picture` that shows what the stream showed: its middle in those proportions, mirrored, zoomed |
 | `imlui.features.camera.motion_jpeg` | `decodeMotionJpeg`: a webcam's JPEG, which leaves out its Huffman tables |
 | `imlui.features.camera.cameras` | The service: `setBackend`, `devices()`, `devicesVersion()`, `setForeground`, and `CameraUse`, a hold on a camera, which is on while there is one |
 | `imlui.features.camera.permission` | `permission()`: the app's one question for the `camera` permission (`imlui.app.permission_question`, the microphone's too), asked by itself, once |
@@ -4427,12 +4429,19 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   and after a turn or a mirroring, and each place applies it to what it has: `drawMovingPicture` (`PicturePlace::zoom`), `makePicture`
   (`ShownPicture::zoom`), the recorder (`Recording::setZoom`, told each tick by the session). None starts the stream again. A phone's
   zoom arrives a few frames after it was asked for, in the preview, the photo and the recording alike.
-- **`focusAt`** undoes what the drawing did (`pointInPicture`: the fill mode, the mirroring, the crop), and `FrameStream` turns the point to the stored
+- **`focusAt`** is told to a camera that focuses or measures the light at a point (`Abilities::focus`, `meter`), and the backend does what the camera can. It undoes what the drawing did (`pointInPicture`: the fill mode, the mirroring, the crop), and `FrameStream` turns the point to the stored
   picture (`inStored`), as the camera's sensor lies. The backend gets 0 to 1 across what the camera sees with its own zoom. The service ends it after
   `focusStays`.
+- **`exposure`** is the longest use's, clamped to the camera's range (`SharedCamera::steer`); a backend takes the nearest of its steps. Nothing is
+  done to the pixels, so the preview, a photo and a recording have it by themselves.
 - **A flash is the light, on for a photo.** `capture { flash }` holds the light on in the element (`LitPhoto`), waits until the frame shown says
-  `Exposure::lit`, 3 s at most, takes the photo as any other and lets go. There is no still capture in the session whose flash could fire. `Exposure` comes with
+  `Exposure::lit`, 3 s at most, takes the photo as any other and lets go. `Exposure` comes with
   each frame through `FrameSink`, as the light's change is seen in the frames that follow it.
+- **A photo of the camera's own** (`photoResolution = "full"`, the default) is `Wish::stills`: part of what a camera is opened with, as a second output can't be
+  added to a running session without a break in its pictures. So for a `Device` with `stills` a change of it opens the camera again.
+  `Abilities::stills` says what became of it; without it `capture()` takes the picture shown. A camera whose `Device` has no `stills` (a webcam, a browser's) is opened and photographed as if the prop weren't there. With it, `Camera::takeOwnPhoto` asks for a file (`Stream::takeStill`), and
+  `stillPicture` makes the `Picture` on the pool, from the shape, mirroring and crop of when it was asked for. Of the file only the pixels are kept, so the phone's own metadata ends there. The element keeps the promises (`OwnPhoto`) to reject
+  them when its camera goes; the file of one that went is dropped with the stream.
 - **A recording is another feature's** ([Recording](#recording-feature-srcimluifeaturesrecording-target-imluifeature_recording)),
   which this one doesn't know. What it has for it, and what every preview carries, is little: `Stream::tappable`/`tap` (a
   `FrameSink` gives each frame to its `FrameTap`s) and `Stream::cannotRecord`/`record` (for a stream that records itself),
@@ -4477,10 +4486,12 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
     rest is the same code. Not as a photo is read (the whole texture by `readPixels`), as that is the full size each time.
   - *A track that ended* was unplugged, unless the camera is still listed and the permission gone: then it was taken back
     (`Denied`, not tried again by the clock).
-  - *Zoom, light, focus* are `applyConstraints` on the track, as far as `getCapabilities` has them; the browser is asked for no more than it
+  - *Zoom, light, focus, brightness* are `applyConstraints` on the track, as far as `getCapabilities` has them; the browser is asked for no more than it
     gives by itself (`zoom` in `getUserMedia` would turn its question into one for moving the camera too). Each call
     replaces the one before, so all of them go in one set, the last alone while one is under way. Nothing tells when a
-    camera is used to its light: a second counts as that.
+    camera is used to its light: a second counts as that. `exposureCompensation` is in EV there too. `pointsOfInterest` is no
+    capability: Chrome on Android sets the regions of the focus, the light and the white together where the camera has any, and doesn't say which. So
+    `Abilities::meter` is true for a camera that focuses on a point, and for one that knows where it looks (`facingMode`), as only a phone's does.
   - *A page nobody sees* renders no frames, so nothing would tick a camera off: `visibilitychange` calls the service's
     `setForeground` itself. A question the browser still shows can't be taken back; allowed after nobody waits for it
     any more, the camera's tracks are stopped at once.
@@ -4495,12 +4506,19 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   Android would take it back for this one, unless Android says that the apps' priorities changed. Nothing tells that
   the camera service is there again after it ended: a list with a camera that couldn't be asked about is read again after
   2 s.
-  - *Zoom, light, focus* change the repeating request of the running session, on the reader's thread between two pictures. Zoom is
+  - *Zoom, light, focus, brightness* change the repeating request of the running session, on the reader's thread between two pictures. Zoom is
     `CONTROL_ZOOM_RATIO` where the camera has a range for it (Android 11 and later: below 1 with a wide lens), else
     `SCALER_CROP_REGION`. The light is `FLASH_MODE_TORCH`. `focusAt` is one request with the focus's trigger, in `AF_MODE_AUTO`, with
-    regions for the focus and, where there are some, the exposure; back to the continuous mode afterwards. With a zoom by the ratio
+    regions for the focus and, where there are some, the exposure; back to the continuous mode afterwards. A camera with regions for the exposure alone
+    gets those and no trigger. `exposure` is `CONTROL_AE_EXPOSURE_COMPENSATION`, a count of the camera's steps. With a zoom by the ratio
     regions are told in the zoomed picture's coordinates, with a crop in the sensor's. The results' `AE_STATE` says when it is dark
     (`FLASH_REQUIRED`) and, with the light on, when the exposure has settled.
+  - *A photo of its own* is a JPEG from a second `AImageReader`: a still in YUV beside the preview isn't promised by simpler cameras, a JPEG is.
+    The largest that `stillSize` allows; a session that Android refuses with it is made again without. The request is `TEMPLATE_STILL_CAPTURE` with the
+    preview's zoom, focus, regions and exposure, and `JPEG_ORIENTATION`: Android turns the picture or notes the turn in its EXIF data, which
+    the decoder follows. For a flash the preview's mode becomes `ON_ALWAYS_FLASH`, one request triggers the precapture, `FlashWatch` waits until `AE_STATE` was
+    `PRECAPTURE` and is something else (3 s at most; half a second for a camera that never says it), then the photo is taken and the mode is as before. One photo at
+    a time, the others wait. Sizes that need the sensor's own full mode (`SENSOR_PIXEL_MODE`, 48 megapixels and more) aren't used.
 - **For another platform**: a unit next to `sdl.cpp` with `platformBackend()`, chosen in the feature's `CMakeLists.txt`.
   Where the system's calls block, a `Driver`; where there are callbacks alone, a `Backend` that gives `FrameStream`s and
   feeds their sinks; where the picture is a texture already (a browser), a `Stream` of its own.

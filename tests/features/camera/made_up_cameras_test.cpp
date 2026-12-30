@@ -77,6 +77,7 @@ TEST_F(MadeUpCamerasTest, AScriptPlugsThemIn) {
     run(R"(
         madeUp:plug { id = "lid" }
         madeUp:plug { id = "back", name = "Back camera", facing = "back", maxZoom = 8, hasTorch = true, canFocus = true,
+                      canMeter = true, minExposure = -2, maxExposure = 2,
                       formats = { { width = 320, height = 240, frameRate = 60 } } }
         root = Column { Camera { id = "c", "back", width = 160, height = 120, zoom = 2 } })");
     ASSERT_TRUE(until("c.status == 'running' and #cameras() == 2"));
@@ -84,19 +85,38 @@ TEST_F(MadeUpCamerasTest, AScriptPlugsThemIn) {
         assert(cameras()[1].name == "lid" and cameras()[1].formats[1].width == 1280)
         assert(cameras()[2].name == "Back camera" and cameras()[2].facing == "back")
         assert(c.hasTorch and c.canFocus and c.maxZoom == 8)
+        assert(c.canMeter and c.minExposure == -2 and c.maxExposure == 2)
         assert(madeUp:isOn("back") and not madeUp:isOn("lid"))
         c.torch = true
+        c.exposure = 1
         c:focusAt(40, 90))");
     ASSERT_TRUE(until("madeUp:controls('back').torch and madeUp:controls('back').focus"));
     run(R"(
         local now = madeUp:controls("back")
         assert(now.zoom == 2, now.zoom)
+        assert(now.exposure == 1, now.exposure)
         assert(math.abs(now.focus.x - 0.25) < 0.01 and math.abs(now.focus.y - 0.75) < 0.01)
         madeUp:setBusy("lid", true)
         madeUp:unplug("back"))");
     ASSERT_TRUE(until("c.status == 'busy' and not madeUp:isOn('back')")); // the other one, of which no side is known
     run("madeUp:unplug('lid')");
     ASSERT_TRUE(until("c.status == 'missing'"));
+}
+
+TEST_F(MadeUpCamerasTest, TakesPhotosOfItsOwn) {
+    m_h.types().registerSingleton("madeUp", m_cameras);
+    run(R"(
+        madeUp:plug { id = "a", hasTorch = true, photoSize = { width = 400, height = 300 },
+                      formats = { { width = 32, height = 24, frameRate = 60 } } }
+        root = Column { Camera { id = "c", width = 160, height = 120 } })");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("c:capture { flash = 'on' }:next(function(p) photo = p end)");
+    ASSERT_TRUE(until("photo"));
+    run(R"(
+        assert(photo.width == 400 and photo.height == 300)
+        local now = madeUp:controls("a")
+        assert(now.photos == 1 and now.flashes == 1 and not now.torch)
+        assert(not pcall(function() madeUp:plug { id = "b", photoSize = { width = 0, height = 3 } } end)))");
 }
 
 // What an app that looks at the pictures itself sees of setDark(): a dark picture, unless the camera's light is on.
@@ -126,6 +146,7 @@ TEST_F(MadeUpCamerasTest, SaysWhatIsWrong) {
         end
         fails("needs an id", function() madeUp:plug {} end)
         fails("needs formats", function() madeUp:plug { id = "a", formats = { { width = 640, height = 480 } } } end)
+        fails("a minExposure of at most 0", function() madeUp:plug { id = "a", minExposure = 1, maxExposure = 2 } end)
         for _, name in ipairs { "unplug", "setBusy", "setDark", "isOn", "controls" } do
             fails("no made-up camera 'gone' was plugged in", function() madeUp[name](madeUp, "gone", true) end)
         end)");
