@@ -29,7 +29,8 @@ public:
         bool rescued = false;
         bool gpu = false;
         bool closed = false;
-        std::string wrong{}; ///< against what Encoder promises
+        std::size_t rounds = 0; ///< of the recorder's loop: full() is asked at the end of each
+        std::string wrong{};    ///< against what Encoder promises
     };
     struct Manner {
         std::string none{}; ///< there is no encoder, for this reason
@@ -46,7 +47,8 @@ public:
         std::chrono::milliseconds opens{0};      ///< open() takes this long
         std::chrono::milliseconds perPicture{0}; ///< and each picture
         bool stuck = false;                      ///< a picture() that comes doesn't end until it is false
-        std::size_t fullAfter = 1'000'000;       ///< pictures
+        bool held = false; ///< the recorder's round with the first picture doesn't end until it is false
+        std::size_t fullAfter = 1'000'000; ///< pictures
     };
 
     Manner manner{};
@@ -190,7 +192,13 @@ public:
     }
     [[nodiscard]] bool onGpu() const override { return m_gpu; }
     [[nodiscard]] bool full() const override {
-        return m_all->with([&](const FakeEncoders& e) { return e.got[m_index].times.size() >= e.manner.fullAfter; });
+        const auto held = [&](const FakeEncoders& e) { return e.manner.held && !e.got[m_index].times.empty(); };
+        while (m_all->with(held))
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        return m_all->with([&](FakeEncoders& e) {
+            ++e.got[m_index].rounds;
+            return e.got[m_index].times.size() >= e.manner.fullAfter;
+        });
     }
 
 private:

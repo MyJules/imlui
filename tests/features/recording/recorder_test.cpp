@@ -34,6 +34,10 @@ using Outcome = std::expected<RecordedVideo, std::string>;
 
 constexpr double pictureStep = 0.04;
 constexpr std::size_t soundBlock = 480;
+/// The recorder's: pictures that wait for the encoder. More are left out.
+constexpr std::size_t picturesWaiting = 6;
+/// The recorder's: how long it waits, after the sound's end, for the camera's.
+constexpr std::chrono::milliseconds togetherWait{100};
 
 class RecorderTest : public ::testing::Test {
 protected:
@@ -47,8 +51,15 @@ protected:
         setFreeSpace({});
         runPosted();
         clearFrameRequests();
-        for (const auto& got : encoders->got)
-            EXPECT_EQ(got.wrong, "");
+        forget();
+    }
+    /// What the encoders got before, which has to be as Encoder promises.
+    void forget() {
+        encoders->with([](FakeEncoders& e) {
+            for (const auto& got : e.got)
+                EXPECT_EQ(got.wrong, "");
+            e.got.clear();
+        });
     }
 
     [[nodiscard]] std::string path(std::string_view name = "a.mp4") const {
@@ -61,6 +72,7 @@ protected:
     }
 
     std::expected<void, std::string> start(bool withSound, RecordingPlan plan = {}) {
+        forget(); // or pictures() were the last one's until this one's encoder is open
         if (plan.path.empty()) plan.path = path();
         if (withSound) plan.sound = FakeSound::capture(sound);
         plan.cancelled = cancel.get_token();
@@ -102,15 +114,42 @@ protected:
         return tap->frame(frame, clock + time);
     }
     [[nodiscard]] std::size_t pictures() const { return encoders->last().times.size(); }
-    /// The first picture that is recorded; its time.
-    double begin() {
-        double time = 0;
-        for (; pictures() == 0 && time < 100; time += pictureStep) {
-            EXPECT_TRUE(picture(time));
-            std::this_thread::sleep_for(std::chrono::milliseconds{2});
-        }
+    /// The first picture that is recorded, at `time`, which this returns. The encoder has it alone then, and no other
+    /// waits. Those that come before the encoder is open are left out, and nobody says when it is: so there are many,
+    /// all of one moment, of which a recording has one (it leaves out what comes within a millisecond of the one
+    /// before), however many of them it took.
+    double begin(double time = 0) {
+        encoders->with([](FakeEncoders& e) { e.manner.held = true; });
+        double at = time;
+        const auto another = [&] { EXPECT_TRUE(picture(at += 1e-10)); };
+        EXPECT_TRUE(until([&] {
+            if (pictures() > 0) return true;
+            another();
+            return false;
+        }));
+        // The recorder takes no more out while it is held: as many wait now as can, and each is a round of its own.
+        for (std::size_t i = 0; i < picturesWaiting; ++i)
+            another();
+        const std::size_t before = encoders->with([](FakeEncoders& e) {
+            e.manner.held = false;
+            return e.got.empty() ? 0 : e.got.back().rounds;
+        });
+        EXPECT_TRUE(until([&] { return encoders->last().rounds > before + picturesWaiting; }));
         EXPECT_EQ(pictures(), 1u);
-        return time - pictureStep;
+        return time;
+    }
+    /// Pictures (and sound), a step apart, until `condition`.
+    void sendUntil(const std::function<bool()>& condition, bool withSound = false) {
+        int i = 0;
+        EXPECT_TRUE(until([&] {
+            if (condition()) return true;
+            if (withSound) sound->add(clock + i * pictureStep, soundBlock * 4, 7);
+            (void)picture(i++ * pictureStep);
+            return false;
+        }));
+    }
+    void sendUntilItEnds() {
+        sendUntil([&] { return !recording->going(); });
     }
     /// And one that the encoder gets before this returns.
     void next(double time, int gray = 100) {
@@ -182,25 +221,26 @@ TEST_F(RecorderTest, PicturesKeepTheirTimesFromTheFirstOne) {
 
 TEST_F(RecorderTest, AClickIsHeardAsItIsSeen) {
     ASSERT_TRUE(start(true));
-    // The microphone hears from the start; the click is at 1 second.
+    // The microphone hears from the start, before there are pictures; the click is at 1 second.
     double heard = 0;
     const auto hear = [&](double to) {
         for (; heard < to; heard += 0.01)
             sound->add(clock + heard, soundBlock, heard > 0.9999 ? 9000 : 1);
     };
-    double time = 0;
-    for (int i = 0; i <= 50; ++i, time = i * pictureStep) {
-        hear(time);
-        EXPECT_TRUE(picture(time, time > 0.9999 ? 200 : 50));
-        EXPECT_TRUE(until([&] { return pictures() == 0 || recording->time() > 0 || i < 3; }));
-        std::this_thread::sleep_for(std::chrono::milliseconds{3});
+    constexpr int first = 5;
+    hear(first * pictureStep);
+    begin(first * pictureStep);
+    for (int i = first + 1; i <= 50; ++i) {
+        hear(i * pictureStep);
+        next(i * pictureStep, i * pictureStep > 0.9999 ? 200 : 50);
     }
-    hear(time + 0.2);
+    hear(51 * pictureStep + 0.2);
     recording->end(EndedBy::Stopped, {});
     ASSERT_TRUE(result());
     const FakeEncoders::Got got = encoders->last();
     const auto seen = static_cast<std::size_t>(std::ranges::find(got.grays, 200) - got.grays.begin());
     ASSERT_LT(seen, got.times.size());
+    EXPECT_NEAR(got.times[seen], 1 - first * pictureStep, 1e-6);
     const auto loud = std::ranges::find(got.sound, 9000) - got.sound.begin();
     EXPECT_NEAR(static_cast<double>(loud) / 48000, got.times[seen], 0.0011);
     EXPECT_NEAR(static_cast<double>(got.sound.size()) / 48000, got.duration, 0.011);
@@ -250,9 +290,9 @@ TEST_F(RecorderTest, ASlowEncoderLeavesPicturesOutAndHoldsNothingUp) {
     }
     EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds{2});
     encoders->with([](FakeEncoders& e) { e.manner.stuck = false; });
-    ASSERT_TRUE(until([&] { return pictures() >= 7; }));
+    ASSERT_TRUE(until([&] { return pictures() >= 1 + picturesWaiting; }));
     std::this_thread::sleep_for(std::chrono::milliseconds{50});
-    EXPECT_LE(pictures(), 8u); // the first, the one it was stuck with, the six that waited
+    EXPECT_LE(pictures(), 2 + picturesWaiting); // the first, the one it was stuck with, those that waited
     next(first + 201 * pictureStep);
     recording->end(EndedBy::Stopped, {});
     const Outcome made = result();
@@ -264,7 +304,6 @@ TEST_F(RecorderTest, ASlowEncoderLeavesPicturesOutAndHoldsNothingUp) {
 TEST_F(RecorderTest, EachEndLeavesAWholeFileAndSaysWhy) {
     for (const EndedBy why : {EndedBy::Stopped, EndedBy::Off, EndedBy::Changed, EndedBy::Lost, EndedBy::Failed}) {
         outcome.reset();
-        encoders->with([](FakeEncoders& e) { e.got.clear(); });
         ASSERT_TRUE(start(false));
         next(begin() + 1);
         recording->end(why, "because");
@@ -336,15 +375,25 @@ TEST_F(RecorderTest, AFullFileEndsItWithTheFile) {
 }
 
 TEST_F(RecorderTest, AMicrophoneThatGoesWithTheCameraIsNotTheReason) {
-    ASSERT_TRUE(start(true));
-    next(begin() + 1);
-    sound->fail("the microphone went off");
-    std::this_thread::sleep_for(std::chrono::milliseconds{20});
-    recording->end(EndedBy::Off, "in the background");
-    const Outcome made = result();
-    ASSERT_TRUE(made) << made.error();
-    EXPECT_EQ(made->ended, EndedBy::Off);
-    EXPECT_EQ(made->message, "in the background");
+    for (int tries = 0; tries < 100; ++tries) {
+        outcome.reset();
+        sound = std::make_shared<FakeSound>();
+        ASSERT_TRUE(start(true));
+        next(begin() + 1);
+        const auto went = std::chrono::steady_clock::now();
+        sound->fail("the microphone went off");
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+        recording->end(EndedBy::Off, "in the background");
+        const bool together = std::chrono::steady_clock::now() - went < togetherWait;
+        const Outcome made = result();
+        ASSERT_TRUE(made) << made.error();
+        waitForRecordings(std::chrono::seconds{5});
+        if (!together) continue; // a busy machine: the camera went later than the recorder waits for it
+        EXPECT_EQ(made->ended, EndedBy::Off);
+        EXPECT_EQ(made->message, "in the background");
+        return;
+    }
+    FAIL() << "the machine is too busy";
 }
 
 TEST_F(RecorderTest, AFailureLeavesNoFile) {
@@ -352,18 +401,15 @@ TEST_F(RecorderTest, AFailureLeavesNoFile) {
         SCOPED_TRACE(expected);
         outcome.reset();
         encoders->with([&](FakeEncoders& e) {
-            e.got.clear();
             e.manner = {};
             e.manner.*how = "the disk is full";
             e.manner.cannotRescue = "it is"; // for one that got its pictures
         });
         ASSERT_TRUE(start(withSound));
-        for (int i = 0; i < 100 && recording->going(); ++i) {
-            sound->add(clock + i * pictureStep, soundBlock * 4, 7);
-            (void)picture(i * pictureStep);
-            std::this_thread::sleep_for(std::chrono::milliseconds{1});
-        }
-        recording->end(EndedBy::Stopped, {}); // of an encoder that fails at the end
+        // One that fails at the end has to be ended, with a picture.
+        const bool atTheEnd = how == &FakeEncoders::Manner::failsToFinish;
+        sendUntil([&] { return !recording->going() || (atTheEnd && pictures() > 0); }, true);
+        recording->end(EndedBy::Stopped, {});
         const Outcome made = result();
         ASSERT_FALSE(made);
         EXPECT_EQ(made.error(), expected);
@@ -422,7 +468,6 @@ TEST_F(RecorderTest, AFileThatIsNotWholeIsNotLeft) {
     for (const bool half : {true, false}) {
         SCOPED_TRACE(half);
         outcome.reset();
-        encoders->got.clear();
         encoders->manner = {.failsAtPicture = "the driver is gone", .failsAfter = 1, .rescuesHalf = half};
         if (!half) encoders->manner.cannotRescue = "the disk is full";
         ASSERT_TRUE(start(false));
@@ -467,10 +512,7 @@ TEST_F(RecorderTest, AGpuThatFailsAtOnceHandsOverToSoftware) {
 TEST_F(RecorderTest, WithoutSoftwareEitherItSaysBoth) {
     encoders->manner = {.failsAtPicture = "no", .gpu = true, .softwareFailsToOpen = "none here"};
     ASSERT_TRUE(start(false));
-    for (int i = 0; i < 100 && recording->going(); ++i) {
-        (void)picture(i * pictureStep);
-        std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
+    sendUntilItEnds();
     EXPECT_EQ(result().error(), "no; then, in software: none here");
     EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
 }
@@ -492,10 +534,7 @@ TEST_F(RecorderTest, ADiskThatGetsFullEndsItWithTheFile) {
 
     outcome.reset();
     ASSERT_TRUE(start(false, {.path = path("b.mp4")}));
-    for (int i = 0; i < 100 && recording->going(); ++i) {
-        (void)picture(i * pictureStep);
-        std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
+    sendUntilItEnds();
     EXPECT_EQ(result().error(), "the file can't be written: the disk is full");
     waitForRecordings(std::chrono::seconds{5});
     setFreeSpace({});
@@ -515,10 +554,7 @@ TEST_F(RecorderTest, AFileThatIsThereStaysWhenTheNewOneFails) {
 
 TEST_F(RecorderTest, AFolderThatIsNotThereIsAnError) {
     ASSERT_TRUE(start(false, {.path = path("no/a.mp4")}));
-    for (int i = 0; i < 100 && recording->going(); ++i) {
-        (void)picture(i * pictureStep);
-        std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
+    sendUntilItEnds();
     EXPECT_EQ(result().error(), "no such folder");
 }
 
