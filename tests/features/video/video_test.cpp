@@ -23,6 +23,7 @@ import imlui.resources.directory_mount;
 import imlui.resources.embedded_mount;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
+import imlui.test.exif;
 import imlui.test.fake_shader;
 import imlui.test.fake_video;
 import imlui.testing.headless_frame;
@@ -862,6 +863,7 @@ TEST_F(LuaVideoTest, GivesThePictureOnScreen) {
     const std::string bytes{std::istreambuf_iterator<char>{in}, {}};
     const DecodedImage file = decodeImage(std::as_bytes(std::span{bytes}));
     ASSERT_TRUE(file.ok()) << file.error;
+    EXPECT_FALSE(test::readExif(bytes)) << "a video's picture is no photo of now";
     ASSERT_EQ(file.width, 6);
     ASSERT_EQ(file.height, 8);
     for (std::size_t y = 0; y < 8; ++y)

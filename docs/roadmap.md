@@ -209,7 +209,9 @@ The steps, each landing alone with tests that need no hardware (a generated clip
 7. **Photos**: done on Windows, Linux, Android and the web ([changelog](changelog.md)): [`Camera`](elements.md#camera)'s
    `capture()`, the stream's picture as a [`Picture`](elements.md#a-picture-taken). *Decided* 2026-12-28: a photo is as shown,
    so mirrored if the preview is, and `capture { mirrored = false }` is what the camera saw; it is as large as the
-   stream. Not tried: a real phone, a browser's real camera. Left:
+   stream. Its file says when it was taken (EXIF) and nothing of the camera, the app or the place; the date was read
+   back by Windows (WIC, Explorer), by Android's gallery (API 29 and 36 emulators) and in Chrome's download. Not tried:
+   a real phone, a browser's real camera, a Linux desktop's gallery with that date. Left:
    - **Photos in the sensor's full resolution on Android** (12 megapixels and more, where the stream has one or two), to
      be looked at after recording (step 9): a second `AImageReader` for JPEGs in the capture session and a still capture
      request, with the turn in the file's EXIF or done by imlui.
