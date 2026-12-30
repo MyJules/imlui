@@ -360,21 +360,25 @@ TEST_F(GalleryScriptTest, ABadArgumentRaisesAtTheCaller) {
 
 TEST_F(GalleryScriptTest, AUiTestsGalleryIsAFolderOfItsOwn) {
     inject();
-    run(std::format("clip = '{}'", file("clip.mp4", "moving")));
+    run(std::format("clip = '{}'; stays = '{}'", file("clip.mp4", "moving"), file("stays.mp4", "copied")));
     wait("saveToGallery(picture, { name = 'cat', album = 'Pets' })");
     wait("saveToGallery(picture, { name = 'cat', album = 'Pets' })");
     wait("saveToGallery(clip, { name = 'clip', move = true })");
+    run("moved = waited.value.path");
+    wait("saveToGallery(stays, { name = 'stays' })");
     run(R"(
         local saved = native.savedToGallery()
-        assert(#saved == 3)
+        assert(#saved == 4)
         assert(saved[1].name == "cat.jpg" and saved[1].album == "Pets" and saved[1].size == 10)
         assert(saved[2].name == "cat (2).jpg")
-        assert(saved[3].path == waited.value.path and saved[3].size == 6)
+        assert(saved[3].path == moved and saved[3].size == 6)
     )");
     EXPECT_FALSE(fs::exists(gallery()));
-    EXPECT_TRUE(fs::exists(m_temp.path() / "clip.mp4")) << "nothing is moved";
-    EXPECT_EQ(everythingIn(injectedFolder()), (Names{"Pictures", "Pictures/Pets", "Pictures/Pets/cat (2).jpg",
-                                                     "Pictures/Pets/cat.jpg", "Videos", "Videos/clip.mp4"}));
+    EXPECT_FALSE(fs::exists(m_temp.path() / "clip.mp4")) << "moved, as to the user's";
+    EXPECT_EQ(everythingIn(injectedFolder()),
+              (Names{"Pictures", "Pictures/Pets", "Pictures/Pets/cat (2).jpg", "Pictures/Pets/cat.jpg", "Videos",
+                     "Videos/clip.mp4", "Videos/stays.mp4"}));
+    EXPECT_TRUE(fs::exists(m_temp.path() / "stays.mp4"));
     for (const SavedItem& item : injectedItems())
         EXPECT_EQ(fs::file_size(fromUtf8(item.item.path)), item.size) << item.item.path;
     EXPECT_EQ(contents(injectedFolder() / "Videos/clip.mp4"), "moving");
