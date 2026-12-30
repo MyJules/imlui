@@ -438,7 +438,8 @@ imlui_add_feature_tests(imlui_feature_recording_tests FEATURE recording SKINS ma
                         SOURCES features/recording/recorder_test.cpp features/recording/codec_input_test.cpp
                                 features/recording/whole_mp4_test.cpp features/recording/platform_encoder_test.cpp
                                 features/recording/without_microphone_test.cpp
-                        LINKS imlui_test_support imlui_testing_camera)
+                                features/recording/recording_trouble_test.cpp
+                        LINKS imlui_test_support imlui_testing_camera imlui_testing_recording)
 target_sources(imlui_feature_recording_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                      FILES features/camera/camera_pictures.cppm
                                                            features/recording/recorder_fakes.cppm
@@ -912,7 +913,7 @@ endif()
 # imlui_add_ui_tests (label `uitest`), and a runner whose tests fail on purpose.
 add_subdirectory(ui_app)
 
-# Made-up cameras and microphones in an app's UI tests (devices_app/CMakeLists.txt).
+# Made-up cameras and microphones, and recordings that fail, in an app's UI tests (devices_app/CMakeLists.txt).
 add_subdirectory(devices_app)
 
 # The fuzz targets and their corpus replay tests (fuzz/CMakeLists.txt, label `fuzz`).

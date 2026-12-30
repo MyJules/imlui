@@ -149,15 +149,15 @@ imlui_set_skins(consumer_no_skins none)
 
 # The app's own C++ on a camera's pictures: modules of a feature's that an app imports, in a library of its own
 # (meter.cppm), which links the feature and imlui, and in a program (frames_check.cpp), which names the feature and has
-# imlui through the library. And the made-up cameras for an app's tests.
+# imlui through the library. And the made-up cameras and the recordings that fail, for an app's tests.
 add_library(consumer_meter STATIC)
 target_sources(consumer_meter PUBLIC FILE_SET CXX_MODULES FILES meter.cppm)
 target_link_libraries(consumer_meter PUBLIC imlui::imlui imlui::feature_camera)
 imlui_set_warnings(consumer_meter)
 add_executable(consumer_frames frames_check.cpp)
-target_link_libraries(consumer_frames PRIVATE consumer_meter imlui::testing_camera)
+target_link_libraries(consumer_frames PRIVATE consumer_meter imlui::testing_camera imlui::testing_recording)
 imlui_set_skins(consumer_frames material)
-imlui_set_features(consumer_frames camera)
+imlui_set_features(consumer_frames camera recording)
 imlui_set_warnings(consumer_frames)
 
 # imlui's skin test kit on the app's skin: every check, as a GoogleTest program (imlui::testing, imlui's GoogleTest),

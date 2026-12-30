@@ -1,12 +1,14 @@
 // An app's own C++ that looks at a camera's pictures (docs/extending.md): the camera feature's public modules, imported
 // from imlui as it was added, by a library of the app's (meter.cppm) and by the program, a listener as a property for
-// Lua, and one picture through it. No camera is opened; one is made up, as the app's tests do. Exits with 0 when the picture came as it should. tests/package/run.cmake runs it.
+// Lua, and one picture through it. No camera is opened; one is made up, as the app's tests do, with recordings that
+// would fail. Exits with 0 when the picture came as it should. tests/package/run.cmake runs it.
 import std;
 import consumer.meter;
 import imlui;
 import imlui.features.camera.frame_receiver;
 import imlui.features.video.frame;
 import imlui.testing.made_up_cameras;
+import imlui.testing.recording_trouble;
 
 int main(int argc, char** argv) {
     // imlui's own files come with the library (its CMake target links imlui::imlui besides the feature).
@@ -17,6 +19,9 @@ int main(int argc, char** argv) {
     cameras.plug({.id = "desk", .facing = facing});
     const std::optional<imlui::testing::PicturePoint> focus = cameras.controls("desk").focus;
     if (cameras.isOn("desk") || focus) return 2;
+    imlui::testing::RecordingTrouble trouble;
+    trouble.setEncoderBroken(true);
+    trouble.setDiskFull(true);
 
     consumer::Meter meter;
     imlui::TypeRegistry types;

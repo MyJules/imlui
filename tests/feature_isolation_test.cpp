@@ -23,13 +23,15 @@ std::string importedFeature(const std::string& line) {
     return name == "linked" || name == "looks" ? std::string{} : name;
 }
 
-/// The made-up cameras and microphones for tests: each in a target of its own (imlui_testing_camera,
-/// imlui_testing_microphone), which brings the feature, not in imlui_testing.
+/// The made-up cameras and microphones for tests, and recordings that fail: each in a target of its own
+/// (imlui_testing_camera, imlui_testing_microphone, imlui_testing_recording), which brings the feature, not in
+/// imlui_testing.
 const std::map<std::string, std::string, std::less<>> testSupportOf{
     {"testing/imlui/testing/fake_camera.cppm", "camera"},
     {"testing/imlui/testing/made_up_cameras.cppm", "camera"},
     {"testing/imlui/testing/fake_microphone.cppm", "microphone"},
     {"testing/imlui/testing/made_up_microphones.cppm", "microphone"},
+    {"testing/imlui/testing/recording_trouble.cppm", "recording"},
 };
 
 /// The feature whose folder `relative` (to src/, '/' separators) is in, or whose tests it is for, or "".

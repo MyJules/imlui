@@ -1,5 +1,14 @@
--- An app with a camera and a microphone (tests/devices_app/CMakeLists.txt).
-local settings = state { torch = false }
+-- An app with a camera and a microphone, which records (tests/devices_app/CMakeLists.txt).
+ui.app { app = "Devices" }
+
+local settings = state { torch = false, clip = "" }
+
+local function saved(video)
+    settings.clip = ("%s %s"):format(video.ended, video.message)
+end
+local function notSaved(problem)
+    settings.clip = "not saved: " .. tostring(problem)
+end
 
 return ApplicationWindow {
     title = "Devices",
@@ -10,4 +19,11 @@ return ApplicationWindow {
              onCheckedChanged = function(_, on) settings.torch = on end },
     Microphone { id = "microphone" },
     Text { text = function() return camera.status .. ", " .. microphone.status end },
+    Button { id = "record", text = function() return camera.recording and "Stop" or "Record" end,
+             onClicked = function()
+                 if camera.recording then return camera:stopRecording() end
+                 settings.clip = ""
+                 camera:record(ui.storage.folder() .. "/clip.mp4", { microphone = "default" }):next(saved, notSaved)
+             end },
+    Text { id = "clip", text = function() return settings.clip end },
 }
