@@ -41,7 +41,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 137 UI tests.;[  PASSED  ] 137 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 142 UI tests.;[  PASSED  ] 142 tests." "-DNOT_LINES=FAILED"
                  "-DERR_LINES=watch mode: setUp mounted late:/ <- directory"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set(failing_lines
@@ -57,7 +57,10 @@ set(failing_lines
     "no element matches { text = \"Nope\", type = \"Button\" }"
     "[  FAILED  ] held_input_test.lua::fails with a finger and a drop held"
     "[       OK ] held_input_test.lua::starts with nothing held"
-    "[  FAILED  ] 11 tests, listed below:")
+    "the onQuit callback failed"
+    "[  FAILED  ] quit_test.lua::an onQuit callback raises"
+    "t:quit: the app has quit in this test already (an app quits once)"
+    "[  FAILED  ] 13 tests, listed below:")
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
                  -DEXPECT=1 "-DLINES=${failing_lines}"
@@ -79,7 +82,7 @@ set_tests_properties(ui_tests.watch_viewports PROPERTIES ENVIRONMENT IMLUI_UI_AP
 # app's frames the elements weren't on screen, and a test that breaks the app on its way out passed.)
 add_test(NAME ui_tests.watch_minimized
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[  PASSED  ] 137 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 142 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 add_test(NAME ui_tests.watch_failing_minimized
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
@@ -127,7 +130,15 @@ add_test(NAME ui_tests.watch_long_wait
                  "-DARGS=--watch;--slow;0;--no-pause;--max-wait;0;--filter;long_wait_test.lua"
                  -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
-set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_viewports ui_tests.watch_platform
+# t:quit in the window: the Engine's own end of the app, for each test's, and not once more for the last test's when the
+# loop ends.
+add_test(NAME ui_tests.watch_quit
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests>
+                 "-DARGS=--watch;--slow;0;--no-pause;--filter;quit_test.lua"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 5 tests." "-DNOT_LINES=FAILED"
+                 "-DERR_LINES=onQuit: run 1" "-DNOT_ERR_LINES=onQuit: run 2"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_quit ui_tests.watch_viewports ui_tests.watch_platform
                      ui_tests.watch_language ui_tests.watch_minimized ui_tests.watch_failing_minimized
                      PROPERTIES LABELS "gl;uitest" TIMEOUT 300 RUN_SERIAL ON)
 set_tests_properties(ui_tests.watch_long_wait PROPERTIES LABELS "gl;uitest" TIMEOUT 60 RUN_SERIAL ON)

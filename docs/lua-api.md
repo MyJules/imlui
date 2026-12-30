@@ -471,7 +471,8 @@ Switch { checked = bind(settings, "dark") }
   [`onQuit`](#onquitfn---stop) callbacks), when it goes to the [background](#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop)
   (after the `onBackground` callbacks) and before a hot reload. Nothing is written when the text it would write is
   the same as the file's: setting a value it has, or changing one and back, writes nothing. Writes are
-  [atomic](#storage). A write that fails is logged, the app goes on, and the next change tries again.
+  [atomic](#storage). A write that fails is logged, the app goes on, and the next change tries again. In a UI test,
+  [`t:quit()`](ui-tests.md#what-an-app-saves-when-it-quits) saves as quitting does.
 - **Only top-level writes start the delay**, as only they call watchers: `table.insert(settings.tabs, x)` is saved at
   quit, in the background, or with the next write of a key. Write a new table (`settings.tabs = newTabs`) to have it
   saved at once.
@@ -1898,7 +1899,8 @@ end)
 
 A [`savedState`](#savedstatefile-defaults---proxy) saves itself after these callbacks, with what they changed, and
 [`ApplicationWindow { persist = true }`](elements.md#applicationwindow) saves the window's size, maximized, fullscreen
-and zoom: neither needs an `onQuit`.
+and zoom: neither needs an `onQuit`. A UI test checks what an app saves here with
+[`t:quit()`](ui-tests.md#what-an-app-saves-when-it-quits).
 
 The callbacks run in the order they were added; one that raises an error is reported and the others still run. Not
 on a hot reload (the app goes on), and not when the process is killed or crashes. On a phone, save in

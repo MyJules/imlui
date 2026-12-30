@@ -13,6 +13,8 @@
 //    Lua pool's free chunks given back. Logged with what it freed.
 //  * Terminating: saveNow(). The Engine also runs the onQuit callbacks then (the loop may not get to its end).
 //
+// And the script's part of the app's end, runQuitHooks(), for the Engine's end of the loop and the UI tests' t:quit().
+//
 // Main thread only, between frames.
 export module imlui.app.lifecycle;
 
@@ -51,6 +53,11 @@ struct MemoryRelease {
 /// The app's part of `event` (see the module comment): the hooks, the saves, the trims. `state` as for
 /// runLifecycleHooks (null: no script).
 void handleLifecycle(lua::State* state, Lifecycle event);
+
+/// The script's part of the app's end (`ui.__quit`): its onQuit callbacks in the order they were added, then the
+/// savedStates written. A callback that raises an error is reported; the others still run. `state` as for
+/// runLifecycleHooks (null: nothing). Runs them each time it is called: once per app is the caller's part.
+void runQuitHooks(lua::State* state);
 
 } // namespace imlui
 
@@ -130,6 +137,17 @@ void runLifecycleHooks(lua::State* state, Lifecycle event) {
     }
     lua::pushstring(state, lifecycleName(event));
     luaui::safeCall(state, 1, 0);
+}
+
+void runQuitHooks(lua::State* state) {
+    if (!state) return;
+    lua::StackGuard guard{state};
+    constexpr std::string_view quit = R"(local quit = require("imlui").__quit; if quit then quit() end)";
+    if (lua::loadbuffer(state, quit, "=imlui.quit") != lua::ok) {
+        luaui::reportError(std::string{lua::tostring(state, -1)});
+        return;
+    }
+    luaui::safeCall(state, 0, 0);
 }
 
 void handleLifecycle(lua::State* state, Lifecycle event) {

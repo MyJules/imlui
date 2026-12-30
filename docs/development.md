@@ -490,7 +490,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 `smoke.device_lost.opengl`, `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the
 UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_minimized`,
 `ui_tests.watch_failing_minimized`, `ui_tests.watch_viewports`,
-`ui_tests.watch_platform`, `ui_tests.watch_long_wait`, labelled `uitest` too), `window_icon_test.cpp`,
+`ui_tests.watch_platform`, `ui_tests.watch_long_wait`, `ui_tests.watch_quit`, labelled `uitest` too), `window_icon_test.cpp`,
 `window_fullscreen_test.cpp`, `window_recovery_test.cpp`, `window_vsync_test.cpp`, `gpu_texture_uploads_test.cpp`, `features/video/shader_test.cpp` and the package tests that run
 the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're labelled `gl`. Without a
 desktop session or a GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test
@@ -2612,7 +2612,10 @@ root, puts the overlay in `ui.__overlays`, starts the test and takes its first s
 first frame, as the headless runner steps it before its first `renderFrame`), steps it from `ui.onFrame` after, sets
 `uitest.holdActions` so each action stops at a step `"action"` before its input, and reloads (`ui.native.reload()`)
 for the next test or quits after the last. The step protocol is unchanged otherwise, and headless never sees
-`"action"`. An `"idle"` step (`t:wait`) longer than `--max-wait` sleeps that long (`ui.requestFrame` at the skip
+`"action"`. A `"quit"` step (`t:quit`) is the app's end: headless the runner calls `runQuitHooks` (`imlui.app.lifecycle`,
+`ui.__quit`), which `Engine::runQuitCallbacks` runs when the loop ends; watched, the session posts
+`Engine::runQuitCallbacks` itself, so it runs between frames and not again when the run ends (once per loaded script: a
+reload lets the next test's run). An `"idle"` step (`t:wait`) longer than `--max-wait` sleeps that long (`ui.requestFrame` at the skip
 time), then calls the session's `skipAhead(seconds)` with the rest, which moves the app clock forward for good
 (`imlui::advanceClock`, `imlui.runtime.clock`: an offset `clockTime()` adds, 0 and free unless a watched run skips),
 and requests a frame: the Engine's loop runs the C++ main timers now due, and that frame's `ui.__tick` the Lua timers,

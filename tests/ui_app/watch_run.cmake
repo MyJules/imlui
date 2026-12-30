@@ -1,6 +1,6 @@
 # ui_tests.watch and ui_tests.watch_failing (label `gl`: they open a window): runs EXE with ARGS (a ;-list) in the
 # watch mode and checks its exit code is EXPECT, that every line of LINES (a ;-list) is in its output, that none of
-# NOT_LINES is, and that every line of ERR_LINES is in its log (stderr).
+# NOT_LINES is, that every line of ERR_LINES is in its log (stderr), and that none of NOT_ERR_LINES is.
 execute_process(COMMAND ${EXE} ${ARGS} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE result TIMEOUT 240)
 string(REPLACE "\r" "" out "${out}")
 if(NOT result STREQUAL EXPECT)
@@ -25,5 +25,11 @@ foreach(line IN LISTS ERR_LINES)
   ${line}
 in
 ${err}")
+    endif()
+endforeach()
+foreach(line IN LISTS NOT_ERR_LINES)
+    string(FIND "${err}" "${line}" at)
+    if(NOT at EQUAL -1)
+        message(FATAL_ERROR "didn't expect the log line\n  ${line}\nin\n${err}")
     endif()
 endforeach()

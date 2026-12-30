@@ -186,6 +186,11 @@ function T:text(target) end
 ---@return string[]
 function T:expectError(text, fn) end
 
+---What the app does when it quits: runs its `onQuit` callbacks in order, then writes every `savedState`. The window and
+---the app's state stay, so the test goes on: read what was saved with `ui.storage`. An error in a callback fails the
+---test (`t:expectError` expects one), and so does a second call in the same test: an app quits once.
+function T:quit() end
+
 ---Resizes the window to `width` x `height` dp and renders until the app shows that size, laid out: the headless
 ---display, or in watch mode the real window. Fails when the window can't get that size (larger than the screen in
 ---watch mode). Watched in the terminal, the app alone gets it: what doesn't fit in the terminal isn't seen.
