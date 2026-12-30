@@ -4557,7 +4557,8 @@ linked" error.
     mirrored and zoomed if it is to be, into a queue of six, and goes on; a frame that finds it full is left out. The recording's
     thread takes them from there, reads the microphone's blocks and gives both to the `Encoder`, which may take as long as
     it likes. The clock is the steady one: a `CaptureClock` of the recording's own puts the camera's times on it, and
-    sound has its own already. The first picture after `open()` is 0. Sound is one unbroken track: a gap of more than
+    sound has its own already. The first picture after `open()` is 0, and one that comes
+    less than a millisecond after the one before, or not after it at all, is left out. Sound is one unbroken track: a gap of more than
     50 ms is silence, a drift of a sound card's clock is a sample more or less in a block, and it is never more than half
     a second away from the pictures, so that an encoder that holds one stream back for the other isn't stuck.
   - *A stream that records itself* (a browser's, whose frames never are in C++): its `Stream` has `cannotRecord()` and

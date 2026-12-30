@@ -334,14 +334,15 @@ void RecorderState::soundLost(const std::string& why) {
 }
 
 std::expected<void, std::string> RecorderState::write(video::StoredFrame picture) {
-    if (!m_start) {
+    const bool first = !m_start;
+    if (first) {
         m_start = picture.time;
         if (m_channels > 0) m_track.emplace(picture.time, m_channels);
         for (const audio::SoundBlock& block : m_early)
             m_track->add(block, m_samples);
     }
     const double time = picture.time - *m_start;
-    if (time > 0 && time < m_last + leastStep) return {};
+    if (!first && time < m_last + leastStep) return {};
     picture.time = time;
     m_step = time - m_last;
     m_last = time;

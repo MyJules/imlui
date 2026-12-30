@@ -116,12 +116,10 @@ protected:
     [[nodiscard]] std::size_t pictures() const { return encoders->last().times.size(); }
     /// The first picture that is recorded, at `time`, which this returns. The encoder has it alone then, and no other
     /// waits. Those that come before the encoder is open are left out, and nobody says when it is: so there are many,
-    /// all of one moment, of which a recording has one (it leaves out what comes within a millisecond of the one
-    /// before), however many of them it took.
+    /// all of the same time, of which a recording has one, however many of them it took.
     double begin(double time = 0) {
         encoders->with([](FakeEncoders& e) { e.manner.held = true; });
-        double at = time;
-        const auto another = [&] { EXPECT_TRUE(picture(at += 1e-10)); };
+        const auto another = [&] { EXPECT_TRUE(picture(time)); };
         EXPECT_TRUE(until([&] {
             if (pictures() > 0) return true;
             another();
@@ -217,6 +215,24 @@ TEST_F(RecorderTest, PicturesKeepTheirTimesFromTheFirstOne) {
     EXPECT_EQ(text(path()), "pictures finished");
     EXPECT_EQ(made->size, 17);
     EXPECT_EQ(text(path() + ".partial"), "none");
+}
+
+TEST_F(RecorderTest, APictureOfTheFirstOnesTimeOrBeforeItIsLeftOut) {
+    ASSERT_TRUE(start(true));
+    sound->add(clock + 1, soundBlock * 20, 7); // 0.2 seconds
+    const double first = begin(1);
+    EXPECT_TRUE(picture(first, 150));
+    EXPECT_TRUE(picture(first - 0.5, 160)); // a camera whose clock goes back
+    EXPECT_TRUE(picture(first + 0.0005, 170));
+    next(first + pictureStep, 180);
+    recording->end(EndedBy::Stopped, {});
+    ASSERT_TRUE(result());
+    const FakeEncoders::Got got = encoders->last();
+    EXPECT_EQ(got.grays, (std::vector{100, 180}));
+    ASSERT_EQ(got.times.size(), 2u);
+    EXPECT_EQ(got.times[0], 0);
+    EXPECT_NEAR(got.times[1], pictureStep, 1e-6);
+    EXPECT_EQ(got.sound, std::vector<std::int16_t>(soundBlock * 20, 7));
 }
 
 TEST_F(RecorderTest, AClickIsHeardAsItIsSeen) {
@@ -507,6 +523,26 @@ TEST_F(RecorderTest, AGpuThatFailsAtOnceHandsOverToSoftware) {
     // From its first picture at 0.12 to 0.2 the sound the first one had too.
     EXPECT_EQ(std::ranges::count(got.sound, 7), std::llround((0.2 - 3 * pictureStep) * 48000));
     EXPECT_EQ(got.sound.front(), 7);
+}
+
+/// The file's first picture is another then, and what waits may be of its time.
+TEST_F(RecorderTest, TheFileBegunAnewHasOnePictureOfAMomentToo) {
+    encoders->manner = {.failsAtPicture = "no", .failsAfter = 1, .gpu = true, .softwareWorks = true};
+    ASSERT_TRUE(start(false));
+    const double first = begin();
+    encoders->with([](FakeEncoders& e) { e.manner.stuck = true; });
+    EXPECT_TRUE(picture(first + pictureStep)); // it fails with this one, once the others wait
+    EXPECT_TRUE(picture(first + 2 * pictureStep, 150));
+    EXPECT_TRUE(picture(first + 2 * pictureStep, 160));
+    EXPECT_TRUE(picture(first + pictureStep, 170));
+    encoders->with([](FakeEncoders& e) { e.manner.stuck = false; });
+    ASSERT_TRUE(until([&] { return encoders->with([](FakeEncoders& e) { return e.got.size(); }) == 2; }));
+    EXPECT_TRUE(picture(first + 3 * pictureStep, 180));
+    recording->end(EndedBy::Stopped, {});
+    const Outcome made = result();
+    ASSERT_TRUE(made) << made.error();
+    EXPECT_EQ(encoders->last().grays, (std::vector{150, 180}));
+    EXPECT_NEAR(made->duration, 2 * pictureStep, 1e-6);
 }
 
 TEST_F(RecorderTest, WithoutSoftwareEitherItSaysBoth) {
