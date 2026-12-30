@@ -3730,7 +3730,7 @@ has; a browser tells none, and may cut or scale a picture to the size asked for.
 pictures than they say.
 
 **Several `Camera`s show one camera at once**, the same picture, each with its own size, `fillMode`, `mirrored` and `zoom`. The one
-that has shown it longest decides on `resolution`, `frameRate` and `exposure`. The light is on while one of them wants it, and the last
+that has shown it longest decides on `resolution`, `frameRate`, `photoResolution` and `exposure`. The light is on while one of them wants it, and the last
 `focusAt` counts.
 
 **Mirrored**, as people know themselves, unless the camera is known to look away from the user.
@@ -3811,9 +3811,10 @@ Column {
   goes off again, about a second in all, in which the preview is lit too. `"auto"` does so where the camera says that it is too
   dark, which only Android's do; `"off"` is the way without it. A camera without a light takes the photo at once.
 - **It is as large as the stream**, `videoWidth` x `videoHeight`: about 1280 x 720 by itself, however many
-  megapixels the camera has for its own app. An app that wants large photos sets `resolution` high, `{ width = 1920, height =
-  1080 }` or the last of the camera's `formats`. That is the preview's too, which then takes more memory and
+  megapixels the camera has for its own app. It is there at once, being the picture shown. A larger `resolution`, `{ width = 1920, height =
+  1080 }` or the last of the camera's `formats`, makes both larger: the preview then takes more memory and
   power, and may come at fewer pictures a second.
+- **[`photoResolution = "full"`](#photos-in-the-cameras-own-size)** has an Android camera take a photo of its own instead, of many megapixels and with its real flash.
 - **It fails unless `status` is `"running"`**, with a message that says why: the camera is off, the user is being asked,
   there is none, another app has it, no picture has come yet. As the camera is on only while the element is seen, an app that
   wants a photo shows a `Camera`, as small as it likes, and takes the photo once it runs:
@@ -3906,6 +3907,7 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `active` | bool | `true` | Whether it may turn the camera on. |
 | `resolution` | `"auto"` or `{ width, height }` | `"auto"` | The size to ask for, in pixels: `{ width = 1920, height = 1080 }`. |
 | `frameRate` | `"auto"` or number | `"auto"` | The pictures a second to ask for. |
+| `photoResolution` | `"stream"`, `"full"` | `"stream"` | How large `capture()`'s photos are: as the picture shown, or [the camera's own](#photos-in-the-cameras-own-size). |
 | `mirrored` | `"auto"` or bool | `"auto"` | Left and right swapped. `"auto"`: unless the camera is known to look away from the user. Anything else is reported, as a wrong name is. |
 | `fillMode` | `"fit"`, `"stretch"`, `"crop"`, `"tile"` | `"fit"` | As [`Image`](#image)'s. |
 | `zoom` | number | `1` | How many times larger things are, from `minZoom` to `maxZoom`. |
@@ -3934,6 +3936,34 @@ Afterwards it keeps its size, off or on. With only `width` or `height` set the o
 | `onError(self, message)` | `status` became `"denied"`, `"missing"`, `"busy"` or `"error"`. Without a handler an `"error"` is a script error, as the script's or the system's fault; the others, which every app meets, are a line in the log. |
 | `onZoomChanged(self, zoom)` | `zoom` was beyond what the camera can, and is the nearest now. |
 | `onExposureChanged(self, exposure)` | The same of `exposure`. |
+
+#### Photos in the camera's own size
+
+A phone's camera has a sensor of 12 megapixels and more, of which the preview shows one or two. With `photoResolution = "full"`
+`capture()` has the camera take a photo of its own, beside the preview, with what the phone does to make one better:
+
+```lua
+local camera = Camera { "back", photoResolution = "full", width = "fill", height = "fill" }
+-- ...
+local photo = await(camera:capture { flash = "auto" }) -- 4000 x 2250 of a 4000 x 3000 sensor
+```
+
+- **It shows what the preview shows**: the stream's proportions (a sensor of 4:3 with a stream of 16:9 gives its middle), zoomed, turned
+  and mirrored as `capture()`'s other photos. For all of the sensor ask for a stream of its proportions, `resolution = { width =
+  1440, height = 1080 }`.
+- **It comes later**: the camera takes it after it was asked to, then it is decoded, often most of a second in all. It is of that moment, not of the
+  one shown when `capture()` was called. The preview goes on.
+- **`flash`** is the camera's real one, short and brighter than its light: `"on"` measures with it first, which makes it about
+  a second longer; `"auto"` fires it where the camera says that it is too dark. With `torch` on the photo has that light instead.
+- **It takes memory**: a `Picture` is 4 bytes a pixel, 48 MB for 12 megapixels, and twice that while it is made. A photo is at most
+  25 megapixels, 100 MB; a sensor with more has smaller ones too. Let go of a `Picture` that was saved (`last.photo = nil`), and show the file
+  [as small as it is seen](#image).
+- **While it records** too: the recording goes on, and the flash is in it.
+- **Set it before**: a change turns the camera off and on again, a second without a picture, and ends a recording (`"changed"`). It isn't the default as the
+  camera then keeps a second, large picture ready, which takes memory and may cost a phone some of its preview's rate.
+- **Android alone.** A camera without a photo larger than the stream, or one that can't have both at once, takes the picture shown, as
+  everywhere else: on Windows, on Linux and in a browser the prop changes nothing. The `Picture`'s `width` and `height` say what it became.
+- **It fails** as any other, and also when the camera gives no photo within 10 seconds or goes off meanwhile.
 
 #### Recording in a browser
 

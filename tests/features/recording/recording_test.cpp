@@ -578,6 +578,20 @@ TEST_F(RecordingTest, ACamerasExposureIsInTheRecording) {
     cameras->with("a", [](const FakeCamera& c) { EXPECT_EQ(c.opened, 1); });
 }
 
+TEST_F(RecordingTest, APhotoInFullIsTakenMeanwhile) {
+    FakeCamera camera = recorded("a");
+    camera.still = {.width = 320, .height = 240};
+    cameras->plug(std::move(camera));
+    show("photoResolution = 'full'");
+    recordSome();
+    run("photo = nil; c:capture():next(function(p) photo = p end)");
+    ASSERT_TRUE(until("photo"));
+    check("photo.width == 320 and c.recording");
+    run("c:stopRecording(); photo = nil");
+    expectEnded("stopped", "");
+    cameras->with("a", [](const FakeCamera& c) { EXPECT_EQ(c.opened, 1); });
+}
+
 TEST_F(RecordingTest, TwoElementsRecordOneCamera) {
     show();
     run("other = Camera { width = 160, mirrored = true }; root = Column { c, other }");

@@ -69,6 +69,8 @@ public:
     [[nodiscard]] video::MovingPicture present(int maxTextureSize);
     /// Stream::capture().
     [[nodiscard]] std::expected<video::ShownPicture, std::string> capture() const;
+    /// Stream::takeStill(), for a camera with Abilities::stills.
+    void takeStill(bool flash, StillTaken taken);
     /// How far this use zooms, within zoomLimits(), whether it wants the camera's light, and how much brighter its
     /// pictures (EV, as far as the camera can). Of several uses the camera itself zooms as far as the one that sees the
     /// most; its light is on while one wants it; the one that has used it longest says how bright.
@@ -187,7 +189,9 @@ void SharedCamera::identify() {
 }
 
 bool SharedCamera::differ(const Wish& a, const Wish& b) const {
-    if (device.formats.empty()) return a != b;
+    if (device.stills && a.stills != b.stills) return true;
+    if (device.formats.empty())
+        return std::tie(a.width, a.height, a.frameRate) != std::tie(b.width, b.height, b.frameRate);
     return chooseFormat(device.formats, a) != chooseFormat(device.formats, b);
 }
 
@@ -299,6 +303,10 @@ video::MovingPicture CameraUse::present(int maxTextureSize) {
 std::expected<video::ShownPicture, std::string> CameraUse::capture() const {
     if (!m_camera->stream) return std::unexpected{std::string{video::noPictureYet}};
     return m_camera->stream->capture();
+}
+
+void CameraUse::takeStill(bool flash, StillTaken taken) {
+    if (m_camera->stream) m_camera->stream->takeStill(flash, std::move(taken));
 }
 
 ZoomLimits zoomLimits(const Abilities& abilities) {

@@ -201,6 +201,53 @@ TEST(PhoneCamera, FocusesOnTheSensorsPartOfThePicture) {
     EXPECT_EQ(focusArea(whole, 0, 0, {}), whole);
 }
 
+TEST(PhoneCamera, TakesThePhotosThatHaveMostOfWhatTheStreamShows) {
+    const std::vector<PhoneSize> sizes{{4000, 3000}, {4000, 2250}, {3000, 3000}, {1920, 1080}, {640, 480}};
+    const auto chosen = [](std::span<const PhoneSize> from, int width, int height) {
+        const auto size = stillSize(from, width, height);
+        return size ? std::pair{size->width, size->height} : std::pair{0, 0};
+    };
+    EXPECT_EQ(chosen(sizes, 1440, 1080), (std::pair{4000, 3000}));
+    EXPECT_EQ(chosen(sizes, 1080, 1080), (std::pair{4000, 3000}));
+    // As much of it as the 4:3 one has, which was the first.
+    EXPECT_EQ(chosen(std::span{sizes}.subspan(1), 1280, 720), (std::pair{4000, 2250}));
+    // Nothing larger, no sizes, no stream.
+    EXPECT_EQ(chosen(std::span{sizes}.last(1), 640, 480), (std::pair{0, 0}));
+    EXPECT_EQ(chosen({}, 640, 480), (std::pair{0, 0}));
+    EXPECT_EQ(chosen(sizes, 0, 0), (std::pair{0, 0}));
+    // 50 million pixels would take 200 MB.
+    const std::vector<PhoneSize> many{{8160, 6120}, {4080, 3060}};
+    EXPECT_EQ(chosen(many, 1280, 720), (std::pair{4080, 3060}));
+}
+
+TEST(PhoneCamera, KnowsWhenAFlashIsWorkedOut) {
+    FlashWatch watch;
+    watch.picture(Metering::Settled, 1.0);
+    EXPECT_FALSE(watch.ready()); // nobody asked
+    watch.begin(2.0);
+    for (const auto& [metering, time] : std::initializer_list<std::pair<Metering, double>>{
+             {Metering::TooDark, 2.0}, {Metering::Flashing, 2.1}, {Metering::Flashing, 2.9}}) {
+        watch.picture(metering, time);
+        EXPECT_FALSE(watch.ready());
+    }
+    watch.picture(Metering::Settled, 2.95);
+    EXPECT_TRUE(watch.ready());
+    // A device that doesn't say that it does.
+    watch.begin(3.0);
+    EXPECT_FALSE(watch.ready());
+    watch.picture(Metering::Settled, 3.1);
+    EXPECT_FALSE(watch.ready());
+    watch.picture(Metering::Unknown, 3.6);
+    EXPECT_TRUE(watch.ready());
+    // One that never ends.
+    watch.begin(4.0);
+    watch.picture(Metering::Flashing, 4.1);
+    watch.picture(Metering::Flashing, 6.9);
+    EXPECT_FALSE(watch.ready());
+    watch.picture(Metering::Flashing, 7.1);
+    EXPECT_TRUE(watch.ready());
+}
+
 TEST(PhoneCamera, KnowsWhenALightIsSettled) {
     LightWatch watch;
     EXPECT_FALSE(watch.exposure().dark || watch.exposure().lit);

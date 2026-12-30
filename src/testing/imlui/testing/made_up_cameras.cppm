@@ -31,6 +31,14 @@ struct MadeUpFormat {
     bool operator==(const MadeUpFormat&) const = default;
 };
 
+/// The size of a photo.
+struct MadeUpSize {
+    int width = 0;
+    int height = 0;
+
+    bool operator==(const MadeUpSize&) const = default;
+};
+
 /// A camera to plug in, with the words of the Camera element for what it can do.
 struct MadeUpCamera {
     std::string id{};
@@ -44,6 +52,8 @@ struct MadeUpCamera {
     bool canMeter = false;
     double minExposure = 0; ///< EV; both 0: its pictures can't be made brighter or darker
     double maxExposure = 0;
+    /// The size of the photos it takes itself, for `photoResolution = "full"`; none: it takes none.
+    std::optional<MadeUpSize> photoSize{};
 
     bool operator==(const MadeUpCamera&) const = default;
 };
@@ -55,6 +65,8 @@ struct MadeUpCameraControls {
     /// Where it focuses and measures the light, from the picture's top left (0, 0) to its bottom right (1, 1).
     std::optional<PicturePoint> focus{};
     double exposure = 0; ///< EV
+    int photos = 0;      ///< it took itself since it was plugged in
+    int flashes = 0;     ///< of those, with its flash
 
     bool operator==(const MadeUpCameraControls&) const = default;
 };
@@ -95,15 +107,28 @@ struct imlui::LuaFields<imlui::testing::MadeUpFormat> {
 };
 
 template <>
+struct imlui::LuaFields<imlui::testing::MadeUpSize> {
+    using T = imlui::testing::MadeUpSize;
+    static constexpr std::string_view name = "MadeUpSize";
+    static constexpr std::tuple fields{field("width", &T::width), field("height", &T::height)};
+};
+
+template <>
 struct imlui::LuaFields<imlui::testing::MadeUpCamera> {
     using T = imlui::testing::MadeUpCamera;
     static constexpr std::string_view name = "MadeUpCamera";
-    static constexpr std::tuple fields{field("id", &T::id),           field("name", &T::name),
-                                       field("facing", &T::facing),   field("formats", &T::formats),
-                                       field("minZoom", &T::minZoom), field("maxZoom", &T::maxZoom),
-                                       field("hasTorch", &T::hasTorch), field("canFocus", &T::canFocus),
-                                       field("canMeter", &T::canMeter), field("minExposure", &T::minExposure),
-                                       field("maxExposure", &T::maxExposure)};
+    static constexpr std::tuple fields{field("id", &T::id),
+                                       field("name", &T::name),
+                                       field("facing", &T::facing),
+                                       field("formats", &T::formats),
+                                       field("minZoom", &T::minZoom),
+                                       field("maxZoom", &T::maxZoom),
+                                       field("hasTorch", &T::hasTorch),
+                                       field("canFocus", &T::canFocus),
+                                       field("canMeter", &T::canMeter),
+                                       field("minExposure", &T::minExposure),
+                                       field("maxExposure", &T::maxExposure),
+                                       field("photoSize", &T::photoSize)};
 };
 
 template <>
@@ -116,8 +141,9 @@ template <>
 struct imlui::LuaFields<imlui::testing::MadeUpCameraControls> {
     using T = imlui::testing::MadeUpCameraControls;
     static constexpr std::string_view name = "MadeUpCameraControls";
-    static constexpr std::tuple fields{field("zoom", &T::zoom), field("torch", &T::torch), field("focus", &T::focus),
-                                       field("exposure", &T::exposure)};
+    static constexpr std::tuple fields{field("zoom", &T::zoom),     field("torch", &T::torch),
+                                       field("focus", &T::focus),   field("exposure", &T::exposure),
+                                       field("photos", &T::photos), field("flashes", &T::flashes)};
 };
 
 module :private;
@@ -161,22 +187,27 @@ void MadeUpCameras::plug(MadeUpCamera camera) {
     if (!(camera.minExposure <= 0 && camera.maxExposure >= 0))
         throw std::invalid_argument{std::format(
             "the made-up camera '{}' needs a minExposure of at most 0 and a maxExposure of at least 0", camera.id)};
+    if (camera.photoSize && (camera.photoSize->width <= 0 || camera.photoSize->height <= 0))
+        throw std::invalid_argument{
+            std::format("the made-up camera '{}' needs a photoSize with a width and a height", camera.id)};
     std::vector<camera::Format> formats;
     for (const MadeUpFormat& f : camera.formats)
         formats.push_back({.width = f.width, .height = f.height, .frameRate = f.frameRate});
-    m_cameras->plug(
-        {.device = {.id = camera.id,
-                    .name = camera.name.empty() ? camera.id : camera.name,
-                    .facing = camera.facing,
-                    .formats = camera::listed(std::move(formats))},
-         .paced = true,
-         .abilities = {.minZoom = camera.minZoom,
-                       .maxZoom = camera.maxZoom,
-                       .light = camera.hasTorch,
-                       .focus = camera.canFocus,
-                       .meter = camera.canMeter,
-                       .minExposure = camera.minExposure,
-                       .maxExposure = camera.maxExposure}});
+    m_cameras->plug({.device = {.id = camera.id,
+                                .name = camera.name.empty() ? camera.id : camera.name,
+                                .facing = camera.facing,
+                                .formats = camera::listed(std::move(formats))},
+                     .paced = true,
+                     .abilities = {.minZoom = camera.minZoom,
+                                   .maxZoom = camera.maxZoom,
+                                   .light = camera.hasTorch,
+                                   .focus = camera.canFocus,
+                                   .meter = camera.canMeter,
+                                   .minExposure = camera.minExposure,
+                                   .maxExposure = camera.maxExposure},
+                     .still = camera.photoSize.transform([](const MadeUpSize& size) {
+                         return camera::Format{.width = size.width, .height = size.height};
+                     })});
 }
 
 void MadeUpCameras::unplug(const std::string& id) { m_cameras->unplug(id); }
@@ -194,8 +225,14 @@ void MadeUpCameras::setDark(const std::string& id, bool dark) {
 bool MadeUpCameras::isOn(const std::string& id) const { return m_cameras->on(id) > 0; }
 
 MadeUpCameraControls MadeUpCameras::controls(const std::string& id) const {
-    const camera::Controls now = m_cameras->with(id, [](const FakeCamera& c) { return c.now; });
-    return {.zoom = now.zoom, .torch = now.light, .focus = now.focus, .exposure = now.exposure};
+    return m_cameras->with(id, [](const FakeCamera& c) {
+        return MadeUpCameraControls{.zoom = c.now.zoom,
+                                    .torch = c.now.light,
+                                    .focus = c.now.focus,
+                                    .exposure = c.now.exposure,
+                                    .photos = static_cast<int>(c.stills.size()),
+                                    .flashes = static_cast<int>(std::ranges::count(c.stills, true))};
+    });
 }
 
 } // namespace imlui::testing

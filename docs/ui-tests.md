@@ -258,12 +258,12 @@ end)
 
 | `MadeUpCameras` | |
 |---|---|
-| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus, canMeter, minExposure, maxExposure }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it can do nothing else: no zoom by itself, no light, no focus, no `exposure`. |
+| `plug { id, name, facing, formats, minZoom, maxZoom, hasTorch, canFocus, canMeter, minExposure, maxExposure, photoSize }` | Plugs one in; one of the same `id` is replaced. All but the `id` may be left out: `name` is the `id`, `facing` `"unknown"`, `formats` 1280 x 720 at 30, and it can do nothing else: no zoom by itself, no light, no focus, no `exposure`, no photos of its own. `photoSize = { width, height }` gives it those, for `photoResolution = "full"`. |
 | `unplug(id)` | |
 | `setBusy(id, busy)` | Another program has it: it can't be turned on (`status` `"busy"`). One that is on stays on. |
 | `setDark(id, dark)` | It is dark where it looks: `capture { flash = "auto" }` uses its light, and the picture is nearly black (see below). |
 | `isOn(id)` | Whether it is on. |
-| `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y }, exposure }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is the place of the picture where it focuses and measures the light, from (0, 0) at the top left to (1, 1), nil for none; `exposure` is in EV. |
+| `controls(id)` | What the app has told it since it was turned on: `{ zoom, torch, focus = { x, y }, exposure, photos, flashes }`. `zoom` is the camera's own, 1 for one that doesn't zoom by itself; `focus` is the place of the picture where it focuses and measures the light, from (0, 0) at the top left to (1, 1), nil for none; `exposure` is in EV; `photos` counts those it took itself, `flashes` those of them with its flash. |
 
 | `MadeUpMicrophones` | |
 |---|---|

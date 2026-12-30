@@ -2,6 +2,9 @@
 // the calling thread up to a second, so each has a thread of its own, on which its pictures are also taken over. The
 // NDK's callbacks come on threads of the system's and only leave a note for it.
 //
+// Opened for photos of its own as well, a camera has a second reader in its session, of JPEGs in a size as large as it
+// has them, and is asked for one with a still capture among the pictures, which go on.
+//
 // A picture comes into memory (AImageReader, YUV_420_888) and goes back at once, its planes copied by the sink. Its
 // turn is worked out for each one, so it follows the phone while the camera runs. The NDK doesn't tell how the screen
 // is turned: that is the one thing asked of Java.
@@ -39,6 +42,12 @@ constexpr std::chrono::seconds lookAgainAfter{2};
 constexpr std::int32_t areaWeight = 1000;
 /// The pictures in memory: one being copied, one waiting, one being filled.
 constexpr std::int32_t picturesInMemory = 3;
+/// The photos in memory: they are taken one after the other.
+constexpr std::int32_t photosInMemory = 1;
+/// How well a photo is encoded (of 100): it is decoded again.
+constexpr std::uint8_t photoQuality = 95;
+/// A camera that gives no photo this long after it was asked for one won't.
+constexpr std::chrono::seconds photoWait{10};
 
 struct NdkDeleter {
     void operator()(ACameraManager* p) const { ACameraManager_delete(p); }
@@ -98,6 +107,7 @@ struct Description {
     int sensorTurn = 0;
     std::vector<RateRange> ranges;
     std::vector<Format> formats;
+    std::vector<PhoneSize> photos; ///< the sizes of its own
     Abilities abilities;
     bool zoomsByRatio = false; ///< Android 11's way, which may choose among lenses; else by the part of the sensor read
     ExposureSteps exposure;
@@ -143,14 +153,13 @@ void describeAbilities(const ACameraMetadata* data, Description& camera) {
     describeExposure(camera.exposure, can);
 }
 
-/// The sizes of its pictures in memory, each with the shortest time from one to the next.
-std::vector<PhoneSize> sizesOf(const ACameraMetadata* data) {
+/// The sizes of its pictures in memory in `format`, each with the shortest time from one to the next.
+std::vector<PhoneSize> sizesOf(const ACameraMetadata* data, AIMAGE_FORMATS format) {
     std::vector<PhoneSize> sizes;
     // Four numbers each: the format, the width, the height, whether it goes in or out.
     const auto streams = numbers(data, ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS);
     for (std::size_t i = 0; i + 4 <= streams.size(); i += 4)
-        if (streams[i] == AIMAGE_FORMAT_YUV_420_888 &&
-            streams[i + 3] == ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT)
+        if (streams[i] == format && streams[i + 3] == ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT)
             sizes.push_back({.width = streams[i + 1], .height = streams[i + 2]});
     // Also four: the format, the width, the height, nanoseconds.
     ACameraMetadata_const_entry times{};
@@ -158,7 +167,7 @@ std::vector<PhoneSize> sizesOf(const ACameraMetadata* data) {
         return sizes;
     for (std::uint32_t i = 0; i + 4 <= times.count; i += 4) {
         const std::int64_t* const time = times.data.i64 + i;
-        if (time[0] != AIMAGE_FORMAT_YUV_420_888) continue;
+        if (time[0] != format) continue;
         for (PhoneSize& size : sizes)
             if (size.width == time[1] && size.height == time[2]) size.shortest = static_cast<double>(time[3]) * 1e-9;
     }
@@ -184,7 +193,8 @@ std::expected<Description, Failure> describe(ACameraManager* manager, const std:
     const auto ranges = numbers(data.get(), ACAMERA_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
     for (std::size_t i = 0; i + 2 <= ranges.size(); i += 2)
         camera.ranges.push_back({.least = ranges[i], .most = ranges[i + 1]});
-    camera.formats = listed(phoneFormats(sizesOf(data.get()), camera.ranges));
+    camera.formats = listed(phoneFormats(sizesOf(data.get(), AIMAGE_FORMAT_YUV_420_888), camera.ranges));
+    camera.photos = sizesOf(data.get(), AIMAGE_FORMAT_JPEG);
     describeAbilities(data.get(), camera);
     return camera;
 }
@@ -353,6 +363,11 @@ public:
         : m_manager{std::move(manager)}, m_id{std::move(id)} {
         m_told.context = this;
         m_told.onCaptureCompleted = &AndroidReader::pictureTold;
+        m_toldFlash.context = this;
+        m_toldFlash.onCaptureCompleted = &AndroidReader::flashTold;
+        m_toldPhoto.context = this;
+        m_toldPhoto.onCaptureCompleted = &AndroidReader::photoTold;
+        m_toldPhoto.onCaptureFailed = &AndroidReader::photoFailed;
     }
 
     std::expected<double, Failure> open(const Wish& wish) override;
@@ -365,8 +380,19 @@ public:
     void control(const Controls& controls) override {
         note([&] { m_wanted = controls; });
     }
+    void takeStill(bool flash, StillTaken taken) override {
+        note([&] { m_asked.push_back({.flash = flash, .taken = std::move(taken)}); });
+    }
 
 private:
+    /// A photo it is to take.
+    struct AskedPhoto {
+        bool flash = false;
+        StillTaken taken;
+        bool going = false; ///< the camera was asked for it; not yet while it works out its flash
+        std::chrono::steady_clock::time_point until{};
+    };
+
     static void pictureCame(void* self, AImageReader* /*reader*/) {
         auto& reader = *static_cast<AndroidReader*>(self);
         reader.note([&] { reader.m_waiting = true; });
@@ -382,6 +408,20 @@ private:
     /// What a picture was taken with, about when it comes.
     static void pictureTold(void* self, ACameraCaptureSession* session, ACaptureRequest* request,
                             const ACameraMetadata* result);
+    /// The same of the one that has it work out its flash.
+    static void flashTold(void* self, ACameraCaptureSession* session, ACaptureRequest* request,
+                          const ACameraMetadata* result);
+    static void photoTold(void* self, ACameraCaptureSession* session, ACaptureRequest* request,
+                          const ACameraMetadata* result);
+    static void photoCame(void* self, AImageReader* /*reader*/) {
+        auto& reader = *static_cast<AndroidReader*>(self);
+        reader.note([&] { reader.m_photoCame = true; });
+    }
+    static void photoFailed(void* self, ACameraCaptureSession* /*session*/, ACaptureRequest* /*request*/,
+                            ACameraCaptureFailure* /*failure*/) {
+        auto& reader = *static_cast<AndroidReader*>(self);
+        reader.note([&] { reader.m_photoFailed = true; });
+    }
     static void sessionChanged(void* /*self*/, ACameraCaptureSession* /*session*/) {}
 
     template <class Change>
@@ -392,12 +432,22 @@ private:
         }
         m_wake.notify_all();
     }
-    /// Has the camera give pictures into m_pictures.
+    /// A reader of the camera's own photos, where it has some larger than `format`.
+    void preparePhotos(const Format& format);
+    /// Has the camera give pictures into m_pictures, and photos into m_photos if there is one.
     camera_status_t start(const std::optional<RateRange>& range);
     /// Has the camera go on as `controls` says, its pictures not interrupted.
     camera_status_t steer(const Controls& controls);
     /// Has it take one picture with ACAMERA_CONTROL_AF_TRIGGER set, among the others.
     camera_status_t triggerFocus(std::uint8_t trigger);
+    /// Has it work out its flash for a photo (ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER), or not after all.
+    camera_status_t triggerFlash(std::uint8_t trigger);
+    /// Goes on with the photo asked for: the next step, once it can be taken.
+    void followPhoto();
+    camera_status_t askForPhoto();
+    void endPhoto(std::expected<std::vector<std::byte>, std::string> file);
+    /// The photo that came.
+    [[nodiscard]] std::expected<std::vector<std::byte>, std::string> photoFile();
     camera_status_t repeat();
     /// What the callbacks said went wrong.
     std::optional<Failure> toldFailure();
@@ -412,8 +462,12 @@ private:
     Format m_format;
     Controls m_controls;                                    ///< as the request is
     std::uint8_t m_focusMode = ACAMERA_CONTROL_AF_MODE_OFF; ///< the preview's own, in which it focuses by itself
+    std::uint8_t m_lightMode = ACAMERA_CONTROL_AE_MODE_ON;  ///< the same of its exposure: without a flash
     Exposure m_exposure;                                    ///< of the picture read
+    std::optional<AskedPhoto> m_photo;                      ///< the one it takes now
     ACameraCaptureSession_captureCallbacks m_told{};
+    ACameraCaptureSession_captureCallbacks m_toldFlash{};
+    ACameraCaptureSession_captureCallbacks m_toldPhoto{};
 
     std::mutex m_mutex; ///< of what the callbacks and cancel() leave
     std::condition_variable m_wake;
@@ -423,12 +477,19 @@ private:
     std::optional<int> m_error;
     std::optional<Controls> m_wanted; ///< not told the camera yet
     LightWatch m_light;
+    std::deque<AskedPhoto> m_asked;
+    FlashWatch m_flash;
+    bool m_photoCame = false;
+    bool m_photoFailed = false;
 
     // Destroyed from the last: the session, the camera, then what it writes to.
     Ndk<AImageReader> m_pictures;
+    Ndk<AImageReader> m_photos; ///< null: none of its own
     Ndk<ACaptureSessionOutputContainer> m_outputs;
     Ndk<ACaptureSessionOutput> m_output;
     Ndk<ACameraOutputTarget> m_target;
+    Ndk<ACaptureSessionOutput> m_photoOutput;
+    Ndk<ACameraOutputTarget> m_photoTarget;
     Ndk<ACameraDevice> m_device;
     Ndk<ACaptureRequest> m_request;
     Ndk<ACameraCaptureSession> m_session;
@@ -462,10 +523,35 @@ std::expected<double, Failure> AndroidReader::open(const Wish& wish) {
     camera_status_t status = makeNdk<ACameraDevice, camera_status_t>(m_device, [&](auto** out) {
         return ACameraManager_openCamera(m_manager->get(), m_id.c_str(), &callbacks, out);
     });
-    if (status == ACAMERA_OK) status = start(rangeFor(m_camera.ranges, format.frameRate));
+    const std::optional<RateRange> range = rangeFor(m_camera.ranges, format.frameRate);
+    if (status == ACAMERA_OK) {
+        if (wish.stills) preparePhotos(format);
+        status = start(range);
+    }
+    if (status != ACAMERA_OK && m_photos && !toldFailure()) {
+        log::warn("camera: it gives no photos of its own beside {} x {} pictures (Android's error {})", format.width,
+                  format.height, int{status});
+        m_photoOutput.reset();
+        m_photoTarget.reset();
+        m_photos.reset();
+        status = start(range);
+    }
+    m_camera.abilities.stills = m_photos != nullptr;
     if (status == ACAMERA_OK) return format.frameRate;
     // What the callbacks said meanwhile is nearer to the reason.
     return std::unexpected{toldFailure().value_or(failureOf(status))};
+}
+
+void AndroidReader::preparePhotos(const Format& format) {
+    const auto size = stillSize(m_camera.photos, format.width, format.height);
+    if (!size) return;
+    if (makeNdk<AImageReader, media_status_t>(m_photos, [&](auto** out) {
+            return AImageReader_new(size->width, size->height, AIMAGE_FORMAT_JPEG, photosInMemory, out);
+        }) != AMEDIA_OK)
+        return;
+    AImageReader_ImageListener listener{.context = this, .onImageAvailable = &AndroidReader::photoCame};
+    (void)AImageReader_setImageListener(m_photos.get(), &listener);
+    log::debug("camera: its own photos are {} x {}", size->width, size->height);
 }
 
 camera_status_t AndroidReader::start(const std::optional<RateRange>& range) {
@@ -488,6 +574,21 @@ camera_status_t AndroidReader::start(const std::optional<RateRange>& range) {
             m_output, [&](auto** out) { return ACaptureSessionOutput_create(window, out); });
     });
     step([&] { return ACaptureSessionOutputContainer_add(m_outputs.get(), m_output.get()); });
+    if (m_photos) {
+        ANativeWindow* photos = nullptr;
+        step([&] {
+            return AImageReader_getWindow(m_photos.get(), &photos) == AMEDIA_OK ? ACAMERA_OK : ACAMERA_ERROR_UNKNOWN;
+        });
+        step([&] {
+            return makeNdk<ACaptureSessionOutput, camera_status_t>(
+                m_photoOutput, [&](auto** out) { return ACaptureSessionOutput_create(photos, out); });
+        });
+        step([&] { return ACaptureSessionOutputContainer_add(m_outputs.get(), m_photoOutput.get()); });
+        step([&] {
+            return makeNdk<ACameraOutputTarget, camera_status_t>(
+                m_photoTarget, [&](auto** out) { return ACameraOutputTarget_create(photos, out); });
+        });
+    }
     step([&] {
         return makeNdk<ACameraOutputTarget, camera_status_t>(
             m_target, [&](auto** out) { return ACameraOutputTarget_create(window, out); });
@@ -510,10 +611,14 @@ camera_status_t AndroidReader::start(const std::optional<RateRange>& range) {
             return ACameraDevice_createCaptureSession(m_device.get(), m_outputs.get(), &callbacks, out);
         });
     });
-    if (ACameraMetadata_const_entry mode{};
-        status == ACAMERA_OK &&
-        ACaptureRequest_getConstEntry(m_request.get(), ACAMERA_CONTROL_AF_MODE, &mode) == ACAMERA_OK && mode.count > 0)
-        m_focusMode = mode.data.u8[0];
+    const auto keep = [&](std::uint32_t tag, std::uint8_t& mode) {
+        ACameraMetadata_const_entry entry{};
+        if (status == ACAMERA_OK && ACaptureRequest_getConstEntry(m_request.get(), tag, &entry) == ACAMERA_OK &&
+            entry.count > 0)
+            mode = entry.data.u8[0];
+    };
+    keep(ACAMERA_CONTROL_AF_MODE, m_focusMode);
+    keep(ACAMERA_CONTROL_AE_MODE, m_lightMode);
     step([&] { return repeat(); });
     return status;
 }
@@ -530,6 +635,116 @@ camera_status_t AndroidReader::triggerFocus(std::uint8_t trigger) {
     constexpr std::uint8_t idle = ACAMERA_CONTROL_AF_TRIGGER_IDLE; // the others don't trigger it again
     (void)ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_AF_TRIGGER, 1, &idle);
     return status;
+}
+
+camera_status_t AndroidReader::triggerFlash(std::uint8_t trigger) {
+    ACaptureRequest* request = m_request.get();
+    (void)ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER, 1, &trigger);
+    const camera_status_t status = ACameraCaptureSession_capture(m_session.get(), &m_toldFlash, 1, &request, nullptr);
+    constexpr std::uint8_t idle = ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE;
+    (void)ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER, 1, &idle);
+    return status;
+}
+
+void AndroidReader::followPhoto() {
+    bool ready = false;
+    bool came = false;
+    bool failed = false;
+    {
+        const std::scoped_lock lock{m_mutex};
+        if (!m_photo && !m_asked.empty()) {
+            m_photo = std::move(m_asked.front());
+            m_asked.pop_front();
+            m_photo->until = std::chrono::steady_clock::now() + photoWait;
+            m_flash = {};
+            m_photoCame = m_photoFailed = false;
+        } else if (m_photo) {
+            ready = m_flash.ready();
+            came = std::exchange(m_photoCame, false);
+            failed = std::exchange(m_photoFailed, false);
+        } else {
+            return;
+        }
+    }
+    const auto refused = [this](camera_status_t status) {
+        endPhoto(std::unexpected{std::format("the camera took no photo (Android's error {})", int{status})});
+    };
+    if (came) return endPhoto(photoFile());
+    if (failed) return endPhoto(std::unexpected{std::string{"the camera failed to take the photo"}});
+    if (std::chrono::steady_clock::now() >= m_photo->until)
+        return endPhoto(std::unexpected{std::string{"the camera took no photo"}});
+    if (m_photo->going) return;
+    AImage* late = nullptr; // one that wasn't waited for any more
+    if (AImageReader_acquireNextImage(m_photos.get(), &late) == AMEDIA_OK) AImage_delete(late);
+    if (m_photo->flash && !ready) {
+        if (ACameraMetadata_const_entry mode{};
+            ACaptureRequest_getConstEntry(m_request.get(), ACAMERA_CONTROL_AE_MODE, &mode) == ACAMERA_OK &&
+            mode.count > 0 && mode.data.u8[0] == ACAMERA_CONTROL_AE_MODE_ON_ALWAYS_FLASH)
+            return; // it is at it
+        constexpr std::uint8_t mode = ACAMERA_CONTROL_AE_MODE_ON_ALWAYS_FLASH;
+        camera_status_t status = ACaptureRequest_setEntry_u8(m_request.get(), ACAMERA_CONTROL_AE_MODE, 1, &mode);
+        if (status == ACAMERA_OK) status = repeat();
+        if (status == ACAMERA_OK) status = triggerFlash(ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER_START);
+        if (status != ACAMERA_OK) refused(status);
+        return;
+    }
+    m_photo->going = true;
+    if (const auto status = askForPhoto(); status != ACAMERA_OK) refused(status);
+}
+
+/// What the preview is taken with, as a still.
+camera_status_t AndroidReader::askForPhoto() {
+    Ndk<ACaptureRequest> photo;
+    camera_status_t status = makeNdk<ACaptureRequest, camera_status_t>(photo, [&](auto** out) {
+        return ACameraDevice_createCaptureRequest(m_device.get(), TEMPLATE_STILL_CAPTURE, out);
+    });
+    if (status == ACAMERA_OK) status = ACaptureRequest_addTarget(photo.get(), m_photoTarget.get());
+    if (status != ACAMERA_OK) return status;
+    for (const std::uint32_t tag :
+         {ACAMERA_CONTROL_ZOOM_RATIO, ACAMERA_SCALER_CROP_REGION, ACAMERA_CONTROL_AE_EXPOSURE_COMPENSATION,
+          ACAMERA_CONTROL_AE_MODE, ACAMERA_CONTROL_AE_REGIONS, ACAMERA_CONTROL_AF_MODE, ACAMERA_CONTROL_AF_REGIONS,
+          ACAMERA_FLASH_MODE}) {
+        ACameraMetadata_const_entry entry{};
+        if (ACaptureRequest_getConstEntry(m_request.get(), tag, &entry) != ACAMERA_OK) continue; // it hasn't got it
+        switch (entry.type) {
+        case ACAMERA_TYPE_BYTE: (void)ACaptureRequest_setEntry_u8(photo.get(), tag, entry.count, entry.data.u8); break;
+        case ACAMERA_TYPE_INT32:
+            (void)ACaptureRequest_setEntry_i32(photo.get(), tag, entry.count, entry.data.i32);
+            break;
+        case ACAMERA_TYPE_FLOAT:
+            (void)ACaptureRequest_setEntry_float(photo.get(), tag, entry.count, entry.data.f);
+            break;
+        default: break;
+        }
+    }
+    // Android turns it, or notes the turn in its EXIF data, which the decoder follows.
+    const std::int32_t turn = degreesOf(pictureTurn(m_camera.sensorTurn, m_screen->degrees(), m_camera.facing));
+    (void)ACaptureRequest_setEntry_i32(photo.get(), ACAMERA_JPEG_ORIENTATION, 1, &turn);
+    (void)ACaptureRequest_setEntry_u8(photo.get(), ACAMERA_JPEG_QUALITY, 1, &photoQuality);
+    ACaptureRequest* request = photo.get();
+    return ACameraCaptureSession_capture(m_session.get(), &m_toldPhoto, 1, &request, nullptr);
+}
+
+std::expected<std::vector<std::byte>, std::string> AndroidReader::photoFile() {
+    Ndk<AImage> image;
+    std::uint8_t* data = nullptr;
+    int length = 0;
+    if (makeNdk<AImage, media_status_t>(
+            image, [&](auto** out) { return AImageReader_acquireNextImage(m_photos.get(), out); }) != AMEDIA_OK ||
+        !image || AImage_getPlaneData(image.get(), 0, &data, &length) != AMEDIA_OK || !data || length <= 0)
+        return std::unexpected{std::string{"Android doesn't give the camera's photo"}};
+    return std::vector<std::byte>{std::from_range, std::as_bytes(std::span{data, static_cast<std::size_t>(length)})};
+}
+
+void AndroidReader::endPhoto(std::expected<std::vector<std::byte>, std::string> file) {
+    const AskedPhoto photo = std::move(*std::exchange(m_photo, std::nullopt));
+    if (photo.flash) {
+        (void)ACaptureRequest_setEntry_u8(m_request.get(), ACAMERA_CONTROL_AE_MODE, 1, &m_lightMode);
+        // Without a photo after it the exposure would stay locked for one.
+        if (!photo.going) (void)triggerFlash(ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER_CANCEL);
+        (void)repeat();
+    }
+    photo.taken(std::move(file));
 }
 
 camera_status_t AndroidReader::steer(const Controls& controls) {
@@ -593,6 +808,7 @@ void AndroidReader::pictureTold(void* self, ACameraCaptureSession* /*session*/, 
         case ACAMERA_CONTROL_AE_STATE_CONVERGED:
         case ACAMERA_CONTROL_AE_STATE_LOCKED: metering = Metering::Settled; break;
         case ACAMERA_CONTROL_AE_STATE_FLASH_REQUIRED: metering = Metering::TooDark; break;
+        case ACAMERA_CONTROL_AE_STATE_PRECAPTURE: metering = Metering::Flashing; break;
         default: metering = Metering::Searching; break;
         }
     }
@@ -602,6 +818,29 @@ void AndroidReader::pictureTold(void* self, ACameraCaptureSession* /*session*/, 
     auto& reader = *static_cast<AndroidReader*>(self);
     const std::scoped_lock lock{reader.m_mutex};
     reader.m_light.picture(light, metering, time);
+    reader.m_flash.picture(metering, time); // read() looks after each picture
+}
+
+void AndroidReader::flashTold(void* self, ACameraCaptureSession* session, ACaptureRequest* request,
+                              const ACameraMetadata* result) {
+    ACameraMetadata_const_entry time{};
+    if (ACameraMetadata_getConstEntry(result, ACAMERA_SENSOR_TIMESTAMP, &time) == ACAMERA_OK && time.count > 0) {
+        auto& reader = *static_cast<AndroidReader*>(self);
+        const std::scoped_lock lock{reader.m_mutex};
+        reader.m_flash.begin(static_cast<double>(time.data.i64[0]) * 1e-9);
+    }
+    pictureTold(self, session, request, result);
+}
+
+void AndroidReader::photoTold(void* /*self*/, ACameraCaptureSession* /*session*/, ACaptureRequest* /*request*/,
+                              const ACameraMetadata* result) {
+    ACameraMetadata_const_entry flash{};
+    const bool told =
+        ACameraMetadata_getConstEntry(result, ACAMERA_FLASH_STATE, &flash) == ACAMERA_OK && flash.count > 0;
+    log::debug("camera: a photo was taken, its flash {}", !told ? "not told of"
+                                                          : flash.data.u8[0] == ACAMERA_FLASH_STATE_FIRED
+                                                              ? "fired"
+                                                              : "not fired");
 }
 
 std::optional<Failure> AndroidReader::toldFailure() {
@@ -621,7 +860,14 @@ std::expected<void, Failure> AndroidReader::read(const std::function<void(const 
     bool waiting = false;
     {
         std::unique_lock lock{m_mutex};
-        m_wake.wait(lock, [this] { return m_waiting || m_disconnected || m_cancelled || m_error || m_wanted; });
+        const auto told = [this] {
+            return m_waiting || m_disconnected || m_cancelled || m_error || m_wanted || m_photoCame || m_photoFailed ||
+                   (!m_photo && !m_asked.empty());
+        };
+        if (m_photo)
+            (void)m_wake.wait_until(lock, m_photo->until, told);
+        else
+            m_wake.wait(lock, told);
         if (m_cancelled) return {};
         wanted = std::exchange(m_wanted, std::nullopt);
         waiting = std::exchange(m_waiting, false);
@@ -632,6 +878,7 @@ std::expected<void, Failure> AndroidReader::read(const std::function<void(const 
     if (wanted)
         if (const auto status = steer(*wanted); status != ACAMERA_OK)
             log::warn("camera: it can't be steered (Android's error {})", int{status});
+    followPhoto();
     if (!waiting) return {};
     Ndk<AImage> image;
     if (makeNdk<AImage, media_status_t>(
@@ -687,7 +934,11 @@ public:
             } else if (camera->formats.empty()) {
                 log::info("camera: '{}' isn't listed: it has no format imlui can show", id);
             } else {
-                devices.push_back({.id = id, .facing = camera->facing, .formats = std::move(camera->formats)});
+                const bool stills = std::ranges::any_of(camera->formats, [&](const Format& f) {
+                    return stillSize(camera->photos, f.width, f.height).has_value();
+                });
+                devices.push_back(
+                    {.id = id, .facing = camera->facing, .formats = std::move(camera->formats), .stills = stills});
             }
         }
         nameByFacing(devices);

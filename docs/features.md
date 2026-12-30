@@ -559,7 +559,8 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
 - **An app with its own SDL** ([one it added before imlui](getting-started.md)) gets no cameras: the drivers are compiled
   from imlui's copy of SDL, so a `Camera` there is the `onError` too.
 - **Photos** (`capture()`) are the preview's picture at the stream's size, as a [`Picture`](elements.md#a-picture-taken) to
-  save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too.
+  save as PNG or JPEG, in a browser as a download. A larger one takes a larger `resolution`, for the preview too; on Android
+  `photoResolution = "full"` has the camera take [its own](elements.md#photos-in-the-cameras-own-size), up to 25 megapixels, with its flash.
 - **Recordings** are a feature of their own, [`recording`](#recording).
 - **Zoom, light, focus and brightness** ([how](elements.md#camera)): `zoom` works everywhere, in photos and recordings as in the preview. By
   the camera itself on Android and in a browser that lets a page do it, elsewhere as the middle of the picture, up to 4 times. The light
@@ -567,7 +568,7 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES camera PERMIS
   Linux SDL's drivers offer none of them.
 - **The pictures in an app's own C++**, for a QR decoder it brings and the like: a
   [`FrameListener`](extending.md#reading-a-cameras-pictures-in-your-own-c), on every platform, a browser too.
-- **Not there yet:** photos larger than the stream ([roadmap](roadmap.md#video-and-camera)).
+- **Not there yet:** photos larger than the stream anywhere but on Android ([roadmap](roadmap.md#video-and-camera)).
 
 ## microphone
 

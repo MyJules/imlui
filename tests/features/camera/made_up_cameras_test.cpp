@@ -103,6 +103,22 @@ TEST_F(MadeUpCamerasTest, AScriptPlugsThemIn) {
     ASSERT_TRUE(until("c.status == 'missing'"));
 }
 
+TEST_F(MadeUpCamerasTest, TakesPhotosOfItsOwn) {
+    m_h.types().registerSingleton("madeUp", m_cameras);
+    run(R"(
+        madeUp:plug { id = "a", hasTorch = true, photoSize = { width = 400, height = 300 },
+                      formats = { { width = 32, height = 24, frameRate = 60 } } }
+        root = Column { Camera { id = "c", width = 160, height = 120, photoResolution = "full" } })");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    run("c:capture { flash = 'on' }:next(function(p) photo = p end)");
+    ASSERT_TRUE(until("photo"));
+    run(R"(
+        assert(photo.width == 400 and photo.height == 300)
+        local now = madeUp:controls("a")
+        assert(now.photos == 1 and now.flashes == 1 and not now.torch)
+        assert(not pcall(function() madeUp:plug { id = "b", photoSize = { width = 0, height = 3 } } end)))");
+}
+
 // What an app that looks at the pictures itself sees of setDark(): a dark picture, unless the camera's light is on.
 TEST_F(MadeUpCamerasTest, ADarkOnesPictureIsDark) {
     m_h.types().registerSingleton("madeUp", m_cameras);

@@ -23,6 +23,7 @@ import imlui.features.camera.formats;
 import imlui.features.camera.frame_receiver;
 import imlui.features.camera.permission;
 import imlui.features.camera.recording;
+import imlui.features.camera.still_picture;
 import imlui.features.video.awake;
 import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
@@ -32,6 +33,7 @@ import imlui.image.fill_mode;
 import imlui.image.image_cache;
 import imlui.log;
 import imlui.lua.errors;
+import imlui.runtime.background;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.text.text;
@@ -61,6 +63,11 @@ enum class Mirroring { Auto, On, Off };
 struct TrueOrFalse {
     bool value = false;
 };
+/// How large a photo is.
+enum class PhotoResolution {
+    Stream, ///< the picture shown
+    Full    ///< one the camera takes itself, as large as it has them
+};
 /// Whether a photo is taken with the camera's light.
 enum class Flash {
     Off,
@@ -76,7 +83,8 @@ struct CaptureOptions {
 /// A camera's live picture as an element.
 ///
 /// Props:   device = "default" (positional; "front", "back" or an id of cameras()), active = true, resolution = "auto"
-///          ({ width, height }), frameRate = "auto" (a number), mirrored = "auto" (true, false), fillMode = "fit"
+///          ({ width, height }), frameRate = "auto" (a number), photoResolution = "stream" ("full"),
+///          mirrored = "auto" (true, false), fillMode = "fit"
 ///          ("stretch", "crop", "tile"), rounding = 0 (dp), alt = "" (a terminal's text), zoom = 1, torch = false,
 ///          exposure = 0 (EV), frameListener = nil (an app's FrameListener, imlui.features.camera.frame_listener)
 /// Read-only: status ("off", "asking", "denied", "missing", "starting", "running", "busy", "error"), currentDevice (an
@@ -119,6 +127,8 @@ public:
     void setResolution(ResolutionChoice resolution);
     [[nodiscard]] FrameRateChoice frameRate() const { return m_frameRate; }
     void setFrameRate(FrameRateChoice rate);
+    [[nodiscard]] PhotoResolution photoResolution() const { return m_photoResolution; }
+    void setPhotoResolution(PhotoResolution resolution);
     [[nodiscard]] Mirroring mirrored() const { return m_mirrored; }
     void setMirrored(Mirroring mirrored) { m_mirrored = mirrored; }
     [[nodiscard]] FillMode fillMode() const { return m_fillMode; }
@@ -149,7 +159,7 @@ public:
     [[nodiscard]] double minExposure() const { return m_minExposure; }
     [[nodiscard]] double maxExposure() const { return m_maxExposure; }
 
-    /// The camera's picture of this moment, whole and upright, to keep.
+    /// The camera's picture of this moment, whole and upright, to keep; with PhotoResolution::Full one it takes now.
     [[nodiscard]] Photo capture(std::optional<CaptureOptions> options);
     /// Focuses on what is shown at a point of the element (dp, from its top left) and measures the light there, whichever
     /// the camera can. False: neither, or it isn't running, or the point is beside the picture.
@@ -175,6 +185,12 @@ private:
         double by = 0; ///< app clock: it is taken then, however the light is
     };
 
+    /// A photo that the camera takes itself, until it is taken.
+    struct OwnPhoto {
+        Promise<std::shared_ptr<const video::Picture>> promise;
+        std::shared_ptr<std::atomic<bool>> taken; ///< it settles by itself then, whatever becomes of the camera
+    };
+
     [[nodiscard]] Wish wish() const;
     /// leaving(), once the photos that wait were told.
     void leave(EndedBy why, const std::string& message);
@@ -184,6 +200,7 @@ private:
     void steer(const Stream::State& state);
     void takeLitPhotos(bool lit);
     [[nodiscard]] Photo takePhoto(std::optional<TrueOrFalse> mirrored);
+    [[nodiscard]] Photo takeOwnPhoto(std::optional<TrueOrFalse> mirrored, bool flash);
     /// Turned off, and nothing remembered of why it wasn't on.
     void turnOff();
     /// Takes the camera, follows it, or says why there is none.
@@ -206,6 +223,7 @@ private:
     bool m_active = true;
     ResolutionChoice m_resolution = Automatic::Auto;
     FrameRateChoice m_frameRate = Automatic::Auto;
+    PhotoResolution m_photoResolution = PhotoResolution::Stream;
     Mirroring m_mirrored = Mirroring::Auto;
     FillMode m_fillMode = FillMode::Fit;
     float m_rounding = 0.0f;
@@ -229,6 +247,7 @@ private:
     double m_maxExposure = 0;
 
     std::vector<LitPhoto> m_litPhotos;
+    std::vector<OwnPhoto> m_ownPhotos;
     video::PicturePlace m_place{}; ///< the last render's, from the element's corner
     std::unique_ptr<CameraUse> m_use;
     Facing m_facing = Facing::Unknown; ///< of the camera used
@@ -290,7 +309,17 @@ struct imlui::LuaFields<imlui::camera::CaptureOptions> {
         field("flash", &T::flash)
             .doc("The camera's light for this photo: `\"off\"` (default), `\"on\"`, or `\"auto\"`: where the camera "
                  "says that it is too dark (a browser's never does). The photo comes about a second later then, once "
-                 "the camera got used to the light. Without a light (`hasTorch`) it is taken as with `\"off\"`.")};
+                 "the camera got used to the light. A photo the camera takes itself (`photoResolution = \"full\"`) is "
+                 "taken with its flash. Without a light (`hasTorch`) it is taken as with `\"off\"`.")};
+};
+
+template <>
+struct imlui::EnumNames<imlui::camera::PhotoResolution> {
+    using PhotoResolution = imlui::camera::PhotoResolution;
+    static constexpr std::pair<PhotoResolution, std::string_view> values[] = {
+        {PhotoResolution::Stream, "stream"},
+        {PhotoResolution::Full, "full"},
+    };
 };
 
 template <>
@@ -399,6 +428,12 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .property("frameRate", &Camera::frameRate, &Camera::setFrameRate)
         .doc("The pictures a second to ask for: the camera gives the nearest it has at that size, and fewer in the "
              "dark. `\"auto\"` (default): about 30.")
+        .property("photoResolution", &Camera::photoResolution, &Camera::setPhotoResolution)
+        .doc("How large `capture()`'s photos are: `\"stream\"` (default), the picture shown, at once; `\"full\"`, one "
+             "the camera takes itself, as large as it has them in the picture's proportions (many millions of pixels, "
+             "up to 25), which takes it a moment, with its flash where `capture()` wants one. For Android's cameras; "
+             "others, and one with nothing larger, take the picture shown. Set it before: a change turns the camera "
+             "off and on again. Of several that show one camera, the one that has shown it longest decides.")
         .property("mirrored", &Camera::mirrored, &Camera::setMirrored)
         .doc("Left and right swapped, as people know themselves. `\"auto\"` (default): unless the camera is known to "
              "look away from the user (`\"back\"`), so a desktop's webcam is mirrored. A photo is as it is "
@@ -478,7 +513,8 @@ void Camera::declare(TypeBuilder<Camera>& type) {
         .method("capture", &Camera::capture, {"options"})
         .doc("Takes a photo: the camera's picture of this moment, upright, the whole of it whatever `fillMode` cuts "
              "off, zoomed as it is shown and as large as the stream (`videoWidth` x `videoHeight`; ask for more with "
-             "`resolution`). With `capture { flash = \"on\" }` the camera's light is on for it. It is mirrored if the "
+             "`photoResolution` or `resolution`). With `capture { flash = \"on\" }` the camera's light is on for it. "
+             "It is mirrored if the "
              "picture shown is; `capture { mirrored = false }` gives it as the camera saw it. The "
              "future's value is a `Picture`: `source` for an `Image` (while the `Picture` is kept), `width`, `height`, "
              "`save(path)`, `encode(format)`. It fails, saying why, unless `status` is `\"running\"`: the camera is "
@@ -497,6 +533,7 @@ void Camera::dropped() {
 
 void Camera::destroyed() {
     m_litPhotos.clear();
+    m_ownPhotos.clear();
     if (m_listener) m_listener->leave(this);
     m_use.reset();
     m_awake.hold(false);
@@ -689,6 +726,7 @@ Wish Camera::wish() const {
     }
     if (const auto* const rate = std::get_if<double>(&m_frameRate); rate && std::isfinite(*rate))
         wish.frameRate = std::max(*rate, 0.0);
+    wish.stills = m_photoResolution == PhotoResolution::Full;
     return wish;
 }
 
@@ -717,6 +755,11 @@ void Camera::setResolution(ResolutionChoice resolution) {
 }
 void Camera::setFrameRate(FrameRateChoice rate) {
     m_frameRate = rate;
+    m_failed = false;
+}
+
+void Camera::setPhotoResolution(PhotoResolution resolution) {
+    m_photoResolution = resolution;
     m_failed = false;
 }
 
@@ -758,14 +801,19 @@ void Camera::leave(EndedBy why, const std::string& message) {
         for (const LitPhoto& photo : std::exchange(m_litPhotos, {}))
             photo.promise.reject(reason);
     }
+    for (const OwnPhoto& photo : std::exchange(m_ownPhotos, {}))
+        if (!*photo.taken) photo.promise.reject("Camera:capture: " + (message.empty() ? whyOff() : message));
     leaving(why, message);
 }
 
 Camera::Photo Camera::capture(std::optional<CaptureOptions> options) {
     const CaptureOptions wanted = options.value_or(CaptureOptions{});
-    if (wanted.flash == Flash::Off || !whyNotRunning().empty()) return takePhoto(wanted.mirrored);
+    const bool full = m_photoResolution == PhotoResolution::Full;
+    if ((wanted.flash == Flash::Off && !full) || !whyNotRunning().empty()) return takePhoto(wanted.mirrored);
     const Stream::State state = m_use->state();
-    const bool lit = state.abilities.light && (wanted.flash == Flash::On || state.exposure.dark);
+    const bool lit =
+        state.abilities.light && (wanted.flash == Flash::On || (wanted.flash == Flash::Auto && state.exposure.dark));
+    if (full && state.abilities.stills) return takeOwnPhoto(wanted.mirrored, lit && !m_torch);
     if (!lit || (m_torch && state.exposure.lit)) return takePhoto(wanted.mirrored);
     auto [promise, future] = makePromise<std::shared_ptr<const video::Picture>>();
     m_litPhotos.push_back({.promise = std::move(promise), .mirrored = wanted.mirrored, .by = clockTime() + lightWait});
@@ -774,7 +822,31 @@ Camera::Photo Camera::capture(std::optional<CaptureOptions> options) {
     return future;
 }
 
-/// There is no still of the camera's own to flash for: the light is on, the stream's exposure gets used to it, and the
+Camera::Photo Camera::takeOwnPhoto(std::optional<TrueOrFalse> mirrored, bool flash) {
+    std::erase_if(m_ownPhotos, [](const OwnPhoto& photo) { return photo.taken->load(); });
+    auto [promise, future] = makePromise<std::shared_ptr<const video::Picture>>();
+    auto taken = std::make_shared<std::atomic<bool>>(false);
+    m_ownPhotos.push_back({.promise = promise, .taken = taken});
+    const StillShape shape{.width = m_videoWidth,
+                           .height = m_videoHeight,
+                           .mirrored = mirrored ? mirrored->value : mirrors(),
+                           .zoom = m_use->crop()};
+    m_use->takeStill(flash, [promise, taken, shape](std::expected<std::vector<std::byte>, std::string> file) {
+        *taken = true;
+        if (!file) return promise.reject("Camera:capture: " + file.error());
+        runInBackground([promise, shape, file = std::move(*file)](std::stop_token) {
+            if (promise.stopToken().stop_requested()) return;
+            try {
+                promise.resolve(video::holdPicture(stillPicture(file, shape)));
+            } catch (const std::exception& e) {
+                promise.reject(std::format("Camera:capture: {}", e.what()));
+            }
+        });
+    });
+    return future;
+}
+
+/// The picture shown has no flash of its own: the light is on, the stream's exposure gets used to it, and the
 /// picture shown then is the photo.
 void Camera::takeLitPhotos(bool lit) {
     if (m_litPhotos.empty() || m_status != Status::Running) return;
