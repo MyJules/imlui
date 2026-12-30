@@ -286,7 +286,8 @@ In C++ the words for `facing` and `focus` are `imlui::testing::Facing` (`Front`,
 `imlui::testing::PicturePoint`, from the same module.
 
 **In a program with a window** (the app with made-up cameras, to look at it or to take its pictures) one object made before
-`run()` does the same: the system's cameras stay out for as long as it is there.
+`run()` does the same: the system's cameras stay out for as long as it is there. A `RecordingTrouble` too, whose methods
+the program calls on the main thread.
 
 ```cpp
 imlui::Engine engine{...};
@@ -298,6 +299,44 @@ return engine.run();
 For cameras that these can't make up (pictures of your own, a camera that stalls) write a `camera::Backend`
 ([how](architecture.md#camera-feature-srcimluifeaturescamera-target-imluifeature_camera)) and give it to
 `camera::setBackend()` in the `setUp`: it stays too, for the tests after it as well, until another is set or null is.
+
+### Recordings that fail
+
+An app that [records](features.md#recording) is tested with the system's own encoder: `camera:record()` on a made-up camera
+writes a real file. That one fails is made by `RecordingTrouble`, in a library of its own that brings the recording feature:
+
+```cmake
+target_link_libraries(myapp_uitests PRIVATE imlui::testing_camera imlui::testing_recording)
+```
+
+```cpp
+import imlui.testing.recording_trouble;
+
+host.registerSingleton("recordingTrouble", std::make_shared<imlui::testing::RecordingTrouble>()); // in the setUp
+```
+
+```lua
+test("what was recorded is kept when the encoder fails", function(t)
+    madeUpCameras:plug { id = "desk" }
+    t:waitUntil(function() return camera.status == "running" end, 10000)
+    t:click("record")
+    t:waitUntil(function() return camera.recordedTime > 1 end, 10000)
+    recordingTrouble:setEncoderBroken(true)
+    t:waitUntil(function() return t:text("message") == "The recording ended early, its video is saved" end, 10000)
+end)
+```
+
+| `RecordingTrouble` | A recording that goes on | One that begins meanwhile |
+|---|---|---|
+| `setEncoderBroken(broken)` | Ends at its next picture: `ended` is `"failed"`, `message` `"the encoder failed"`. | The future fails: `Camera:record: the encoder failed`. |
+| `setDiskFull(full)` | Ends within about a second: `ended` is `"failed"`, `message` `"the disk is full"`. | The future fails: `Camera:record: the file can't be written: the disk is full`. |
+
+Both are as said until they are said to be `false`, and every test starts with neither. A recording that goes on leaves a
+file that plays, with all that was recorded (a real encoder that fails takes up to about a second of it along); one that
+begins meanwhile, or that has no picture yet (wait for `camera.recordedTime > 0`), leaves none. A GPU's encoder isn't replaced
+by the one in software here, as a real one that fails in the first second is: the recording always fails. The real disk's
+free space isn't looked at while there is a `RecordingTrouble`. On a system without an encoder (Linux without
+FFmpeg) every `record()` fails, as in the app. In a browser it does nothing: the browser records there.
 
 The library `imlui::testing` exists whichever way imlui is added: with `add_subdirectory` or `FetchContent` (as a
 subproject it is built only when a target links it), and from an installed imlui (`find_package`), which ships it with

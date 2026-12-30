@@ -639,7 +639,8 @@ imlui_add_app(my_app main.cpp BACKENDS gui SKINS material FEATURES recording mic
   isn't tried, nor a phone's browser.
 - **What was recorded isn't lost with the encoder**: where it fails on the way (a GPU's driver) or the disk gets full, the recording ends
   with a file of what came before, and [`ended`](elements.md#camera) is `"failed"`. A GPU's encoder that fails in the first second makes way for the one in
-  software. Tried with encoders that the tests break, not with a driver that crashed.
+  software. Tried with encoders that the tests break, not with a driver that crashed. An app's UI tests
+  [have a recording fail](ui-tests.md#recordings-that-fail) to see what it does then.
 - **A file is whole or not there**: it has another name until it is finished. When the app goes to the background, or ends,
   it waits a moment for that (2 and 5 seconds at most).
 

@@ -748,7 +748,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     (`recorder_fakes.cppm`), the system's own encoder, whose files the video feature's decoder reads again: length, colors,
     tone, a click seen and heard, the turn, and what is left when it breaks on the way (`PlatformEncoderOptions::breaksAt`: its types taken away on
     Windows, stopped on Android, an error in its place on Linux); on the GPU and in software, skipped where there is none; on Linux what its FFmpeg may do (`linux_encoder_test.cpp`); and that sound asks
-    for the `microphone` feature). `imlui_recording_sound_tests` has `Camera:record()` in scripts, in a program with
+    for the `microphone` feature; and `RecordingTrouble`, with which an app's tests have a recording fail). `imlui_recording_sound_tests` has `Camera:record()` in scripts, in a program with
     `recording` and `microphone`, both made up. `imlui_feature_gallery_tests` (`tests/features/gallery/`:
     `saveToGallery()` into a folder of the test's own by `IMLUI_GALLERY_DIR`; the user's own folders are only asked
     for, never written to). A feature

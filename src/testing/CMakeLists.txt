@@ -25,6 +25,8 @@
 #                                 cameras and microphones for an app's tests, over the ones imlui's own tests take
 #                                 (fake_camera, fake_microphone); each in a target of its own (below), as it brings its
 #                                 feature
+#   imlui.testing.recording_trouble
+#                                 recordings that fail, in a target of its own for the same reason
 #
 # Its own files (resources/resources.lua: the Lua side of the tests, imlui:/uitest/, `require "uitest"`) are embedded
 # here, as the module imlui.embedded.imlui_testing, not in the library's own manifest: an app that doesn't link
@@ -105,6 +107,10 @@ foreach(device camera microphone)
                              imlui_feature_${device}_core ON)
     _imlui_export_addon(testing_${device} imlui_testing_${device} imlui_testing_${device} "" "")
 endforeach()
+# imlui_testing_recording (imlui::testing_recording): the same for an app that records.
+_imlui_add_module_target(imlui_testing_recording ${CMAKE_CURRENT_SOURCE_DIR} imlui/testing/recording_trouble.cppm
+                         imlui_feature_recording ON)
+_imlui_export_addon(testing_recording imlui_testing_recording imlui_testing_recording "" "")
 if(NOT (PROJECT_IS_TOP_LEVEL AND IMLUI_BUILD_TESTS))
     set_target_properties(imlui_testing PROPERTIES EXCLUDE_FROM_ALL ON)
     if(NOT IMLUI_INSTALL)
