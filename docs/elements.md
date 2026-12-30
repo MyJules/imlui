@@ -2005,7 +2005,8 @@ body type; under a skin with no look of its own the neutral one, from the skin's
 
 **What it shows.** The Shortcuts with a non-empty `hint` (hint-only ones too), higher `priority` first, equal ones in
 tree order. A key that a focused control keeps for itself ([the rule](#shortcut): Space on a button Tab went to, what a
-text field being typed in takes) isn't shown meanwhile, as its Shortcut wouldn't fire. Neighbours (after that order)
+text field being typed in takes) isn't shown meanwhile, as its Shortcut wouldn't fire; what Enter or Escape does in the
+field is a [hint-only Shortcut's](#shortcut) to say. Neighbours (after that order)
 with the same `hint` join their keys: `↑` "move" and `↓` "move" are `↑↓ move` (one-character keys side by side, longer ones with a `/` between). A Shortcut with several chords shows the
 first that works, or its `keyLabel` when it has one. Each key is labelled as the user presses it where the app runs, as
 [`keyLabel()` and `keyParts()`](lua-api.md#keylabelkeys---string-keypartskeys---list) label it.
@@ -4071,6 +4072,17 @@ picks its own. (It replaced the `shortcut(keys, fn)` function, which was removed
 leaves its key to another `Shortcut` on the same chord, and isn't listed by `ui.shortcuts()`. A `Shortcut` without
 `onActivated` is **hint-only**: it describes a key that imlui or a control handles itself
 (`Shortcut { "Escape", hint = "close" }` in a `Dialog`, which closes on Escape anyway) and never takes the key.
+
+**The hint of a key that a text field takes** goes while the field is typed in, as the `Shortcut` doesn't fire then: Enter,
+Escape, the arrows and what types a character aren't in `ui.shortcuts()` and [`KeyHints`](#keyhints) meanwhile, F5 and
+Ctrl+S stay. What the key does *in* the field (its `onAccepted`, its `onCanceled`) is another thing to say, so say it with a
+hint-only `Shortcut`, which is always listed, shown while the field is typed in:
+
+```lua
+TextField { text = bind(s, "message"), focused = bind(s, "typing"), onAccepted = send },
+Shortcut { "Enter", hint = "open", onActivated = open },                               -- while nothing is typed
+Shortcut { "Enter", hint = "send", visible = function() return s.typing end },         -- hint-only: the field sends
+```
 
 **Signals:** `onActivated(self)`.
 
