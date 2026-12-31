@@ -1,78 +1,148 @@
-# [C++20] [Modules] Importer of a full BMI emits the module's anonymous-namespace variables, mangled as its own
+Status: file as new issue
+Suggested labels: `clang:modules`, `clang:codegen`, `miscompilation`
 
-When a TU imports a module through a full BMI (`--precompile`), clang emits the module's anonymous-namespace variables
-that need a dynamic initializer or a destructor in the importer's object file, with their initializers and the
-functions they use. It does so even for variables after `module :private;`. They are mangled with the *importer's*
-anonymous-namespace name, so two modules that each have an internal entity of the same name clash in any TU that
-imports both. Depending on the entity, that is a bogus compile error or a miscompile.
+Before posting (not part of the body): LLVM's AI Tool Use Policy (https://llvm.org/docs/AIToolPolicy.html) requires AI-written issue text to be labelled and kept apart from human-written text. Replace the bracketed line at the top of the body with a sentence or two of your own, and keep the label under it.
 
-With a reduced BMI (`-fmodule-output`) the importer emits none of it and both cases below work.
+Title: [C++20] [Modules] Importer of a full BMI emits and initializes the module's internal-linkage variables again
 
-Reproduced with clang 23.1.7 and 22.1.7, `x86_64-pc-windows-msvc`. CMake compiles the modules of an installed package
-with `--precompile`, so projects meet this when they consume an installed library.
+---
 
-## Miscompile: two variables become one symbol
+[Write one or two sentences in your own words here, for example how you ran into this.]
+
+*The rest of this report was written with an AI assistant (Claude), which also ran the commands shown.*
+
+### Summary
+
+A TU imports a named module through a full BMI and calls an exported, non-inline function. If the body of that function uses a namespace-scope variable with internal linkage (`static`, or in an anonymous namespace) that has a dynamic initializer, clang emits a second copy of the variable in the importer's object file and runs its initializer again there.
+
+With two such modules, the copies can also collide in the importer.
+
+### Reproducer
 
 ```cpp
-// cache_a.cppm
+// m.cppm
 module;
-#include <map>
-export module cache_a;
-export int count_a();
-module :private;
-namespace { std::map<int, int> cache; }
-int count_a() { cache[1] = 1; return static_cast<int>(cache.size()); }
+#include <cstdio>
+export module m;
+static int s = std::puts("init");
+export int f() { return s < 0; }
 ```
 ```cpp
-// cache_b.cppm: the same with cache_b and count_b
+// main.cpp
+import m;
+int main() { return f(); }
+```
+```sh
+clang++ -std=c++20 --precompile m.cppm -o m.pcm
+clang++ -std=c++20 -c m.pcm -o m.o
+clang++ -std=c++20 -fmodule-file=m=m.pcm -c main.cpp -o main.o
+clang++ main.o m.o -o main
+./main
+```
+
+Expected output (and the output with clang 18.1.8):
+
+```
+init
+```
+
+Actual output:
+
+```
+init
+init
+```
+
+### Consequence with two modules: a false error
+
+`b.cppm` is the same file as `a.cppm`, with `b` and `f_b`:
+
+```cpp
+// a.cppm
+export module a;
+namespace { struct T { T() {} ~T() {} int v = 0; }; T s; }
+export int f_a() { return s.v; }
+```
+```cpp
+// main.cpp
+import a;
+import b;
+int main() { return f_a() + f_b(); }
+```
+
+Built the same way, `main.cpp` does not compile:
+
+```
+b.cppm:3:55: error: definition with same mangled name '_ZN12_GLOBAL__N_11sE' as another definition
+a.cppm:3:55: note: previous definition is here
+```
+
+On Windows the name is `'?s@?A0x74C3D617@@3UT@?A0x74C3D617@@A'`. Both variables are mangled as members of the importer's own anonymous namespace.
+
+### Consequence with two modules: one object constructed and destroyed twice (Windows)
+
+If both variables have the same type, there is no error:
+
+```cpp
+// t.h
+extern "C" int printf(const char *, ...);
+struct T {
+  T() { printf("ctor %p\n", (void *)this); }
+  ~T() { printf("dtor %p\n", (void *)this); }
+  int v = 0;
+};
+```
+```cpp
+// a.cppm; b.cppm is the same with b and f_b. main.cpp is the one above.
 module;
-#include <map>
-export module cache_b;
-export int count_b();
-module :private;
-namespace { std::map<int, int> cache; }
-int count_b() { cache[1] = 1; return static_cast<int>(cache.size()); }
-```
-```cpp
-// main_cache.cpp
-import cache_a;
-import cache_b;
-int main() { return count_a() + count_b() == 2 ? 0 : 1; }
-```
-```
-clang++ -std=c++23 --precompile cache_a.cppm -o cache_a.pcm
-clang++ -std=c++23 --precompile cache_b.cppm -o cache_b.pcm
-clang++ -std=c++23 -c cache_a.pcm -o cache_a.o
-clang++ -std=c++23 -c cache_b.pcm -o cache_b.o
-clang++ -std=c++23 -fmodule-file=cache_a=cache_a.pcm -fmodule-file=cache_b=cache_b.pcm -c main_cache.cpp -o main.o
-clang++ main.o cache_a.o cache_b.o -o main.exe
+#include "t.h"
+export module a;
+namespace { T s; }
+export int f_a() { return s.v; }
 ```
 
-Expected: exit code 0. Actual: it ends with 0xC0000374 (STATUS_HEAP_CORRUPTION). `main.o` holds a `cache` of its own
-that both modules' initializers construct and whose destructor runs twice.
-
-## Rejects valid: "definition with same mangled name"
-
-```cpp
-// entry_a.cppm
-module;
-#include <vector>
-export module entry_a;
-export int count_a();
-module :private;
-namespace {
-struct Entry { int value; };
-std::vector<Entry> entries_a;
-}
-int count_a() { entries_a.push_back({1}); return static_cast<int>(entries_a.size()); }
-```
-
-`entry_b.cppm` is the same with `entry_b`, `count_b` and `entries_b`; `main_entry.cpp` imports both. Built as above,
-compiling `main_entry.cpp` fails:
+The program has two `T` objects, so two constructor calls are expected. On `x86_64-pc-windows-msvc` there are four, two of them on the same address:
 
 ```
-vector:831:18: error: definition with same mangled name '??1?$vector@UEntry@?A0x15BB9B2A@@V?$allocator@UEntry@?A0x15BB9B2A@@@std@@@std@@QEAA@XZ' as another definition
+ctor 00007FF631343B08
+ctor 00007FF631343B08
+ctor 00007FF631343B0C
+ctor 00007FF631343B10
+dtor 00007FF631343B10
+dtor 00007FF631343B0C
+dtor 00007FF631343B08
+dtor 00007FF631343B08
 ```
 
-Expected: it compiles. The two `Entry` are distinct types with internal linkage, and the importer has no reason to emit
-either module's variables. It also runs the module's initializers once more in every importing TU.
+With `std::map<int, int>` instead of `T`, the program ends with `0xC0000374` (`STATUS_HEAP_CORRUPTION`).
+
+On `x86_64-unknown-linux-gnu` there are three constructor calls on three addresses: the importer has one extra object, and it is not destroyed twice.
+
+### When it happens
+
+- The BMI has to be a full one: `--precompile`, or `-fmodule-output -fno-modules-reduced-bmi`. With a reduced BMI (`-fmodule-output`, clang 22) the first reproducer prints `init` once.
+- The importer has to call the function that uses the variable. If it only imports the module, or if no called function uses the variable, nothing extra is emitted.
+- Compiling the importer with `-O2` does not change it (tested with the shared-type case on Linux).
+- `module :private;` does not matter. The two-class case fails the same way if everything after the declaration of `f_a` is in the private module fragment.
+
+CMake uses `--precompile` to build BMIs for the modules of an installed (imported) target, so consumers of an installed library can hit this while the library's own build does not.
+
+### Versions
+
+| clang | target | result |
+|---|---|---|
+| 18.1.8 | Linux (libstdc++) | correct |
+| 20.1.8, 21.1.8 | Linux (libstdc++) | bug |
+| 22.1.7 (a255c1ed36a1) | Linux (libstdc++) | bug |
+| 22.1.7 (a255c1ed36a1) | Windows (MSVC STL) | bug |
+
+19 was not tested. An earlier form of the two-module cases, with `std::vector` and `std::map`, also failed with 23.1.7 on Windows; the reduced files above were not run with 23. Trunk was not tested.
+
+### Possible cause (from reading the source, not verified)
+
+`shouldVarGenerateHereOnly` in `ASTWriterDecl.cpp` returns true only for `GVA_StrongExternal` and above, so an internal-linkage variable of a module interface is not marked as "emitted by the module's own object file". `ASTReader::isConsumerInterestedIn` then passes the variable to CodeGen as soon as something deserializes it, which the body of the called function seems to do. Both functions look the same in this respect on `main` at 8ac672c2454d.
+
+Related:
+
+- #59765 was the same symptom for variables with external linkage (fixed in 2023).
+- `clang/test/Modules/pr212170.cppm`, added by #218304, checks that a consumer does not emit copies of the module's internal variables. Its consumer does not call a function that uses them, so it would not see this case.

@@ -99,12 +99,19 @@ const std::string& Example::name() const { return m_name; }
 - **A name declared in a module's anonymous namespace is unique across imlui's modules** within the same enclosing
   namespace: a type (struct, class, union, enum), a function or a variable, whatever its module (`FontEntry` and
   `CacheEntry`, not two `imlui::(anon)::Entry`; `saveHooksRegistered`, not a `registered` in every module that
-  registers a cache). Aliases (`using X = ...;`, `namespace fs = ...;`) name no symbol and may repeat. The reason is a
-  clang bug: a file that imports a module through a full BMI (an installed imlui's modules) emits that module's
-  anonymous-namespace variables, what they use and their initializers under the *importer's* anonymous namespace, so
-  two modules' entities of one name clash ("definition with same mangled name") or, for two variables of one name and
-  type, silently become one object constructed and destroyed twice. A prefix of the module's subject is enough
-  (`pakShown`, `tokenStack`). The repro and what is known: `tools/repro/anon-namespace-mangling/`.
+  registers a cache). Aliases (`using X = ...;`, `namespace fs = ...;`) name no symbol and may repeat. A prefix of the
+  module's subject is enough (`pakShown`, `tokenStack`). The reason is a clang bug, on Windows and Linux. A file
+  imports a module through a full BMI (an installed imlui's modules) and calls a function of it whose body uses a
+  variable with internal linkage (`static` or in an anonymous namespace) that has a dynamic initializer or a
+  destructor. Then clang emits a copy of the variable in that file too, as if it were the file's own, and runs its
+  initializer again.
+  - *What the rule avoids*: the copies of two modules meeting in one file. With one name they clash ("definition with
+    same mangled name"; a type's name is enough), or, on Windows, two variables of one name and type silently become one
+    object constructed and destroyed twice.
+  - *What it doesn't avoid*: the copy itself. The module's functions never use it, but its initializer runs once more
+    in each such file of an installed imlui's consumer, with whatever that does outside the variable. A variable that
+    no function uses (`const bool registered = registerCache(...);`) isn't copied.
+  - The repro and what is known: [`tools/repro/anon-namespace-mangling/`](tools/repro/anon-namespace-mangling/README.md).
 - Exceptions, because importers need the body: **templates** (e.g. `log::info<Args...>`,
   `Renderer::forEachChild<F>`), **`constexpr`** functions and constants, **`= default` / `= delete`**
   special members, and **`inline`** functions that other modules call on a hot path (clang inlines no function of
