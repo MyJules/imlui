@@ -4447,6 +4447,7 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
 | `imlui.features.camera.formats` | `chooseFormat(formats, wish)`, `chooseDevice(devices, "front")`, `keepDevice` (the same while one is on), `listed(formats)`: sorted, each once |
 | `imlui.features.camera.frame_stream` | `FrameStream`: a `Stream` for frames in memory, and its `FrameSink`, where a thread puts them (`opened`, `frame`, `failed`) |
 | `imlui.features.camera.driver_backend` | `driverBackend(Driver)`: a `Backend` made of a system's calls that block: a `Driver` lists the cameras and waits for a change, a `Reader` opens one and reads it, each on a thread of its own |
+| `imlui.features.camera.callback_context` | `CallbackContext`: what a system's callbacks get in place of an object's address when they may still come after they were taken back; `CallbackContext::use<T>(context, note)` finds the object, or nothing once it is gone. Android's alone so far |
 | `imlui.features.camera.raw_picture` | `frameOf(RawPicture)`: a camera's bytes (NV12, I420, YV12, YUY2, RGBA, Motion JPEG) as a `Frame`, or why they are none: every size is checked against the bytes there are |
 | `imlui.features.camera.phone_camera` | What a phone's camera says, in the feature's terms, with nothing of Android's: `pictureTurn(sensor, display, facing)`, `phoneFormats` and `rangeFor` (sizes, their shortest times and the ranges of rates), `nameByFacing`, and `frameOf(SampledPicture)`: planes with any step from sample to sample (Android's YUV_420_888) as a `Frame`; `zoomedArea` and `focusArea` on the sensor, `stillSize`: which of its photos goes with a stream, and `LightWatch` and `FlashWatch`: when a light that went on has settled, and when a flash is worked out |
 | `imlui.features.camera.still_picture` | `stillPicture(still, shape)`: a photo the camera took itself as a `Picture` that shows what the stream showed: its middle in those proportions, mirrored, zoomed |
@@ -4559,6 +4560,14 @@ feature's way: `FrameQueue` with `dropOldest`, `FramePresenter`, the shader or t
   Android would take it back for this one, unless Android says that the apps' priorities changed. Nothing tells that
   the camera service is there again after it ended: a list with a camera that couldn't be asked about is read again after
   2 s.
+  - *Callbacks that come late.* Turning a camera off makes it available again, which Android tells on a thread of its own, one for the
+    process. `ACameraManager_unregisterExtendedAvailabilityCallback` doesn't wait for what is on its way there: not at all on Android 10,
+    5 ms at most from 11 on. So an app that ended with its camera on, whose `Manager` was destroyed right after the camera, aborted now and
+    then ("pthread_mutex_lock called on a destroyed mutex" on `C2N-mgr-looper`). As nothing tells when the last callback has come,
+    the manager's callbacks get a `CallbackContext`, a number that is never given twice, and find nothing once the `Manager` is gone; its
+    destructor waits for one that is running. The table of those that live is the one thing kept until the process ends. The images'
+    callbacks have one too: `AImageReader_delete` leaves the last reference, and the end of its thread, to whoever has it on
+    Android 10. The camera's and its session's need none: `ACameraDevice_close` ends their thread and waits for it.
   - *Zoom, light, focus, brightness* change the repeating request of the running session, on the reader's thread between two pictures. Zoom is
     `CONTROL_ZOOM_RATIO` where the camera has a range for it (Android 11 and later: below 1 with a wide lens), else
     `SCALER_CROP_REGION`. The light is `FLASH_MODE_TORCH`. `focusAt` is one request with the focus's trigger, in `AF_MODE_AUTO`, with

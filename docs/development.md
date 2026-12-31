@@ -738,7 +738,7 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     all of those on the GPU and in software, and `GpuDecoder.*`: the same pictures from both, and the fallback, with devices
     that aren't there, aren't a GPU or are lost on the way (`gpu_device.cppm`), skipped without a GPU that decodes H.264; where an Android codec's buffer has its picture, on every machine),
     `imlui_feature_camera_tests` (`tests/features/camera/`: which format a wish takes, each raw layout and Motion JPEG to
-    its colors, what a phone says of its cameras and how its planes lie (on every machine), SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
+    its colors, what a phone says of its cameras and how its planes lie, a system that calls back too late (on every machine), SDL's driver with a made-up device below it (`made_up_device.c`) in every format it lists, and the
     `Camera` element and `cameras()` with made-up cameras (`imlui.testing.fake_camera`, and what apps get of them, `MadeUpCameras`) behind the real threads:
     busy, unplugged, stalled, refused, turned, their photos; [no real one](#a-real-camera)),
     `imlui_feature_microphone_tests` (`tests/features/microphone/`: the `Microphone` element and `microphones()` with
@@ -1127,6 +1127,10 @@ for i in $(seq 100); do
 done
 pidof $app; logcat -b crash -d | grep -E "Fatal signal|#0"
 ```
+
+What the camera's callbacks find as an app ends (`imlui.features.camera.callback_context`) shows in the first loop, but rarely: a
+callback that found a destroyed object aborted one end in some tens. To see it each time, let `Manager::available` and
+`unavailable` in `backends/gui/android.cpp` sleep for 30 ms first, for the trial alone, on Android 10 and on a new one.
 
 ### A real microphone
 
