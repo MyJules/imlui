@@ -322,13 +322,21 @@ doesn't depend on `Engine`.
 - **Known crash: clang-tidy 22.1.7 segfaults on some modules** (an access violation in
   `readability-identifier-naming`, the stack dump ending in `ASTMatcher: Processing 'readability-identifier-naming'
   against: TranslationUnitDecl`). It is a clang-tidy bug with no workaround in our code, reduced to six small modules and a
-  two-line file in `tools/repro/clang-tidy-identifier-naming/` (its `REPORT.md` is the text to file); what is known:
+  two-line file in [`tools/repro/clang-tidy-identifier-naming/`](../tools/repro/clang-tidy-identifier-naming/README.md).
+  An open LLVM issue is about the same kind of crash,
+  [#221463](https://github.com/llvm/llvm-project/issues/221463); the repro's `REPORT.md` is a comment for it, not sent
+  yet. What is known:
+  - **The likely cause**: clang-tidy walks a template's list of specializations while loading more declarations from the
+    BMIs, which makes the list grow and move under the walk. That was traced on Linux with the files of #221463. That the
+    crash on Windows is the same bug is an assumption, as LLVM's Windows binaries have no symbols. LLVM 22.1.0 fixed a
+    part of it ([#176629](https://github.com/llvm/llvm-project/issues/176629)); 23 wasn't tried.
   - **Deterministic for a given set of BMIs, but which files crash depends on the build.** With fresh BMIs from one
     `clang-debug` build, 41 of 205 files crashed every time, alone or in parallel (most of `skin/fluent/*`,
     `skin/registry`, `skin/material/material_skin`, `widgets/{card,chart,dialog,dropdown,menu,navigation_drawer,
     progress,slider,snackbar,spin_box,tabs,text,widgets}`, `theme/{icons,font_scope,font_face_scope}`, `ui/props`,
     `types/lua_convert`, `lua/theme_table`, `resources/embedded_mount`); another agent's build of a nearby commit had a
-    different list of 23. Rebuilding a module's BMI unchanged keeps the result; changing what a BMI holds moves it.
+    different list of 23. Rebuilding a module's BMI unchanged keeps the result; changing what a BMI holds moves it, and
+    so does the length of the folders' paths: the repro, with the same sources, crashed for 10 of 24 folder names.
     So a list of known crashes goes stale with any change.
   - **It's the check's own AST walk over imported declarations.** The check matches the `TranslationUnitDecl` and
     walks the whole AST with its own visitor, imported modules' declarations included (modules put them all in the
@@ -354,9 +362,7 @@ doesn't depend on `Engine`.
     2 of 406 crashed in December 2026): a few crashes are the bug, many mean the check hardly ran. Rebuild first (`cmake --build build/clang-debug`, which the `tidy` target does), and don't
     run it while another build rewrites the BMIs. The `clang-release` and `clang-asan` builds work too after a
     build; before one, their compile commands lack the new modules and clang-tidy falls back to a guessed command
-    (errors about `module;`). Report upstream with a reduced repro when time allows: two or three modules with
-    `#include <math.h>` / spdlog in their global module fragments (the repro keeps spdlog), one that imports them, and a TU that imports that
-    one along with `import std`.
+    (errors about `module;`).
 - **clice** (a C++ language server with modules support) is configured by `clice.toml` to use
   `build/clang-debug`'s compile commands. Its cache lives in `.clice/`, which is git-ignored.
 - **Lua in the editor.** Configuring imlui as the top-level project writes `.luarc.json` at the repo root and the
@@ -679,7 +685,8 @@ executables then find a system libc++ or none: pass the RPATH above), and so doe
     both `imlui.theme.font_library` and `imlui.skin.registry`), clang emits two definitions with one mangled name
     ("definition with same mangled name"). Give such a type a name of its own (`SkinEntry`): the
     [code style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment) asks it of every name
-    in a module's anonymous namespace, for the same clash on Windows (`tools/repro/anon-namespace-mangling/`).
+    in a module's anonymous namespace, for a clash that comes on Windows and Linux in a file that imports two modules
+    through full BMIs ([the repro](../tools/repro/anon-namespace-mangling/README.md)).
   - Function arguments are evaluated in no set order: right to left on Windows, left to right on Linux.
     `f(std::move(p), use(*p))` worked on Windows only. Take what needs `p` into a local first.
 
@@ -2333,8 +2340,8 @@ Before a change merges:
 - **Anonymous-namespace names are unique across modules.** A type, function or variable declared in a module's
   anonymous namespace has a name no other module's anonymous namespace uses in the same enclosing namespace (common
   ones such as `registered`, `Entry`, `state()` and `clear` are taken): grep `src/` for it. A clang bug makes
-  an importer of a full BMI (an installed imlui) emit them under its own name, so two of one name clash or become one
-  object. See [the rule](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment).
+  an importer of a full BMI (an installed imlui) emit some of them again under its own name, so two of one name clash or
+  become one object. See [the rule](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment).
 - A new kind of UI churn (an element that opens windows or popups, a cache, a timer source) has a leak suite scenario
   ([The leak suite](#the-leak-suite)); the exit-time leak report stays empty.
 - Docs updated in the same change ([Changelog](changelog.md), the reference pages, this page for build or test

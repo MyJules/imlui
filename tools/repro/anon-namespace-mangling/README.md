@@ -1,51 +1,155 @@
-# clang: an importer emits the anonymous namespaces of a full BMI under its own name
+# clang: an importer of a full BMI makes the module's internal variables again
 
-A reduced repro of a clang bug to report upstream (not filed yet, the text is in [REPORT.md](REPORT.md); see [the roadmap](../../../docs/roadmap.md#next)).
-It is why imlui's [code style](../../../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)
-asks for names in anonymous namespaces that are unique across its modules.
+A reduced repro of a clang bug. **Not filed yet**: the text is in [REPORT.md](REPORT.md), for a new issue (see
+[the roadmap](../../../docs/roadmap.md#next)). It is why imlui's
+[code style](../../../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment) asks for names in
+anonymous namespaces that are unique across its modules. The folder has the name of the first form found; the bug isn't
+only about anonymous namespaces.
 
 ## What happens
 
-When a translation unit imports a module through a full BMI (`clang++ --precompile`, which is what CMake runs for
-the modules of an *installed* package: `CMAKE_CXX_COMPILE_BMI` in `Modules/Compiler/Clang-CXX.cmake`), clang emits,
-in the importer's object file, the namespace-scope variables of the module's anonymous namespace that need a dynamic
-initializer or a destructor, the template instantiations and functions they use, and their initializers. It even does
-so for entities after `module :private;`, which no importer can name. All of it is mangled with the *importer's*
-anonymous-namespace name (`?A0x<hash of the importer's file>` with the MSVC ABI), not the module's. So two modules
-whose anonymous namespaces declare the same name clash in any file that imports both, directly or not:
+A file imports a module through a full BMI and calls a function of it that isn't inline. The function's body uses a
+variable at namespace scope that has internal linkage (`static`, or in an anonymous namespace) and needs code at the
+start or the end of the program (a dynamic initializer, or a destructor). Then clang puts a second copy of that variable
+into the importer's object file, and its initializer runs there again. The copy is mangled as if it were the importer's
+own, so the copies of two modules can meet.
 
-- `entry_a.cppm` and `entry_b.cppm` each have `namespace { struct Entry { int value; }; std::vector<Entry> ...; }`.
-  `main_entry.cpp`, which imports both, fails to compile: `error: definition with same mangled name
-  '??1?$vector@UEntry@?A0x43757C02@@...@std@@QEAA@XZ' as another definition`.
-- `cache_a.cppm` and `cache_b.cppm` each have `namespace { std::map<int, int> cache; }`. `main_cache.cpp` compiles,
-  but its two copies of `cache` are one symbol, constructed twice and destroyed twice: the program ends with
-  `STATUS_HEAP_CORRUPTION` (exit `-1073740940`; AddressSanitizer reports a heap-use-after-free in `~map`).
-- Not shown here: a function of the anonymous namespace that such an initializer calls clashes the same way when both
-  modules have one of that name and signature, and every importer runs the initializers again (a namespace-scope
-  `const bool registered = registerSomething();` registers once more per importing file).
+| Folder | What it has | What goes wrong |
+|---|---|---|
+| `one-module/` | one module with a `static` variable, 7 lines with its importer | the initializer runs twice |
+| `same-name/` | two modules, each with a type `T` and a variable `s` of its own | the importer doesn't compile: "definition with same mangled name" |
+| `same-type/` | two modules, each with a variable `s` of one shared type | Windows: one object is constructed twice and destroyed twice. Linux: one object too many |
+| `type-name/` | two modules, each with a type `Entry` of its own in a `std::vector`; the variables have different names | the importer doesn't compile: the type's name is enough for the clash |
 
-With a reduced BMI (`-fmodule-output`, one-phase, what CMake runs for a module of the project itself) the importer
-emits nothing of the module's anonymous namespace, and both cases build and run.
+All of it is valid C++: such entities are distinct in each module, and an importer has no reason to emit them.
 
-Both cases are valid C++: an anonymous namespace's entities are distinct in each translation unit, and an importer
-should never emit a module's TU-local entities.
+**When it happens**
+
+- The BMI is a full one: `--precompile`, or `-fmodule-output -fno-modules-reduced-bmi`. CMake uses `--precompile` for the
+  modules of an *installed* package, so a package's consumer can meet this while the package's own build doesn't. With a
+  reduced BMI (`-fmodule-output` in clang 22) every case here is right.
+- The importer calls a function whose own body uses the variable. A file that only imports the module gets nothing
+  extra, and neither does one whose called function reaches the variable only through another function of the module.
+  A variable that no function uses (`const bool registered = registerSomething();`) isn't initialized again.
+- `module :private;` doesn't matter: `same-name` fails the same way with the variable after it.
 
 ## Running it
+
+On Windows, with `clang++` on `PATH`, all cases with both kinds of BMI:
 
 ```powershell
 pwsh -File tools/repro/anon-namespace-mangling/run.ps1 [-Out <folder>]
 ```
 
-It builds each case with `--precompile` and with `-fmodule-output`, using `clang++` from `PATH`, and prints each
-step's exit code and errors. With clang 22.1.7 and 23.1.7 (`x86_64-pc-windows-msvc`, MSVC STL) on Windows:
+Or by hand, on Windows (Git Bash) and Linux alike, in a copy of the folder. One module, in `one-module/`:
 
-| Case | `--precompile` (full BMI) | `-fmodule-output` (reduced BMI) |
+```sh
+clang++ -std=c++20 --precompile m.cppm -o m.pcm
+clang++ -std=c++20 -c m.pcm -o m.o
+clang++ -std=c++20 -fmodule-file=m=m.pcm -c main.cpp -o main.o
+clang++ main.o m.o -o main.exe
+./main.exe
+```
+
+Two modules, in each of the other three folders:
+
+```sh
+clang++ -std=c++20 --precompile a.cppm -o a.pcm
+clang++ -std=c++20 --precompile b.cppm -o b.pcm
+clang++ -std=c++20 -c a.pcm -o a.o
+clang++ -std=c++20 -c b.pcm -o b.o
+clang++ -std=c++20 -fmodule-file=a=a.pcm -fmodule-file=b=b.pcm -c main.cpp -o main.o
+clang++ main.o a.o b.o -o main.exe
+./main.exe
+```
+
+## Output
+
+From the commands above with clang 22.1.7 (folders cut from the paths, and the lines that quote the source left out).
+
+Windows (`x86_64-pc-windows-msvc`):
+
+```
+one-module:
+init
+init
+
+same-name:
+b.cppm:3:55: error: definition with same mangled name '?s@?A0x74C3D617@@3UT@?A0x74C3D617@@A' as another definition
+a.cppm:3:55: note: previous definition is here
+1 error generated.
+
+same-type:
+ctor 00007FF6867E3B08
+ctor 00007FF6867E3B08
+ctor 00007FF6867E3B0C
+ctor 00007FF6867E3B10
+dtor 00007FF6867E3B10
+dtor 00007FF6867E3B0C
+dtor 00007FF6867E3B08
+dtor 00007FF6867E3B08
+
+type-name:
+vector:831:18: error: definition with same mangled name '??1?$vector@UEntry@?A0x74C3D617@@V?$allocator@UEntry@?A0x74C3D617@@@std@@@std@@QEAA@XZ' as another definition
+vector:831:18: note: previous definition is here
+1 error generated.
+```
+
+Linux (`x86_64-unknown-linux-gnu`, libstdc++ 15):
+
+```
+one-module:
+init
+init
+
+same-name:
+b.cppm:3:55: error: definition with same mangled name '_ZN12_GLOBAL__N_11sE' as another definition
+a.cppm:3:55: note: previous definition is here
+1 error generated.
+
+same-type:
+ctor 0x63b48ba12040
+ctor 0x63b48ba12048
+ctor 0x63b48ba1203c
+dtor 0x63b48ba1203c
+dtor 0x63b48ba12048
+dtor 0x63b48ba12040
+
+type-name:
+stl_vector.h:373:7: error: definition with same mangled name '_ZNSt12_Vector_baseIN12_GLOBAL__N_15EntryESaIS1_EED2Ev' as another definition
+... (three more of the kind)
+4 errors generated.
+```
+
+Right would be one `init`, two `ctor` and two `dtor` lines, and no error. With a reduced BMI (`run.ps1` builds that too)
+it is so.
+
+## Tested
+
+| clang | Where | Result |
 |---|---|---|
-| `entry` (same type name) | `main_entry.cpp`: definition with same mangled name | builds, runs, exit 0 |
-| `cache` (same variable) | builds; run: heap corruption at exit | builds, runs, exit 0 |
+| 18.1.8 | Linux, libstdc++ | right |
+| 20.1.8, 21.1.8 | Linux, libstdc++ | the bug |
+| 22.1.7 | Linux, libstdc++, and Windows, MSVC STL | the bug |
 
-The files use `#include` in the global module fragment rather than `import std`, so the repro needs no standard
-library module and builds with plain `clang++` commands (imlui's own code imports `std`).
+Not tested: 19, 23 and trunk. An earlier form of the two-module cases, with `std::vector` and `std::map`, failed with
+23.1.7 on Windows too. With a `std::map<int, int>` instead of `T` in `same-type`, the program ends with
+`STATUS_HEAP_CORRUPTION` (0xC0000374) on Windows (22.1.7).
 
-The Itanium ABI shows the type clash too ([Development](../../../docs/development.md#building-on-linux): the
-anonymous namespace is `(anonymous namespace)` there, whatever the module). This repro was only run on Windows.
+Seen by the way, and not in the report: on Windows, an object file made from a full BMI (`-c m.pcm`) lacks the
+initializer of an internal variable that nothing uses, so it never runs. On Linux it does. CMake doesn't build a
+library's objects that way.
+
+## Reporting it
+
+- LLVM's [AI Tool Use Policy](https://llvm.org/docs/AIToolPolicy.html) asks that text written with an AI is labelled and
+  kept apart from a person's own. So REPORT.md needs both: the line that says it was written with an AI assistant stays,
+  and the reporter replaces the line in brackets with words of their own.
+- The closest issues, none of them this one: [#59765](https://github.com/llvm/llvm-project/issues/59765) (closed: the same
+  for variables with external linkage, fixed in 2023), [#119947](https://github.com/llvm/llvm-project/issues/119947)
+  (closed: the same error text, for templates over types of an unnamed namespace),
+  [#219657](https://github.com/llvm/llvm-project/issues/219657),
+  [#171548](https://github.com/llvm/llvm-project/issues/171548) and
+  [#195661](https://github.com/llvm/llvm-project/issues/195661) (open: the same error text, for `static inline` functions of
+  headers), [#234701](https://github.com/llvm/llvm-project/issues/234701) (open: lambdas),
+  [#212170](https://github.com/llvm/llvm-project/issues/212170) (closed: its test nearly covers this case).

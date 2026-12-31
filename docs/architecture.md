@@ -425,8 +425,9 @@ that poll until the resume. A desktop sends none of them.
    that is destroyed at once (a new screen density, a system overlay's change) sends no background event at all: SDL
    drops the pause it had queued when the end comes. OpenGL is safe, as SDL has Java wait for the frame loop there
    (up to 0.5 s). SDL_GPU's Vulkan driver (3.4.20, `VULKAN_INTERNAL_AcquireSwapchainTexture`) notes a lost surface, and
-   at the next frame destroys it and makes another. With no `ANativeWindow` that fails, SDL keeps the handle of the
-   destroyed one, and whatever comes next destroys it again: a SIGSEGV in `vkDestroySurfaceKHR`. Nor does it see the
+   at the next frame destroys it and makes another. With no `ANativeWindow` making the surface fails, SDL keeps the
+   handle of the destroyed one, and whatever comes next destroys it again: a SIGSEGV in `vkDestroySurfaceKHR`. (When only
+   the swapchain fails, the new surface's handle is good.) SDL's main still does so (2026-12-31). Nor does it see the
    loss when the window's size changed meanwhile (a rotation): it rebuilds the swapchain on the old surface, at every
    frame, in vain. So on Android imlui never lets SDL get there. `GpuBackend::present()` keeps to
    **`imlui.platform.surface_claim`**:
@@ -809,7 +810,8 @@ take the GL context, and a browser the WebGL one. The window then starts its ren
    It is asked before everything that draws. Three frames in a row that can't be submitted are a lost device too. With
    OpenGL, SDL sends `SDL_EVENT_RENDER_DEVICE_RESET` on Android, and `imlui.platform.web_page` passes the canvas's events on.
    SDL (3.4.20, `android_egl_context_restore`) sends it at every return of the app for a window without a GL context
-   too: `SdlWindow` ignores it for one, as it says nothing of an SDL_GPU device.
+   too: `SdlWindow` ignores it for one, as it says nothing of an SDL_GPU device. Fixed upstream in SDL's commit
+   `5e2f8adce9` (in the 3.5.2 preview); the workaround stays while imlui vendors SDL 3.4 ([roadmap](roadmap.md#next)).
    A minimized window, or a phone's app whose surface is gone while it is in the background, is none of these.
 2. *Starting again.* `RenderBackend::restart()` makes a new device or context (the same API) and ImGui's backends for it.
    ImGui uploads the fonts again, and makes the secondary windows again. The window's reset callback has the Engine clear
@@ -4268,8 +4270,10 @@ nothing.
   as the file's descriptor. The process's 0 is free from then on, the graphics driver's fences take it, the next address
   closes it under them (the exception stays pending on the worker, where each later open gives 0 too), and Android ends
   the app: `fdsan: attempted to close file descriptor 0`, in `vkQueuePresentKHR`, `fdopen` or a binder thread, seconds
-  later. Tests: `ContentAddress.*` in the [Android test app](development.md#running-tests-on-an-android-emulator), as
-  only an app has Java; `FileAddress.OnlyContentFileOpensAContentAddress` looks for SDL's functions in the sources.
+  later. Fixed upstream on SDL's main ([PR #15691](https://github.com/libsdl-org/SDL/pull/15691), for 3.6); the
+  workaround stays while imlui vendors SDL 3.4 ([roadmap](roadmap.md#next)). Tests: `ContentAddress.*` in the [Android
+  test app](development.md#running-tests-on-an-android-emulator), as only an app has Java;
+  `FileAddress.OnlyContentFileOpensAContentAddress` looks for SDL's functions in the sources.
 - **Another sound track** gets a codec of its own before the old one goes, so one there is no codec for changes nothing.
   The extractor doesn't tell the default; an MP4's is read by `mp4_edits`, not from a server.
 - **How much has loaded** is `AMediaExtractor_getCachedDuration`, the system's estimate, added to where the file is read.

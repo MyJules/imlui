@@ -484,21 +484,35 @@ Follow-ups not scheduled yet:
   focused one's counts).
 - [The terminal](terminal.md#what-doesnt-show): images. An `Image` shows its `alt` text there; whether to draw it in
   half blocks is undecided.
-- clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
-  mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
-  report it upstream (the reduced repro and the text are in `tools/repro/clang-tidy-identifier-naming/`), and re-check with
-  the next LLVM release.
-- clang 22.1.7 (and 23.1.7) emits a module's anonymous-namespace entities in each file that imports it through a full BMI
-  (`--precompile`, what CMake runs for an installed package's modules), mangled with the importer's anonymous
-  namespace: two modules that each have `namespace { struct Entry {}; }` in a `std::vector` fail to compile in a file
-  that imports both ("definition with same mangled name"), two same-named `std::map` variables become one object
-  destroyed twice, and the importer runs the module's initializers again. The reduced repro,
-  `tools/repro/anon-namespace-mangling/` (two modules and a consumer, built with `--precompile` and with
-  `-fmodule-output`, which doesn't reproduce), reproduces on Windows: report it upstream (the text is in its `REPORT.md`), and re-check with
-  the next LLVM release. Meanwhile imlui keeps such names unique
-  ([code style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)); by the repro, an
-  installed package's consumer still runs the private initializers again (a second `diag::registerCache` entry per
-  importing file, reading that file's own empty copies; not checked in the package consumer yet).
+- **clang-tidy 22.1.7 crashes** in `readability-identifier-naming` on some modules, depending on the build and even on
+  the length of its folder's path (see [Development](development.md#clang-tidy-and-clice)). An open LLVM issue covers
+  this kind of crash, [#221463](https://github.com/llvm/llvm-project/issues/221463). Left: send the comment for it (the
+  text is in [the repro's folder](../tools/repro/clang-tidy-identifier-naming/README.md)), and check again with the
+  next LLVM release.
+- **clang makes a module's internal variables again in an importer** (seen on Linux with 20.1.8,
+  21.1.8 and 22.1.7, on Windows with 22.1.7, and an earlier form there with 23.1.7; 18.1.8 is right). It needs a full
+  BMI (`--precompile`, what CMake runs for an installed package's modules) and a call of a function whose body uses a
+  variable with internal linkage and a dynamic initializer or a destructor. The importer then has a copy of the
+  variable and runs its initializer again, and the copies of two modules clash when their names are the same. imlui
+  keeps such names unique ([code
+  style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)), which avoids the clash and
+  not the second initializer. The `registerCache` variables aren't affected, as no function uses them. Left: report it
+  as a new issue (the text is in [the repro's folder](../tools/repro/anon-namespace-mangling/README.md)), check again
+  with the next LLVM release, and look through imlui's own variables for an initializer that does harm when it runs
+  twice (not checked).
+- **SDL's fixes for Android.** imlui vendors SDL 3.4.20 and works around three of its bugs. When SDL is updated past the
+  fixes (3.6, by its milestone), remove two of the workarounds:
+  - `SdlWindow` ignoring `SDL_EVENT_RENDER_DEVICE_RESET` for a window without OpenGL
+    (`src/imlui/features/gui/sdl_window.cppm`), fixed by SDL's commit `5e2f8adce9` (in the 3.5.2 preview, not in 3.4.22);
+  - never opening a `content://` address with SDL (`src/wrap/file_address.cppm`), fixed by
+    [PR #15691](https://github.com/libsdl-org/SDL/pull/15691) (on SDL's main, not in 3.5.2). `ContentFile` also gives the
+    error's text: see first what would be lost.
+
+  Check the third again: the lost Vulkan surface that is destroyed twice
+  (`src/imlui/features/gui/surface_claim.cppm`) is still in SDL's main (2026-12-31;
+  [#16878](https://github.com/libsdl-org/SDL/issues/16878) was closed, and
+  [PR #16892](https://github.com/libsdl-org/SDL/pull/16892) wasn't merged). SDL takes no bug reports or pull requests
+  written by an AI (its `AGENTS.md`), so a report has to be a person's own, with a crash log and a program that shows it.
 - CI on more platforms: [CI](development.md#continuous-integration) runs `tools/check.ps1` on Windows and on Linux
   (clang with libc++, the leak suite and LeakSanitizer included). Left, on Linux: the window tests made blocking once
   they have passed on the runner for a while, the SDL_GPU ones under Mesa's lavapipe (SDL_GPU finds no Vulkan device
