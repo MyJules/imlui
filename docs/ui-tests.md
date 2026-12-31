@@ -80,6 +80,11 @@ actions' wait for their target, `:visible()`) gives up only when its time has pa
 simulated budget is spent (60 frames for a second, a few milliseconds headless), it goes on for the same time of real
 time, rendering a frame every 10ms (the app's clock barely moves meanwhile). So a slow or busy machine doesn't fail a
 test whose background work just took longer, and a wait that never succeeds costs its timeout in real time.
+imlui's own waits for a device or a worker thread need both clocks too: a [`Camera`](elements.md#camera)'s 10 seconds for
+its first picture and the 3 for its light, a recording's 5 seconds for the microphone's first sound and 10 for the
+camera to be back after a permission prompt, and the 0.3 seconds after which a `Video` is `"buffering"`. So a
+`t:wait(10000)` doesn't make a camera fail that has had no real time to start. What goes wrong is best tested with a
+made-up device that says so (below) rather than by waiting for one to give nothing.
 
 **The wall clock** is pinned too, so an app that shows a date or a clock shows the same one on every run and machine
 (screenshots included): `os.time()` starts at **2026-01-15 12:00:00 UTC** (`1768478400`) in every test and moves with

@@ -106,6 +106,7 @@ protected:
         if (patient) waitForSound();
         heard = deviceRuns ? audio::renderOffline(static_cast<std::size_t>(step * audio::mixRate)) : std::vector<float>{};
         h.advanceTime(step);
+        advanceRealTime(step); // as in an app, where the clocks are one
         video->tell(clockTime());
         runPosted();
         if (secondsUntilFrame() <= 0) frame();
@@ -1288,6 +1289,33 @@ TEST_F(PlayerTest, HoldsWithTheDevice) {
     play(0.05);
     EXPECT_NEAR(heardTime(), at, 0.07);
     EXPECT_EQ(s.player->status(), Player::Status::Ready);
+}
+
+// A test's clock runs through the wait in no time, before the decode thread could give anything.
+TEST_F(PlayerTest, TheDecoderHasRealTimeBeforeItIsBuffering) {
+    video->hasAudio = false;
+    video->seconds = video->duration = 40;
+    video->set(&FakeVideo::stalls, true);
+    Seen& s = open();
+    ASSERT_TRUE(playUntil([&] { return s.player->status() != Player::Status::Loading; }));
+    const auto hurry = [&] {
+        for (int i = 0; i < 3; ++i) {
+            h.advanceTime(2);
+            frame();
+        }
+    };
+    hurry();
+    EXPECT_EQ(s.player->status(), Player::Status::Ready) << "its first picture";
+    video->set(&FakeVideo::stalls, false);
+    ASSERT_TRUE(playUntil([&] { return s.red >= 0; }));
+    s.player->setPlaying(true);
+    ASSERT_TRUE(playUntil([&] { return s.player->position() > 0.3; }));
+    video->set(&FakeVideo::stalls, true);
+    hurry();
+    EXPECT_EQ(s.player->status(), Player::Status::Ready) << "the next ones";
+    advanceRealTime(1);
+    EXPECT_EQ(s.player->status(), Player::Status::Buffering);
+    video->set(&FakeVideo::stalls, false);
 }
 
 TEST_F(PlayerTest, HoldsWhileTheDecoderIsLate) {

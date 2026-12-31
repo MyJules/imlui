@@ -19,6 +19,7 @@ import imlui.features.video.picture_draw;
 import imlui.features.video.picture_store;
 import imlui.image.decode;
 import imlui.lua.errors;
+import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
@@ -997,12 +998,29 @@ TEST_F(CameraTest, ACameraWithoutPicturesIsAnError) {
     run("c = Camera { onError = function(self, m) told[#told + 1] = m end }; root = Column { c }");
     ASSERT_TRUE(until([&] { return fake->on("a") == 1; }, "on"));
     m_h.advanceTime(5);
+    advanceRealTime(5);
     frames(3);
     check("c.status == 'starting'"); // slow ones take a while
     m_h.advanceTime(6);
+    advanceRealTime(6);
     ASSERT_TRUE(until("c.status == 'error'"));
     check("told[1] == 'the camera gives no pictures'");
     ASSERT_TRUE(untilOff("a"));
+}
+
+// A test's clock runs through the wait in no time, before the camera's thread could give anything.
+TEST_F(CameraTest, ACameraHasRealTimeToGiveItsFirstPicture) {
+    FakeCamera camera = small("a");
+    camera.stalls = true;
+    fake->plug(std::move(camera));
+    run("c = Camera { onError = function(self, m) told[#told + 1] = m end }; root = Column { c }");
+    ASSERT_TRUE(until([&] { return fake->on("a") == 1; }, "on"));
+    m_h.advanceTime(60);
+    frames(3);
+    check("c.status == 'starting' and #told == 0");
+    fake->with("a", [](FakeCamera& f) { f.stalls = false; });
+    ASSERT_TRUE(until("c.status == 'running'"));
+    check("#told == 0");
 }
 
 TEST_F(CameraTest, ASlowCameraIsNotWaitedForWhenItIsTurnedOff) {
@@ -1378,6 +1396,23 @@ TEST_F(CameraTest, AFlashIsTheLightOnUntilThePhotoIsLit) {
     EXPECT_TRUE(told().back().light);
 }
 
+TEST_F(CameraTest, ALightHasRealTimeToSettle) {
+    FakeCamera camera = small("a", Facing::Back);
+    camera.abilities.light = true;
+    camera.litAfter = 1'000'000;
+    fake->plug(std::move(camera));
+    run("c = Camera { width = 160 }; root = Column { c }");
+    ASSERT_TRUE(until("c.status == 'running'"));
+    capture("{ flash = 'on' }");
+    frames(3);
+    m_h.advanceTime(60);
+    frames(3);
+    check("not got and not failed");
+    fake->with("a", [](FakeCamera& f) { f.litAfter = 0; });
+    ASSERT_TRUE(until("got or failed"));
+    check("got and not failed");
+}
+
 TEST_F(CameraTest, AFlashThatIsNotWaitedFor) {
     FakeCamera camera = small("a", Facing::Back);
     camera.abilities.light = true;
@@ -1408,6 +1443,7 @@ TEST_F(CameraTest, AFlashThatIsNotWaitedFor) {
     frames(5);
     check("not got and not failed");
     m_h.advanceTime(3);
+    advanceRealTime(3);
     ASSERT_TRUE(until("got or failed"));
     check("got and not failed");
     // None: the photo comes at once.

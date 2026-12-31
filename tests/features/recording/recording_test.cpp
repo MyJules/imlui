@@ -26,6 +26,7 @@ import imlui.features.video.picture;
 import imlui.features.video.picture_draw;
 import imlui.features.video.platform;
 import imlui.lua.errors;
+import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
@@ -672,11 +673,47 @@ TEST_F(RecordingTest, WithoutTheSoundThatWasAskedForThereIsNone) {
     record("{ microphone = 'default' }");
     frames(20);
     m_h.advanceTime(6);
+    advanceRealTime(6);
     ASSERT_TRUE(until("failed"));
     check("failed == 'Camera:record: the microphone gives no sound'");
     allow("microphone", permissions::Status::Denied);
     expectRefused("the microphone isn't allowed", "{ microphone = 'default' }");
     check("c.status == 'running'"); // it all concerns the recording alone
+}
+
+// A test's clock runs through the waits in no time, before a device's thread could give anything.
+TEST_F(RecordingTest, AMicrophoneHasRealTimeToGiveItsFirstSound) {
+    show();
+    microphones->with("m", [](FakeMicrophone& m) { m.silent = true; });
+    record("{ microphone = 'default' }");
+    ASSERT_TRUE(until([&] { return microphoneOn() == 1; }, "microphone on"));
+    m_h.advanceTime(60);
+    frames(5);
+    check("c.recording and c.recordedTime == 0 and failed == nil");
+    microphones->with("m", [](FakeMicrophone& m) { m.silent = false; });
+    ASSERT_TRUE(until("c.recordedTime > 0"));
+    run("c:stopRecording()");
+    expectEnded("stopped", "");
+}
+
+TEST_F(RecordingTest, TheCameraHasRealTimeToBeBackAfterTheUserWasAsked) {
+    microphones->with("m", [](FakeMicrophone& m) { m.asks = true; });
+    show();
+    record("{ microphone = 'default' }");
+    frames(5);
+    setForeground(false);
+    frames(5);
+    cameras->with("a", [](FakeCamera& f) { f.stalls = true; });
+    setForeground(true);
+    microphones->with("m", [](FakeMicrophone& m) { m.asks = false; });
+    ASSERT_TRUE(until([&] { return microphoneOn() == 1 && cameras->on("a") == 1; }, "both on"));
+    m_h.advanceTime(60);
+    frames(5);
+    check("c.recording and c.recordedTime == 0 and failed == nil");
+    cameras->with("a", [](FakeCamera& f) { f.stalls = false; });
+    ASSERT_TRUE(until("c.recordedTime > 0"));
+    run("c:stopRecording()");
+    expectEnded("stopped", "");
 }
 
 // ---- what goes wrong

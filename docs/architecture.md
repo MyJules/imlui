@@ -128,6 +128,13 @@ Everything runs on one monotonic **app clock**, `clockTime()` in `imlui.runtime.
 `ImGui::GetTime()`, it advances between frames, so a time taken after an idle period isn't already in the past.
 Tests replace its source (`setClockSource`).
 
+A test's clock runs through ten seconds in a few milliseconds, before another thread has done anything. So a wait for
+what a device or another thread brings is a `DeviceWait` (same module): over once its time has passed on the app clock
+**and** in real time, which in an app are one. The camera's first picture and its light, a recording's first sound and
+its camera's return, and a video's `"buffering"` use it. A timeout that is only the UI's (a snackbar, an animation, the
+controls' hiding) compares `clockTime()`. A test of what happens when nothing comes advances both clocks: the harness's
+`advanceTime(seconds)` and `advanceRealTime(seconds)`.
+
 Who requests frames:
 
 | Source | Request |
@@ -3611,7 +3618,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | Module | Purpose |
 |---|---|
 | `imlui.runtime.context_key` | The ImGui context's key: `contextKey()` (a number no other context of the process has, before or after it; 0 without a context), `forgetContext(ctx)` (before destroying a context that may not have run a frame; one that did forgets its key in its ImGui shutdown hook). What every store kept outside the context compares (the layout cache, the animated values, `enter`/`exit` states, transitions, memos, Back, the keyboard's reveal, the safe area's keyboard part, docking): a new context is often allocated where a destroyed one was, so its address doesn't tell them apart |
-| `imlui.runtime.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests) |
+| `imlui.runtime.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests), `DeviceWait` (a timeout for what a device or another thread brings), `advanceRealTime` (tests) |
 | `imlui.runtime.focus_keys` | Who a key goes to, the focused control or a `Shortcut` (namespace `imlui::focus_keys`, see *Keyboard navigation*): `take`, `takeChord`, `leaveActivation`, `activateWith` for controls; `activates`, `takenFromShortcuts`, `shortcutOwner`, `shortcutHas` |
 | `imlui.runtime.focus_request` | The keyboard focus a script asked for (namespace `imlui::focus`, see *Keyboard navigation*): `request`, `forget`, `pending`; `begin`, `inner`, `end` around a render; `take` for a control that takes it itself; `searching` (no culling meanwhile) |
 | `imlui.runtime.tab_focus` | Tab without a focused control (see *Keyboard navigation*): `beginFrame`, `finishFrame`, around the tree |

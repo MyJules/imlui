@@ -123,7 +123,7 @@ struct SharedCamera {
     std::vector<std::weak_ptr<Recording>> recordings; ///< of the stream
     std::optional<Failure> failure;
     Wish opened;
-    double openedAt = 0;
+    DeviceWait firstPicture;
     int presentedIn = -1; ///< ImGui's frame that `picture` is of
     video::MovingPicture picture;
     Abilities abilities;   ///< of the stream, once it is Running
@@ -199,7 +199,7 @@ void SharedCamera::open() {
     // Off first: a device is open once.
     closeStream(EndedBy::Changed, "the camera was turned on again for another size or rate");
     opened = wishOf(*users.front());
-    openedAt = clockTime();
+    firstPicture = DeviceWait{firstPictureWait};
     abilities = {};
     controls = {};
     stream = cameras().backend->open(device, opened);
@@ -273,13 +273,13 @@ Stream::State CameraUse::state() const {
     Stream::State state;
     if (camera.stream) state = camera.stream->state();
     if (state.status == Stream::Status::Failed) camera.fail(state.failure);
-    if (state.status == Stream::Status::Asking) camera.openedAt = clockTime(); // the user takes as long as they like
+    if (state.status == Stream::Status::Asking) // the user takes as long as they like
+        camera.firstPicture = DeviceWait{firstPictureWait};
     if (camera.stream && state.status == Stream::Status::Starting) {
-        const double left = camera.openedAt + firstPictureWait - clockTime();
-        if (left <= 0)
+        if (camera.firstPicture.over())
             camera.fail({.message = "the camera gives no pictures"});
         else
-            requestFrameAfter(left);
+            requestFrameAfter(camera.firstPicture.left());
     }
     if (camera.stream && state.status == Stream::Status::Running) {
         camera.abilities = state.abilities;

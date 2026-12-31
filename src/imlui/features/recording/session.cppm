@@ -45,9 +45,9 @@ private:
     camera::RecordingPlan m_plan;
     std::unique_ptr<audio::SoundCapture> m_sound;
     Promise<camera::RecordedVideo> m_promise;
-    bool m_waiting = true; ///< for the microphone or the camera
-    double m_soundBy;      ///< app clock: when the microphone is to run
-    double m_cameraBy = 0; ///< and the camera again, after the user was asked
+    bool m_waiting = true;   ///< for the microphone or the camera
+    DeviceWait m_firstSound; ///< of the microphone
+    DeviceWait m_cameraBack; ///< after the user was asked
     std::shared_ptr<camera::Recording> m_recording;
 };
 
@@ -100,8 +100,7 @@ std::string cannotRecord(const CameraUse& use) {
 
 RecordingSession::RecordingSession(RecordingPlan plan, std::unique_ptr<audio::SoundCapture> sound,
                                    Promise<RecordedVideo> promise)
-    : m_plan{std::move(plan)}, m_sound{std::move(sound)}, m_promise{std::move(promise)},
-      m_soundBy{clockTime() + firstSoundWait} {
+    : m_plan{std::move(plan)}, m_sound{std::move(sound)}, m_promise{std::move(promise)}, m_firstSound{firstSoundWait} {
     m_plan.cancelled = m_promise.stopToken();
     m_plan.finished = [promise = m_promise](std::expected<RecordedVideo, std::string> made) {
         if (made)
@@ -112,7 +111,7 @@ RecordingSession::RecordingSession(RecordingPlan plan, std::unique_ptr<audio::So
 }
 
 RecordingSession::~RecordingSession() {
-    m_cameraBy = 0;
+    m_cameraBack = {};
     end(EndedBy::Off, "the element is gone");
 }
 
@@ -131,18 +130,18 @@ void RecordingSession::follow(CameraUse* running, const std::string& why) {
         const audio::SoundCapture::State sound = m_sound->state();
         switch (sound.status) {
         case audio::SoundCapture::Status::Asking:
-            m_soundBy = clockTime() + firstSoundWait;
-            m_cameraBy = clockTime() + cameraBackWait;
+            m_firstSound = DeviceWait{firstSoundWait};
+            m_cameraBack = DeviceWait{cameraBackWait};
             return;
         case audio::SoundCapture::Status::Starting:
-            if (clockTime() > m_soundBy) fail("the microphone gives no sound");
+            if (m_firstSound.over()) fail("the microphone gives no sound");
             return;
         case audio::SoundCapture::Status::Failed: return fail(sound.message);
         case audio::SoundCapture::Status::Running: break;
         }
     }
     if (!running) {
-        if (clockTime() >= m_cameraBy) fail(why);
+        if (m_cameraBack.over()) fail(why);
         return;
     }
     m_waiting = false;
@@ -156,7 +155,7 @@ void RecordingSession::follow(CameraUse* running, const std::string& why) {
 
 void RecordingSession::end(EndedBy why, const std::string& message) {
     if (m_recording) return m_recording->end(why, message);
-    if (!m_waiting || (why == EndedBy::Off && clockTime() < m_cameraBy)) return;
+    if (!m_waiting || (why == EndedBy::Off && !m_cameraBack.over())) return;
     fail(message.empty() ? "it was stopped before its first picture" : message);
 }
 
