@@ -61,8 +61,12 @@ public:
     virtual void draw(ImDrawData* data, std::array<float, 3> clear) = 0;
     /// Draws the secondary viewports (multi-viewports) for the frame draw() ended last.
     virtual void renderPlatformWindows() = 0;
-    /// Shows the frame draw() drew last. False when it couldn't, but the next frame can (SDL_GPU on Android claimed
-    /// the window again after its surface was lost): the window then renders another one without waiting for input.
+    /// The app is back on the screen (Android): the window may have another surface than the one drawn into last.
+    /// Default: nothing (SDL_GPU's looks for itself, imlui.platform.surface_claim).
+    virtual void surfaceRenewed() {}
+    /// Shows the frame draw() drew last. False when it isn't (all) on the screen, but the next frame can be (on Android
+    /// SDL_GPU claimed the window again after its surface was lost, or OpenGL ES's is new or had the old size): the
+    /// window then renders another one without waiting for input.
     virtual bool present() = 0;
     /// Reads back the window's next frame that present() shows, its main window only, and calls `done` with it from
     /// inside that present(); a later request replaces an earlier one that hasn't run. A frame that isn't shown (lost,

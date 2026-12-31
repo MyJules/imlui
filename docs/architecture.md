@@ -443,6 +443,19 @@ that poll until the resume. A desktop sends none of them.
 
    Tests: `SurfaceClaim.*`, with a stand-in for SDL that loses the surface before each of its steps in turn, and
    [a loop on the emulator](development.md#leaving-an-android-app-and-coming-back).
+
+   With OpenGL ES a frame that was swapped without an error needn't be the one on the screen. A page that moves, or
+   whose frames are quick, draws others in the settle period (0.3 s); a still one with a slow frame draws only that one.
+   `OpenGLBackend::present()` asks **`imlui.platform.surface_frames`** and returns false for such a frame, so
+   `Window::present()` has another drawn:
+   - *A new size* (a rotation): an EGL surface takes the window's size with its next buffer, at the swap, so the first
+     frame of the new layout goes into a buffer of the old size and is cut off. The surface's size (`eglQuerySurface`)
+     is compared with the window's before each swap. After three misfits in a row it stops asking.
+   - *The first frame after a return* (`RenderBackend::surfaceRenewed()`, at `DID_ENTER_FOREGROUND`: SDL resumes only once
+     the new surface is there). SDL makes the EGL surface on Java's thread (3.4.20, `onNativeSurfaceChanged` in
+     `SDL_android.c`) and draws into it on its own. EGL allows that, but the Android emulator's driver leaves the
+     surface's first buffer in the commands of the thread that made it, unsent, and the first frame goes nowhere: a black
+     window. A phone's own driver isn't known to do so. SDL_GPU makes its surface on the thread that draws.
 2. The Engine's callback runs **`handleLifecycle`** (`imlui.app.lifecycle`, which the test harness runs too):
    - *Background*: `permissions::setForeground(false)`, the script's `onBackground` hooks (`ui.__lifecycle("background")`,
      which then saves the `savedState`s), then `saveNow()`
@@ -3351,9 +3364,10 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.window_icon` | `WindowIcon`: the native window's icon, for `imlui.platform.window`. `SDL_SetWindowIcon`, except on Windows, where SDL leaks 3 GDI objects and 1 USER object a call (a shared icon `DestroyIcon` doesn't free) and this makes, sets (`WM_SETICON`, big and small) and destroys the `HICON` itself. An unchanged icon isn't set again |
 | `imlui.platform.windowed_fullscreen` | `WindowedFullscreen`: fullscreen on Windows as a borderless window over its monitor (`available` is false elsewhere, where `SdlWindow` uses SDL's). `enter` takes the frame off, turns off DWM's corners, border and transitions, marks the window as fullscreen for the taskbar (`ITaskbarList2`) and covers exactly the monitor's rect; a subclass keeps it so when SDL sets styles or the display changes. `leave` puts back the bounds, or maximized (`leaveMaximized`, `setSize`: what a write during fullscreen makes of it) |
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
-| `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`, `maxTextureSize`, and for a lost device `lost` and `restart(window, vsync)` (see [Renderers](#renderers)); `captureNextPresent(done)`: the next frame `present()` shows, read back inside it (SDL_GPU draws the frame once more into a texture of the swapchain's format and downloads it, waiting on the frame's fence; OpenGL `glReadPixels` of the back buffer before the swap). SDL and ImGui types in its interface, so only the wrappers use it |
+| `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`, `surfaceRenewed`, `maxTextureSize`, and for a lost device `lost` and `restart(window, vsync)` (see [Renderers](#renderers)); `captureNextPresent(done)`: the next frame `present()` shows, read back inside it (SDL_GPU draws the frame once more into a texture of the swapchain's format and downloads it, waiting on the frame's fence; OpenGL `glReadPixels` of the back buffer before the swap). SDL and ImGui types in its interface, so only the wrappers use it |
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. With `imlui.platform.opengl_shader_pictures` the only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads` and `imlui.platform.gpu_shader_pictures`, the only modules with `SDL_gpu.h` |
+| `imlui.platform.surface_frames` | `SurfaceFrames`: which frames OpenGL ES put on Android's surface are followed by another: `renewed()`, `shown(fits)`; it knows no SDL ([why](#app-lifecycle)) |
 | `imlui.platform.surface_claim` | `SurfaceClaim`: SDL_GPU's claim of a window whose surface the system takes away and makes anew (Android): `take()`, `release()`, `lost()`, on calls it is given, so it knows no SDL ([why](#app-lifecycle)) |
 | `imlui.platform.gpu_shader_pictures`, `imlui.platform.opengl_shader_pictures` | `GpuShaderPictures`, `OpenGLShaderPictures`: `imlui.image.shader_picture` on SDL_GPU (Direct3D 12 and Vulkan) and on OpenGL (see [Renderers](#renderers)) |
 | `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`, `largeStagingBytes()`, `maxLargeStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps, a video's frames through one of their own (see [Renderers](#renderers)) |

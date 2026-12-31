@@ -187,3 +187,27 @@ TEST(WindowReturnTest, AnOpenGLRendererStartsAgain) {
     ASSERT_TRUE(restarts);
     EXPECT_EQ(*restarts, 1);
 }
+
+// The first frame on Android's new surface can be lost with OpenGL ES, and a page that doesn't move draws no other by
+// itself: it stayed black. One more, and then the app rests.
+TEST(WindowReturnTest, AStillPageOfOpenGLIsDrawnOnceMore) {
+    Window window;
+    ASSERT_TRUE(window.create({.title = "imlui window return test", .width = 200, .height = 100, .visible = false}));
+    ASSERT_TRUE(window.open(GraphicsApi::OpenGL));
+    const auto frame = [&] {
+        window.beginFrame();
+        window.endFrame(0.0f, 0.0f, 0.0f);
+    };
+    for (int i = 0; i < 3; ++i) { // the new window's own events
+        (void)window.waitEvents(0.05);
+        frame();
+    }
+    ASSERT_EQ(window.waitEvents(0.0), Window::Received::Nothing);
+    window.simulateLifecycle(Window::Lifecycle::Background);
+    window.simulateLifecycle(Window::Lifecycle::Foreground);
+    EXPECT_EQ(window.waitEvents(0.0), Window::Received::Input);
+    frame();
+    EXPECT_EQ(window.waitEvents(0.0), Window::Received::Input);
+    frame();
+    EXPECT_EQ(window.waitEvents(0.0), Window::Received::Nothing);
+}
