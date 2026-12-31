@@ -418,17 +418,31 @@ that poll until the resume. A desktop sends none of them.
    `DID_ENTER_FOREGROUND` (after SDL restored the GL context) clears it and calls `Foreground`; `LowMemory` and
    `Terminating` go straight through. An app event sent on another thread (SDL 3 doesn't) is kept and handled at the
    end of the poll. While `background()`, `draw()` and `present()` leave the renderer alone and no live-resize refresh
-   runs: no GL call nor swapchain use while the surface may be gone. SDL recreates the surface itself (SDL_GPU's Vulkan
-   backend makes a new `VkSurfaceKHR` and swapchain when acquiring or presenting says the old one is lost; a GL context
-   SDL had to make anew is logged: `SDL_EVENT_RENDER_DEVICE_RESET`). Not when the window's size changed meanwhile (a
-   rotation in the background, or before it): SDL then rebuilds the swapchain first, on the old surface, whose
-   `ANativeWindow` Android abandoned, and that fails (`vkGetPhysicalDeviceSurfaceCapabilitiesKHR`:
-   `VK_ERROR_SURFACE_LOST_KHR`, or `vkCreateSwapchainKHR`: `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR`) without SDL taking the
-   surface as lost, at every frame after. So on Android `GpuBackend::present()` releases the window and claims it again
-   when it gets no swapchain image (`reclaim()`: a new surface from the current `ANativeWindow`, the vsync present
-   mode again; tried again at the next frame while there is no `ANativeWindow`), and returns false: that frame is
-   lost, and `Window::present()` asks for another at once (`postEmptyEvent`), so a still UI shows too. After three
-   claims in a row without a frame shown it stops asking (no frame loop on a surface that keeps failing).
+   runs: no GL call nor swapchain use while the surface may be gone. A GL context SDL had to make anew is logged
+   (`SDL_EVENT_RENDER_DEVICE_RESET`).
+
+   Android takes the **surface** away on Java's thread, though, while a frame may be under way on SDL's, and an activity
+   that is destroyed at once (a new screen density, a system overlay's change) sends no background event at all: SDL
+   drops the pause it had queued when the end comes. OpenGL is safe, as SDL has Java wait for the frame loop there
+   (up to 0.5 s). SDL_GPU's Vulkan driver (3.4.20, `VULKAN_INTERNAL_AcquireSwapchainTexture`) notes a lost surface, and
+   at the next frame destroys it and makes another. With no `ANativeWindow` that fails, SDL keeps the handle of the
+   destroyed one, and whatever comes next destroys it again: a SIGSEGV in `vkDestroySurfaceKHR`. Nor does it see the
+   loss when the window's size changed meanwhile (a rotation): it rebuilds the swapchain on the old surface, at every
+   frame, in vain. So on Android imlui never lets SDL get there. `GpuBackend::present()` keeps to
+   **`imlui.platform.surface_claim`**:
+   - *Before each frame* it looks whether the claimed surface is lost: the window has another `ANativeWindow` or none
+     (SDL takes it from the window's properties before the surface goes), or the old one takes no pictures any more.
+     Then the window is released, while SDL's handle is still a surface, and claimed again as soon as there is an
+     `ANativeWindow` (`reclaim()`, with the vsync present mode again). That frame shows already.
+   - *No swapchain image* means that the surface went since that look. SDL has only noted it so far (and calls it a
+     success), so the window is released at once, before SDL is asked again. That frame is lost: `present()` returns
+     false, and `Window::present()` asks for another (`postEmptyEvent`), so a still UI shows too. After three claims in
+     a row without a frame shown it stops asking (no frame loop on a surface that keeps failing).
+   - A surface lost *as the frame is presented* SDL notes without telling anybody. The look before the next frame finds
+     it, as a surface once lost stays lost.
+
+   Tests: `SurfaceClaim.*`, with a stand-in for SDL that loses the surface before each of its steps in turn, and
+   [a loop on the emulator](development.md#leaving-an-android-app-and-coming-back).
 2. The Engine's callback runs **`handleLifecycle`** (`imlui.app.lifecycle`, which the test harness runs too):
    - *Background*: `permissions::setForeground(false)`, the script's `onBackground` hooks (`ui.__lifecycle("background")`,
      which then saves the `savedState`s), then `saveNow()`
@@ -3338,6 +3352,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`, `maxTextureSize`, and for a lost device `lost` and `restart(window, vsync)` (see [Renderers](#renderers)); `captureNextPresent(done)`: the next frame `present()` shows, read back inside it (SDL_GPU draws the frame once more into a texture of the swapchain's format and downloads it, waiting on the frame's fence; OpenGL `glReadPixels` of the back buffer before the swap). SDL and ImGui types in its interface, so only the wrappers use it |
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. With `imlui.platform.opengl_shader_pictures` the only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. Notices a lost device and makes another. With `imlui.platform.gpu_texture_uploads` and `imlui.platform.gpu_shader_pictures`, the only modules with `SDL_gpu.h` |
+| `imlui.platform.surface_claim` | `SurfaceClaim`: SDL_GPU's claim of a window whose surface the system takes away and makes anew (Android): `take()`, `release()`, `lost()`, on calls it is given, so it knows no SDL ([why](#app-lifecycle)) |
 | `imlui.platform.gpu_shader_pictures`, `imlui.platform.opengl_shader_pictures` | `GpuShaderPictures`, `OpenGLShaderPictures`: `imlui.image.shader_picture` on SDL_GPU (Direct3D 12 and Vulkan) and on OpenGL (see [Renderers](#renderers)) |
 | `imlui.platform.gpu_texture_uploads` | `GpuTextureUploader` (`update(textures)` → `GpuTextureUploads`, `stagingBytes()`, `maxStagingBytes`, `largeStagingBytes()`, `maxLargeStagingBytes`): what ImGui's texture list asks of an SDL_GPU device (create, update, destroy), a frame's uploads batched through one staging buffer it keeps, a video's frames through one of their own (see [Renderers](#renderers)) |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too); `touchMousePressed(event)`, before the backend, queues the mouse back at the next touch press (SDL sends no motion to the spot the last touch lifted from, so a tap there would press nowhere). See [Pen and touch](lua-api.md#pen-and-touch) |
@@ -3366,7 +3381,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `zstd` | The zstd decompressor: `zstd::contentSize(frame)`, `zstd::decompress(frame, out)`. The tools wrap the compressor themselves (`zstd.compress`, in `tools/lib/`). |
 
 The modules above that need SDL or the GPU (`sdl_window`, `window_icon`, `render_backend`, `opengl_backend`,
-`gpu_backend`, `gpu_texture_uploads`, `gpu_shader_pictures`, `opengl_shader_pictures`, `pointer_events`, `text_input`, `web_keyboard`, `web_page`, `drop_events`) are in
+`gpu_backend`, `surface_claim`, `gpu_texture_uploads`, `gpu_shader_pictures`, `opengl_shader_pictures`, `pointer_events`, `text_input`, `web_keyboard`, `web_page`, `drop_events`) are in
 `src/imlui/features/gui/`, the [`gui` backend](#backends), under the same names.
 
 ### Logging (`src/imlui/log.cppm`)
