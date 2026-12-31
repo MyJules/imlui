@@ -144,3 +144,46 @@ TEST_F(WindowRecoveryTest, NothingStaysHeldAfterAPause) {
         frame();
     EXPECT_TRUE(ImGui::IsMouseDown(0));
 }
+
+namespace {
+
+/// How often the renderer of a window with `api` starts again when its app leaves the screen and comes back, and SDL
+/// says that the context was made again. Nothing when no such window opens.
+std::optional<int> restartsOfAReturn(GraphicsApi api) {
+    Window window;
+    if (!window.create({.title = "imlui window return test", .width = 200, .height = 100, .visible = false}) ||
+        !window.open(api) || window.rendererInfo()->fallback)
+        return std::nullopt;
+    int restarts = 0;
+    window.setRendererResetCallback([&] { ++restarts; });
+    const auto frame = [&] {
+        window.pollEvents();
+        window.beginFrame();
+        window.endFrame(0.0f, 0.0f, 0.0f);
+    };
+    frame();
+    window.simulateLifecycle(Window::Lifecycle::Background);
+    window.simulateLifecycle(Window::Lifecycle::Foreground);
+    imlui::test::pushContextReset();
+    frame();
+    frame();
+    EXPECT_FALSE(window.background());
+    return restarts;
+}
+
+} // namespace
+
+// SDL says it at every return on Android, also of a window that has no OpenGL context. SDL_GPU's device is fine then,
+// and its whole renderer started again each time, with every image and glyph.
+TEST(WindowReturnTest, AnSdlGpuRendererGoesOn) {
+    const std::optional<int> restarts = restartsOfAReturn(GraphicsApi::Gpu);
+    if (!restarts) GTEST_SKIP() << "no SDL_GPU device";
+    EXPECT_EQ(*restarts, 0);
+}
+
+// The new context has none of the renderer's textures and buffers.
+TEST(WindowReturnTest, AnOpenGLRendererStartsAgain) {
+    const std::optional<int> restarts = restartsOfAReturn(GraphicsApi::OpenGL);
+    ASSERT_TRUE(restarts);
+    EXPECT_EQ(*restarts, 1);
+}

@@ -20,6 +20,8 @@ export namespace imlui::test {
 void pushMouseButton(bool down, float x, float y);
 /// The A key.
 void pushKeyA(bool down);
+/// SDL's word that the window's OpenGL context was made again, as SDL sends it on Android when an app comes back.
+void pushContextReset();
 
 /// Shows or hides the window, as an app that goes to the tray and comes back does.
 void setWindowShown(bool shown);
@@ -101,6 +103,13 @@ void pushKeyA(bool down) {
     key.key.key = SDLK_A;
     key.key.down = down;
     SDL_PushEvent(&key);
+}
+
+void pushContextReset() {
+    SDL_Event reset{};
+    reset.type = SDL_EVENT_RENDER_DEVICE_RESET;
+    reset.render.windowID = SDL_GetWindowID(appWindow());
+    SDL_PushEvent(&reset);
 }
 
 void setWindowShown(bool shown) {

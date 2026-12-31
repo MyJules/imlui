@@ -971,7 +971,7 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   device while the app draws, with an image and a secondary window (`IMLUI_SMOKE_DEVICE_LOSS`, the `DEVICE_LOSS` option; see
   [Renderers](architecture.md#renderers)): `device_lost.*` simulate it, `device_removed` (Windows) removes the Direct3D 12
   device for real, and the app must go on with its image; `device_gone` never gets it back and must quit with an error.
-  `window_recovery_test.cpp` has what the window keeps over such a loss (simulated on a hidden `platform::Window`, SDL's
+  `window_recovery_test.cpp` has which renderer starts again when SDL says that the context was made again, and what the window keeps over such a loss (simulated on a hidden `platform::Window`, SDL's
   events pushed by `imlui.test.window_events`).
   An app can reuse
   `tests/smoke_run.cmake` for its own
@@ -1126,6 +1126,7 @@ for i in $(seq 100); do
   esac; sleep 0.$((i * 7 % 10))
 done
 pidof $app; logcat -b crash -d | grep -E "Fatal signal|#0"
+logcat -d -s imlui | grep -c "the renderer started again"    # 0 with Vulkan: a return is no lost device
 ```
 
 ### A real microphone
