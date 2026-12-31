@@ -19,6 +19,9 @@
 // this one stopped without a word.
 // A device that is open and takes no sound for a second, whatever the reason, is opened again, and given up when that
 // doesn't help: a video goes on by the app's clock then, and the next play tries anew (deviceStands()).
+// While Android moves the sound to another output, it disconnects a fresh stream too as that starts, so a device that
+// doesn't start gets some more tries, a quarter of a second apart; the voices wait meanwhile (reopenDevice()).
+// miniaudio must not open another stream itself during a start (startDevice()).
 // A browser starts the page's audio suspended: the voices wait, silent, until the user's first click or tap, when
 // miniaudio resumes it (the autoplay rule).
 //
@@ -103,7 +106,7 @@ void seek(VoiceId voice, double seconds);
 
 /// Whether something takes the mix: an open output device, or renderOffline() in offline mode. False before the first
 /// play, and after a device that went away with no other to take over: the voices then stand still. In the background
-/// it is as it will be after.
+/// it is as it will be after, and true while another device is being tried.
 [[nodiscard]] bool hasOutput();
 
 [[nodiscard]] float masterGain();
@@ -145,6 +148,8 @@ void useNullBackend(bool use);
 /// Tests: devices that are open and take no sound, without a word: none, the one open now, or every one from now on.
 enum class DeadDevices { None, OpenOne, All };
 void setDeadDevices(DeadDevices dead);
+/// Tests: the next `times` devices open and don't start.
+void failToOpen(int times);
 
 } // namespace imlui::audio
 
@@ -221,6 +226,11 @@ struct State {
     std::chrono::steady_clock::time_point lookedAt;
     std::chrono::duration<double> stoodFor{0};
     bool openedAgain = false; // for that, and none took sound since
+    // reopenDevice(): the tries left, 0 when none is due
+    int triesLeft = 0;
+    bool startFailed = false; // the last one opened and didn't start: another try may do
+    std::chrono::steady_clock::time_point nextTry;
+    int openingsToFail = 0;
     std::atomic<DeadDevices> dead{DeadDevices::None};
     bool eventWatch = false;
 
@@ -347,6 +357,27 @@ void closeDevice(State& s) {
     s.deviceLost = false; // that one was
 }
 
+/// ma_device_start(). On Android a stream that is disconnected has miniaudio close it and open another, on a thread of
+/// its own, even while this one is still being started: the start then waits in a stream that is closed, for good or
+/// until it fails. So miniaudio takes the device for one that closes until it has started, and leaves it alone; what is
+/// disconnected meanwhile fails to start, or takes no sound (deviceStands()).
+ma_result startDevice(ma_device& device) {
+#if defined(__ANDROID__)
+    if (device.pContext->backend == ma_backend_aaudio) {
+        const auto leaveAlone = [&](ma_bool32 alone) {
+            __atomic_store_n(&device.aaudio.isTearingDown.value, alone, __ATOMIC_SEQ_CST);
+        };
+        leaveAlone(MA_TRUE);
+        while (__atomic_load_n(&device.aaudio.pendingReroutes, __ATOMIC_SEQ_CST) > 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        const ma_result result = ma_device_start(&device);
+        leaveAlone(MA_FALSE);
+        return result;
+    }
+#endif
+    return ma_device_start(&device);
+}
+
 bool openOn(State& s, const ma_device_id* id) {
     ma_device_config config = ma_device_config_init(ma_device_type_playback);
     config.playback.pDeviceID = id;
@@ -361,8 +392,9 @@ bool openOn(State& s, const ma_device_id* id) {
     auto device = std::make_unique<ma_device>();
     if (ma_device_init(s.context.get(), &config, device.get()) != MA_SUCCESS) return false;
     if (s.dead.load() == DeadDevices::OpenOne) s.dead = DeadDevices::None;
-    if (ma_device_start(device.get()) != MA_SUCCESS) {
+    if (s.openingsToFail > 0 ? s.openingsToFail-- > 0 : startDevice(*device) != MA_SUCCESS) {
         ma_device_uninit(device.get());
+        s.startFailed = true;
         return false;
     }
     s.device = std::move(device);
@@ -372,12 +404,8 @@ bool openOn(State& s, const ma_device_id* id) {
     return true;
 }
 
-bool openDevice(State& s) {
-    if (s.device) return true;
-    if (s.backgrounded) {
-        s.openAfter = true;
-        return true;
-    }
+bool openNow(State& s) {
+    s.startFailed = false;
     if (!startAudio(s)) return false;
     const std::lock_guard lock{s.deviceLock};
     bool opened = false;
@@ -386,14 +414,51 @@ bool openDevice(State& s) {
         if (!opened) s.chosen.reset(); // the chosen output is gone: the default
     }
     if (!opened) opened = openOn(s, nullptr);
-    if (!opened) {
-        if (!s.deviceFailedLogged) log::warn("audio: no output device");
-        s.deviceFailedLogged = true;
+#if defined(__EMSCRIPTEN__)
+    if (opened) log::info("audio: sound starts at the first click or tap (the browser's autoplay rule)");
+#endif
+    return opened;
+}
+
+void logNoDevice(State& s) {
+    if (!std::exchange(s.deviceFailedLogged, true)) log::warn("audio: no output device");
+}
+
+constexpr int mostTries = 5;
+constexpr std::chrono::milliseconds betweenTries{250};
+
+/// One of the tries to open a device; takeDevicesChanged() makes the next.
+void tryToOpen(State& s) {
+    if (openNow(s)) {
+        s.triesLeft = 0;
+    } else if (--s.triesLeft > 0) {
+        s.nextTry = std::chrono::steady_clock::now() + betweenTries;
+        requestFrameAfter(std::chrono::duration<double>{betweenTries}.count());
+    } else {
+        logNoDevice(s);
+    }
+}
+
+/// In place of one that was open.
+void reopenDevice(State& s) {
+    s.triesLeft = mostTries;
+    tryToOpen(s);
+}
+
+/// For a play: true also when a device is to come, after the background or at one of the tries. A computer without an
+/// output gets one try.
+bool openDevice(State& s) {
+    if (s.device || s.triesLeft > 0) return true;
+    if (s.backgrounded) {
+        s.openAfter = true;
+        return true;
+    }
+    if (openNow(s)) return true;
+    if (!s.startFailed) {
+        logNoDevice(s);
         return false;
     }
-#if defined(__EMSCRIPTEN__)
-    log::info("audio: sound starts at the first click or tap (the browser's autoplay rule)");
-#endif
+    reopenDevice(s);
     return true;
 }
 
@@ -552,7 +617,7 @@ std::expected<VoiceId, std::string> play(std::unique_ptr<Source> source, const M
 
 bool hasOutput() {
     const State& s = state();
-    return s.offline || s.device || (s.backgrounded && s.openAfter);
+    return s.offline || s.device || s.triesLeft > 0 || (s.backgrounded && s.openAfter);
 }
 
 void stop(VoiceId voice, float fadeSeconds) { state().mixer.stop(voice, fadeSeconds); }
@@ -626,12 +691,17 @@ bool takeDevicesChanged() {
     if (changed && s.chosen && !findOutput(*s.chosen)) s.chosen.reset();
     if (lost && s.device) {
         closeDevice(s);
-        (void)openDevice(s);
+        reopenDevice(s);
+    } else if (s.triesLeft > 0) {
+        if (std::chrono::steady_clock::now() >= s.nextTry)
+            tryToOpen(s);
+        else
+            requestFrameAfter(std::chrono::duration<double>{s.nextTry - std::chrono::steady_clock::now()}.count());
     } else if (deviceStands(s)) {
         closeDevice(s);
         if (!std::exchange(s.openedAgain, true)) {
             log::info("audio: the output device takes no sound: opening it again");
-            (void)openDevice(s);
+            reopenDevice(s);
         } else {
             log::warn("audio: the output device takes no sound: there is none until something is played again");
         }
@@ -643,7 +713,8 @@ bool takeDevicesChanged() {
 void enterBackground() {
     State& s = state();
     if (s.backgrounded) return;
-    s.openAfter = s.device != nullptr;
+    s.openAfter = s.device || s.triesLeft > 0;
+    s.triesLeft = 0;
     s.backgrounded = true;
     closeDevice(s);
 }
@@ -651,7 +722,7 @@ void enterBackground() {
 void enterForeground() {
     State& s = state();
     if (!s.backgrounded.exchange(false)) return;
-    if (std::exchange(s.openAfter, false) && !s.offline) (void)openDevice(s);
+    if (std::exchange(s.openAfter, false) && !s.offline) reopenDevice(s);
 }
 
 void watchDevices(bool watch) {
@@ -710,6 +781,7 @@ void shutdown() {
     s.backgrounded = false;
     s.openAfter = false;
     s.openedAgain = false;
+    s.triesLeft = 0;
     s.deviceLost = false;
     s.devicesChanged = false;
 }
@@ -719,6 +791,7 @@ void setOffline(bool offline) {
     if (offline) {
         stopTicker(s);
         closeDevice(s);
+        s.triesLeft = 0;
     }
     s.offline = offline;
     s.mixedUntil.reset();
@@ -746,5 +819,6 @@ void useNullBackend(bool use) {
 }
 
 void setDeadDevices(DeadDevices dead) { state().dead = dead; }
+void failToOpen(int times) { state().openingsToFail = times; }
 
 } // namespace imlui::audio

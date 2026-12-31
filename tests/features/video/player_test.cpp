@@ -1614,9 +1614,11 @@ TEST_F(PlayerTest, PlaysOnWhateverHappensToTheOutputDevice) {
         const char* name;
         DeadDevices dead;
         bool background;
-        bool sound; ///< there is some after
+        bool sound;   ///< there is some after
+        int fail = 0; ///< devices that don't start at first
     };
     for (const Case& c : {Case{"while the app was away", DeadDevices::OpenOne, true, true},
+                          Case{"and the first ones after don't start", DeadDevices::OpenOne, true, true, 2},
                           Case{"while it plays", DeadDevices::OpenOne, false, true},
                           Case{"none works any more", DeadDevices::All, false, false},
                           Case{"none works after the background", DeadDevices::All, true, false}}) {
@@ -1626,6 +1628,7 @@ TEST_F(PlayerTest, PlaysOnWhateverHappensToTheOutputDevice) {
         EXPECT_TRUE(goesOn(first));
         EXPECT_GT(first.player->soundAhead(), 0) << "the sound leads";
         audio::setDeadDevices(c.dead);
+        audio::failToOpen(c.fail);
         if (c.background) {
             audio::enterBackground();
             std::this_thread::sleep_for(std::chrono::milliseconds{50});
@@ -1633,6 +1636,7 @@ TEST_F(PlayerTest, PlaysOnWhateverHappensToTheOutputDevice) {
         }
         EXPECT_TRUE(goesOn(first));
         EXPECT_TRUE(goesOn(first));
+        EXPECT_EQ(first.player->soundAhead() > 0, c.sound);
         Seen& other = open({.loop = true}); // another file
         other.player->setPlaying(true);
         EXPECT_TRUE(goesOn(other));

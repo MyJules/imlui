@@ -568,6 +568,7 @@ struct DeviceTest : ServiceTest {
     }
     void TearDown() override {
         setDeadDevices(DeadDevices::None);
+        failToOpen(0);
         shutdown();
         useNullBackend(false);
         ServiceTest::TearDown();
@@ -613,6 +614,32 @@ TEST_F(DeviceTest, TheBackgroundClosesTheDeviceAndAFreshOneOpensAfter) {
     changes = 0;
     EXPECT_TRUE(goesOn());
     EXPECT_EQ(changes, 0);
+}
+
+// Android disconnects a fresh stream as well while it moves the sound to another output.
+TEST_F(DeviceTest, OneThatDoesntStartGetsMoreTries) {
+    enterBackground();
+    failToOpen(3);
+    enterForeground();
+    EXPECT_TRUE(hasOutput()) << "one is to come";
+    EXPECT_TRUE(goesOn());
+
+    enterBackground();
+    failToOpen(1000);
+    enterForeground();
+    EXPECT_TRUE(framesUntil([] { return !hasOutput(); })) << "not for ever";
+    failToOpen(0);
+    resume(voice);
+    EXPECT_TRUE(goesOn());
+
+    shutdown(); // the first play of all
+    failToOpen(3);
+    const auto sound = load(*readFile("tone.wav"), "tone.wav", false);
+    ASSERT_TRUE(sound);
+    const auto played = play(*sound, {.loop = true});
+    ASSERT_TRUE(played) << played.error();
+    voice = *played;
+    EXPECT_TRUE(goesOn());
 }
 
 TEST_F(DeviceTest, OpensNoneAfterTheBackgroundWhenThereWasNone) {
