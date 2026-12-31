@@ -2,6 +2,10 @@
 // the calling thread up to a second, so each has a thread of its own, on which its pictures are also taken over. The
 // NDK's callbacks come on threads of the system's and only leave a note for it.
 //
+// Some still come after they were taken back: those of the camera manager, whose thread is the process's and goes on
+// with what it was told before (turning a camera off tells it something), and on Android 10 an image reader's. They
+// have a CallbackContext. Closing a camera ends the thread of its other callbacks and waits for it.
+//
 // Opened for photos of its own as well, a camera has a second reader in its session, of JPEGs in a size as large as it
 // has them, and is asked for one with a still capture among the pictures, which go on.
 //
@@ -23,6 +27,7 @@ module imlui.features.camera.backends.gui.platform;
 import std;
 
 import imlui.features.camera.backend;
+import imlui.features.camera.callback_context;
 import imlui.features.camera.driver_backend;
 import imlui.features.camera.formats;
 import imlui.features.camera.phone_camera;
@@ -259,8 +264,9 @@ private:
 class Manager {
 public:
     Manager() : m_manager{ACameraManager_create()} {
-        m_callbacks.availabilityCallbacks = {
-            .context = this, .onCameraAvailable = &Manager::available, .onCameraUnavailable = &Manager::unavailable};
+        m_callbacks.availabilityCallbacks = {.context = m_context.get(),
+                                             .onCameraAvailable = &Manager::available,
+                                             .onCameraUnavailable = &Manager::unavailable};
         m_callbacks.onCameraAccessPrioritiesChanged = &Manager::prioritiesChanged;
     }
     ~Manager() {
@@ -326,23 +332,25 @@ public:
 
 private:
     static void available(void* self, const char* id) {
-        static_cast<Manager*>(self)->note([id](Manager& m) { m.m_inUse.erase(id); });
+        note(self, [id](Manager& m) { m.m_inUse.erase(id); });
     }
     /// It is on, in this app or another, or it is gone.
     static void unavailable(void* self, const char* id) {
-        static_cast<Manager*>(self)->note([id](Manager& m) { m.m_inUse.insert(id); });
+        note(self, [id](Manager& m) { m.m_inUse.insert(id); });
     }
     static void prioritiesChanged(void* self) {
-        static_cast<Manager*>(self)->note([](Manager& m) { m.m_taken.clear(); });
+        note(self, [](Manager& m) { m.m_taken.clear(); });
     }
     template <class Change>
-    void note(Change change) {
-        {
-            const std::scoped_lock lock{m_mutex};
-            change(*this);
-            m_changed = true;
-        }
-        m_wake.notify_all();
+    static void note(void* self, Change change) {
+        CallbackContext::use<Manager>(self, [&](Manager& m) {
+            {
+                const std::scoped_lock lock{m.m_mutex};
+                change(m);
+                m.m_changed = true;
+            }
+            m.m_wake.notify_all();
+        });
     }
 
     Ndk<ACameraManager> m_manager;
@@ -354,6 +362,7 @@ private:
     bool m_stopped = false;
     std::set<std::string, std::less<>> m_inUse;
     std::set<std::string, std::less<>> m_taken;
+    CallbackContext m_context{*this}; ///< the last, so the first to go
 };
 
 /// A camera that is on.
@@ -395,8 +404,7 @@ private:
     };
 
     static void pictureCame(void* self, AImageReader* /*reader*/) {
-        auto& reader = *static_cast<AndroidReader*>(self);
-        reader.note([&] { reader.m_waiting = true; });
+        CallbackContext::use<AndroidReader>(self, [](AndroidReader& r) { r.note([&] { r.m_waiting = true; }); });
     }
     static void disconnected(void* self, ACameraDevice* /*device*/) {
         auto& reader = *static_cast<AndroidReader*>(self);
@@ -420,8 +428,7 @@ private:
         reader.note([&] { reader.m_photoTakenAt = std::chrono::system_clock::now(); });
     }
     static void photoCame(void* self, AImageReader* /*reader*/) {
-        auto& reader = *static_cast<AndroidReader*>(self);
-        reader.note([&] { reader.m_photoCame = true; });
+        CallbackContext::use<AndroidReader>(self, [](AndroidReader& r) { r.note([&] { r.m_photoCame = true; }); });
     }
     static void photoFailed(void* self, ACameraCaptureSession* /*session*/, ACaptureRequest* /*request*/,
                             ACameraCaptureFailure* /*failure*/) {
@@ -488,6 +495,7 @@ private:
     bool m_photoCame = false;
     bool m_photoFailed = false;
     std::optional<std::chrono::system_clock::time_point> m_photoTakenAt;
+    CallbackContext m_imageContext{*this}; ///< of the image readers' callbacks alone
 
     // Destroyed from the last: the session, the camera, then what it writes to.
     Ndk<AImageReader> m_pictures;
@@ -520,7 +528,8 @@ std::expected<double, Failure> AndroidReader::open(const Wish& wish) {
             });
         status != AMEDIA_OK)
         return std::unexpected{Failure{.message = std::format("no memory for its pictures (error {})", int{status})}};
-    AImageReader_ImageListener listener{.context = this, .onImageAvailable = &AndroidReader::pictureCame};
+    AImageReader_ImageListener listener{.context = m_imageContext.get(),
+                                        .onImageAvailable = &AndroidReader::pictureCame};
     (void)AImageReader_setImageListener(m_pictures.get(), &listener);
 
     ACameraDevice_StateCallbacks callbacks{};
@@ -556,7 +565,7 @@ void AndroidReader::preparePhotos(const Format& format) {
             return AImageReader_new(size->width, size->height, AIMAGE_FORMAT_JPEG, photosInMemory, out);
         }) != AMEDIA_OK)
         return;
-    AImageReader_ImageListener listener{.context = this, .onImageAvailable = &AndroidReader::photoCame};
+    AImageReader_ImageListener listener{.context = m_imageContext.get(), .onImageAvailable = &AndroidReader::photoCame};
     (void)AImageReader_setImageListener(m_photos.get(), &listener);
     log::debug("camera: its own photos are {} x {}", size->width, size->height);
 }

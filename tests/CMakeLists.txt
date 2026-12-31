@@ -420,6 +420,7 @@ imlui_add_feature_tests(imlui_feature_camera_tests FEATURE camera SKINS material
                                 features/camera/raw_picture_test.cpp features/camera/phone_camera_test.cpp
                                 features/camera/upright_picture_test.cpp features/camera/frame_listener_test.cpp
                                 features/camera/made_up_cameras_test.cpp
+                                features/camera/callback_context_test.cpp
                         LINKS imlui_test_support imlui_testing_camera)
 target_sources(imlui_feature_camera_tests PRIVATE FILE_SET CXX_MODULES BASE_DIRS features
                                                   FILES features/camera/camera_pictures.cppm
