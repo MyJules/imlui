@@ -318,8 +318,8 @@ function test.only(name, fn) end
 ---@return uitest.Expectation
 function expect(value, label) end
 
--- What an app's setUp registers for its tests of a camera and a microphone, under names of its own (docs/ui-tests.md,
--- "Made-up cameras and microphones"). Its definitions file names them: `---@type uitest.MadeUpCameras`.
+-- What an app's setUp registers for its tests of a camera, a microphone and recordings, under names of its own
+-- (docs/ui-tests.md, "Made-up cameras and microphones", "Recordings that fail"). Its definitions file names them: `---@type uitest.MadeUpCameras`.
 
 ---A camera to plug in.
 ---@class uitest.MadeUpCamera
@@ -396,3 +396,17 @@ function MadeUpMicrophones:setBusy(id, busy) end
 ---@param id string
 ---@return boolean
 function MadeUpMicrophones:isOn(id) end
+
+---What goes wrong with the app's recordings (`camera:record()`) in a test, nothing at first (C++:
+---imlui::testing::RecordingTrouble). A recording that goes on ends `"failed"` with a file of what was recorded; one that
+---begins meanwhile, or has no picture yet, leaves no file, and its future fails.
+---@class uitest.RecordingTrouble
+local RecordingTrouble = {}
+
+---The encoder fails, until it is told otherwise: "the encoder failed".
+---@param broken boolean
+function RecordingTrouble:setEncoderBroken(broken) end
+
+---The disk is full, until it is told otherwise: "the disk is full". A recording that goes on ends within about a second.
+---@param full boolean
+function RecordingTrouble:setDiskFull(full) end
