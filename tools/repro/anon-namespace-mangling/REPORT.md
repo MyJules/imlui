@@ -13,7 +13,7 @@ Title: [C++20] [Modules] Importer of a full BMI emits and initializes the module
 
 ### Summary
 
-A TU imports a named module through a full BMI and calls an exported, non-inline function. If the body of that function uses a namespace-scope variable with internal linkage (`static`, or in an anonymous namespace) that has a dynamic initializer, clang emits a second copy of the variable in the importer's object file and runs its initializer again there.
+A TU imports a named module through a full BMI and calls an exported, non-inline function. If the body of that function uses a namespace-scope variable with internal linkage (`static`, or in an anonymous namespace) that has a dynamic initializer or a non-trivial destructor, clang emits a second copy of the variable in the importer's object file, and initializes and destroys it again there.
 
 With two such modules, the copies can also collide in the importer.
 
@@ -118,10 +118,16 @@ With `std::map<int, int>` instead of `T`, the program ends with `0xC0000374` (`S
 
 On `x86_64-unknown-linux-gnu` there are three constructor calls on three addresses: the importer has one extra object, and it is not destroyed twice.
 
+### Consequence with two modules: a type name is enough
+
+The variables can have different names. If `a.cppm` and `b.cppm` each have a type `Entry` of their own in an anonymous namespace, and a variable `std::vector<Entry> entries_a` (`entries_b`), `main.cpp` does not compile on either system: "definition with same mangled name", here for the vector's destructor (on Linux that of its base class).
+
 ### When it happens
 
 - The BMI has to be a full one: `--precompile`, or `-fmodule-output -fno-modules-reduced-bmi`. With a reduced BMI (`-fmodule-output`, clang 22) the first reproducer prints `init` once.
-- The importer has to call the function that uses the variable. If it only imports the module, or if no called function uses the variable, nothing extra is emitted.
+- The importer has to call, or take the address of, a function whose own body uses the variable. If it only imports the module, or if no called function uses the variable, nothing extra is emitted. The same goes for a called function that reaches the variable only through another function of the module (`int g() { return s < 0; } export int f() { return g(); }`): `init` is printed once.
+- Within that body, a use inside the initializer of a local variable (`int v = s;`) or inside a lambda does not trigger it. An assignment (`int v; v = s;`) does.
+- A dynamic initializer is not needed. A `constinit` variable of a type with a `constexpr` constructor and a non-trivial destructor is copied too, and its destructor runs twice.
 - Compiling the importer with `-O2` does not change it (tested with the shared-type case on Linux).
 - `module :private;` does not matter. The two-class case fails the same way if everything after the declaration of `f_a` is in the private module fragment.
 
@@ -135,6 +141,8 @@ CMake uses `--precompile` to build BMIs for the modules of an installed (importe
 | 20.1.8, 21.1.8 | Linux (libstdc++) | bug |
 | 22.1.7 (a255c1ed36a1) | Linux (libstdc++) | bug |
 | 22.1.7 (a255c1ed36a1) | Windows (MSVC STL) | bug |
+
+GCC 15.2 on Linux (libstdc++) is correct: the first reproducer prints `init` once, the two-class case compiles and runs, and the shared-type case has two constructor and two destructor calls.
 
 19 was not tested. An earlier form of the two-module cases, with `std::vector` and `std::map`, also failed with 23.1.7 on Windows; the reduced files above were not run with 23. Trunk was not tested.
 
