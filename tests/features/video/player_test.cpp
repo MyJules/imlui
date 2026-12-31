@@ -15,6 +15,7 @@ import imlui.features.video.decoder_maker;
 import imlui.features.video.feeder;
 import imlui.features.video.frame;
 import imlui.features.video.player;
+import imlui.features.video.player_state;
 import imlui.features.video.sound_ring;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
@@ -1609,6 +1610,77 @@ TEST_F(PlayerTest, SoughtWhileHiddenAndPaused) {
     frame();
     ASSERT_TRUE(playUntil([&] { return s.red == lumaOf(15); }));
     EXPECT_EQ(s.player->position(), 0.6);
+}
+
+// What a phone did: the output device stopped for good while the app was in the background, and every video showed its
+// first picture and "buffering" until the app was started again. In real time, on miniaudio's null backend.
+TEST_F(PlayerTest, PlaysOnWhateverHappensToTheOutputDevice) {
+    const auto live = [&](const std::function<bool()>& done) {
+        double last = steadySeconds();
+        for (const double until = last + 10; last < until;) {
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{5});
+            const double now = steadySeconds();
+            h.advanceTime(now - std::exchange(last, now));
+            video->tell(clockTime());
+            runPosted();
+            (void)audio::takeDevicesChanged(); // as every frame of an app does
+            frame();
+        }
+        return done();
+    };
+    const auto goesOn = [&](const Seen& s) {
+        const double before = s.player->position();
+        return live([&] {
+            return s.player->status() == Player::Status::Ready && std::abs(s.player->position() - before) > 0.1;
+        });
+    };
+    audio::useNullBackend(true);
+    audio::setOffline(false);
+    using audio::DeadDevices;
+    struct Case {
+        const char* name;
+        DeadDevices dead;
+        bool background;
+        bool sound;   ///< there is some after
+        int fail = 0; ///< devices that don't start at first
+    };
+    for (const Case& c : {Case{"while the app was away", DeadDevices::OpenOne, true, true},
+                          Case{"and the first ones after don't start", DeadDevices::OpenOne, true, true, 2},
+                          Case{"while it plays", DeadDevices::OpenOne, false, true},
+                          Case{"none works any more", DeadDevices::All, false, false},
+                          Case{"none works after the background", DeadDevices::All, true, false}}) {
+        SCOPED_TRACE(c.name);
+        Seen& first = open({.loop = true});
+        first.player->setPlaying(true);
+        EXPECT_TRUE(goesOn(first));
+        EXPECT_GT(first.player->soundAhead(), 0) << "the sound leads";
+        audio::setDeadDevices(c.dead);
+        audio::failToOpen(c.fail);
+        if (c.background) {
+            audio::enterBackground();
+            std::this_thread::sleep_for(std::chrono::milliseconds{50});
+            audio::enterForeground();
+        }
+        EXPECT_TRUE(goesOn(first));
+        EXPECT_TRUE(goesOn(first));
+        EXPECT_EQ(first.player->soundAhead() > 0, c.sound);
+        Seen& other = open({.loop = true}); // another file
+        other.player->setPlaying(true);
+        EXPECT_TRUE(goesOn(other));
+        EXPECT_EQ(other.player->soundAhead() > 0, c.sound);
+        audio::setDeadDevices(DeadDevices::None);
+        other.player->setPlaying(false);
+        other.player->setPlaying(true);
+        EXPECT_TRUE(goesOn(other));
+        EXPECT_GT(other.player->soundAhead(), 0) << "played again, it has sound again";
+        for (const auto& s : seen) s->player.reset();
+        seen.clear();
+    }
+    audio::newState();
+    audio::shutdown();
+    audio::useNullBackend(false);
+    audio::setOffline(true);
 }
 
 TEST_F(PlayerTest, SaysWhatWentWrong) {

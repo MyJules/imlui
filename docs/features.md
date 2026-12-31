@@ -496,7 +496,7 @@ error, that video isn't supported there yet (sound alone, below, plays).
   for this run; else, and when the file is gone, the `onError` has Android's words. A provider that gives a stream
   instead of a file (some cloud ones) isn't playable.
 - **An Android app in the background** holds its videos where they are, sound included, and goes on with them when it
-  is back, as it does with all its sound.
+  is back, as it does with all its sound, on the output the phone has then.
 - **Windows N** has no Media Foundation until its user installs the Media Feature Pack: the app starts, and a video
   is an `onError` that names the pack.
 - **Where a video comes from:** a file is read as it plays, a URL as it arrives, a resource that is embedded or in a
