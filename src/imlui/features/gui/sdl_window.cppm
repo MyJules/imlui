@@ -976,6 +976,10 @@ void SdlWindow::handleEvent(const SDL_Event& event) {
     case SDL_EVENT_RENDER_DEVICE_RESET:
         // Android with OpenGL ES: the EGL context didn't survive the background and SDL made a new one, without the
         // textures and buffers the renderer made. Or the browser gave its context back, as empty.
+        // SDL says so at each return of a window without a GL context too (android_egl_context_restore() makes nothing
+        // current, takes that for a lost context and makes none): nothing of SDL_GPU's went, whose loss
+        // RenderBackend::lost() notices.
+        if (!m_window || !(SDL_GetWindowFlags(m_window) & SDL_WINDOW_OPENGL)) break;
         m_contextGone = false;
         loseRenderer("its context was made again");
         break;

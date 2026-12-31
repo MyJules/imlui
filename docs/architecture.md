@@ -418,8 +418,8 @@ that poll until the resume. A desktop sends none of them.
    `DID_ENTER_FOREGROUND` (after SDL restored the GL context) clears it and calls `Foreground`; `LowMemory` and
    `Terminating` go straight through. An app event sent on another thread (SDL 3 doesn't) is kept and handled at the
    end of the poll. While `background()`, `draw()` and `present()` leave the renderer alone and no live-resize refresh
-   runs: no GL call nor swapchain use while the surface may be gone. A GL context SDL had to make anew is logged
-   (`SDL_EVENT_RENDER_DEVICE_RESET`).
+   runs: no GL call nor swapchain use while the surface may be gone. A GL context SDL had to make anew
+   starts the renderer again ([a lost device](#renderers)); an SDL_GPU device outlives the background, and its renderer goes on.
 
    Android takes the **surface** away on Java's thread, though, while a frame may be under way on SDL's, and an activity
    that is destroyed at once (a new screen density, a system overlay's change) sends no background event at all: SDL
@@ -795,6 +795,8 @@ take the GL context, and a browser the WebGL one. The window then starts its ren
    `GpuBackend::lost()` therefore asks a fence that was signaled long ago: removing a Direct3D 12 device resets its fences.
    It is asked before everything that draws. Three frames in a row that can't be submitted are a lost device too. With
    OpenGL, SDL sends `SDL_EVENT_RENDER_DEVICE_RESET` on Android, and `imlui.platform.web_page` passes the canvas's events on.
+   SDL (3.4.20, `android_egl_context_restore`) sends it at every return of the app for a window without a GL context
+   too: `SdlWindow` ignores it for one, as it says nothing of an SDL_GPU device.
    A minimized window, or a phone's app whose surface is gone while it is in the background, is none of these.
 2. *Starting again.* `RenderBackend::restart()` makes a new device or context (the same API) and ImGui's backends for it.
    ImGui uploads the fonts again, and makes the secondary windows again. The window's reset callback has the Engine clear
