@@ -1129,6 +1129,18 @@ pidof $app; logcat -b crash -d | grep -E "Fatal signal|#0"
 logcat -d -s imlui | grep -c "the renderer started again"    # 0 with Vulkan: a return is no lost device
 ```
 
+The camera host's picture moves, so it hides a frame that is lost. A page that doesn't move is tried by itself after a
+change to `imlui.platform.opengl_backend` or `imlui.platform.surface_frames`: an app with a few texts, once with
+`renderer = "opengl"`, which on Android 10 needs `emulator -feature GLESDynamicVersion` (without it the log says that the
+renderer is Vulkan). For the trial alone let `OpenGLBackend::present()` sleep for 600 ms first, so that only one frame is
+drawn. The page must be whole after each return and each rotation:
+
+```sh
+$start; sleep 5
+for i in $(seq 40); do input keyevent HOME; sleep 1.5; $start; sleep 4; screencap -p /data/local/tmp/$i.png; done
+for i in $(seq 40); do settings put system user_rotation $((i % 2)); sleep 4; screencap -p /data/local/tmp/turn$i.png; done
+```
+
 What the camera's callbacks find as an app ends (`imlui.features.camera.callback_context`) shows in the first loop, but rarely: a
 callback that found a destroyed object aborted one end in some tens. To see it each time, let `Manager::available` and
 `unavailable` in `backends/gui/android.cpp` sleep for 30 ms first, for the trial alone, on Android 10 and on a new one.

@@ -6,6 +6,9 @@ module;
 
 #include <SDL3/SDL.h>
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__ANDROID__)
+#include <EGL/egl.h> // the enums and types, for fitsSurface()
+#endif
 #include <GLES3/gl3.h> // the ES types and enums; the functions are loaded below, as on the desktop
 // The Gl table's calling convention: the desktop headers call it APIENTRY, the ES headers GL_APIENTRY.
 #if !defined(APIENTRY)
@@ -26,6 +29,7 @@ import imlui.log;
 import imlui.platform.graphics_api;
 import imlui.platform.opengl_shader_pictures;
 import imlui.platform.render_backend;
+import imlui.platform.surface_frames;
 
 export namespace imlui::platform {
 
@@ -51,6 +55,7 @@ public:
     void newFrame() override;
     void draw(ImDrawData* data, std::array<float, 3> clear) override;
     void renderPlatformWindows() override;
+    void surfaceRenewed() override { m_frames.renewed(); }
     bool present() override;
     void captureNextPresent(std::function<void(FrameCapture)> done) override { m_capture = std::move(done); }
 
@@ -72,6 +77,9 @@ private:
     /// The back buffer's pixels, read before the swap (the default framebuffer, which ImGui's backend leaves bound).
     [[nodiscard]] FrameCapture readBackBuffer() const;
 
+    /// Whether the surface drawn into has the window's size (Android's gets a new one with its next buffer).
+    [[nodiscard]] bool fitsSurface() const;
+
     /// Shuts the ImGui backends down; the context stays.
     void stopImGui();
 
@@ -83,6 +91,7 @@ private:
     std::string m_device;  ///< GL_RENDERER, for description() and info()
     std::string m_version; ///< GL_VERSION, for info()
     int m_maxTextureSize = 0;
+    SurfaceFrames m_frames;
     std::function<void(FrameCapture)> m_capture;            ///< captureNextPresent()'s, until a frame is shown
     std::unique_ptr<OpenGLShaderPictures> m_shaderPictures; ///< while the backends run; none in a browser
 };
@@ -266,8 +275,30 @@ FrameCapture OpenGLBackend::readBackBuffer() const {
 
 bool OpenGLBackend::present() {
     if (m_capture) std::exchange(m_capture, nullptr)(readBackBuffer());
+    const bool fits = fitsSurface(); // before the swap, which takes the next buffer
     SDL_GL_SwapWindow(m_window);
+    return m_frames.shown(fits);
+}
+
+bool OpenGLBackend::fitsSurface() const {
+#if defined(__ANDROID__)
+    // SDL_EGL_GetWindowSurface() knows none on Android.
+    static const auto current =
+        reinterpret_cast<EGLSurface(EGLAPIENTRY*)(EGLint)>(SDL_EGL_GetProcAddress("eglGetCurrentSurface"));
+    static const auto query = reinterpret_cast<EGLBoolean(EGLAPIENTRY*)(EGLDisplay, EGLSurface, EGLint, EGLint*)>(
+        SDL_EGL_GetProcAddress("eglQuerySurface"));
+    if (!current || !query) return true;
+    const EGLDisplay display = SDL_EGL_GetCurrentDisplay();
+    const EGLSurface surface = current(EGL_DRAW);
+    EGLint width = 0, height = 0;
+    if (!query(display, surface, EGL_WIDTH, &width) || !query(display, surface, EGL_HEIGHT, &height))
+        return true; // not known: as if it did
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(m_window, &w, &h);
+    return width == w && height == h;
+#else
     return true;
+#endif
 }
 
 } // namespace imlui::platform

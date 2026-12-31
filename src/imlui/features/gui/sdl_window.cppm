@@ -876,6 +876,7 @@ void SdlWindow::onAppEvent(std::uint32_t type) {
         m_background = false;
         m_hadEvents = true;
         m_presentedInPoll.reset(); // the surface may be a new one: what was presented isn't on it
+        if (m_backend) m_backend->surfaceRenewed();
         log::info("app: in the foreground");
         if (m_onLifecycle) m_onLifecycle(Lifecycle::Foreground);
         break;
@@ -1279,7 +1280,8 @@ void SdlWindow::present() {
         return recoverRenderer();
     }
     if (!shown) {
-        // Not shown, but the next frame can be (the surface was made again): one more, without waiting for input.
+        // Not (all) shown, but the next frame can be (the surface was made again, or had the old size): one more,
+        // without waiting for input.
         m_hadEvents = true;
         postEmptyEvent();
         return;
