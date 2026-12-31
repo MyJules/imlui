@@ -551,6 +551,108 @@ TEST_F(ServiceTest, ARealDeviceOnMiniaudiosNullBackend) {
     setOffline(true);
 }
 
+namespace {
+
+/// Devices on miniaudio's null backend, which take sound in real time and play nothing, with a tone on one of them.
+struct DeviceTest : ServiceTest {
+    void SetUp() override {
+        ServiceTest::SetUp();
+        useNullBackend(true);
+        setOffline(false);
+        const auto sound = load(*readFile("tone.wav"), "tone.wav", false);
+        ASSERT_TRUE(sound);
+        const auto played = play(*sound, {.loop = true});
+        ASSERT_TRUE(played) << played.error();
+        voice = *played;
+        ASSERT_TRUE(goesOn());
+    }
+    void TearDown() override {
+        setDeadDevices(DeadDevices::None);
+        shutdown();
+        useNullBackend(false);
+        ServiceTest::TearDown();
+    }
+    [[nodiscard]] double position() const {
+        const auto info = voiceInfo(voice);
+        return info ? info->position : -1;
+    }
+    /// An app's frames, until `done`.
+    static bool framesUntil(const std::function<bool()>& done, std::chrono::seconds most = std::chrono::seconds{10}) {
+        const auto until = std::chrono::steady_clock::now() + most;
+        while (std::chrono::steady_clock::now() < until) {
+            changes += takeDevicesChanged() ? 1 : 0;
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        return false;
+    }
+    [[nodiscard]] bool goesOn() const {
+        const double before = position();
+        return framesUntil([&] { return position() != before; });
+    }
+
+    VoiceId voice = 0;
+    static inline int changes = 0;
+};
+
+} // namespace
+
+// Android disconnects a stream whose output changed while the app was away: one that is only stopped and started again
+// stays silent for good.
+TEST_F(DeviceTest, TheBackgroundClosesTheDeviceAndAFreshOneOpensAfter) {
+    setDeadDevices(DeadDevices::OpenOne); // what happens to it meanwhile
+    enterBackground();
+    const double before = position();
+    EXPECT_TRUE(hasOutput()) << "there will be one";
+    const auto other = load(*readFile("tone.wav"), "tone.wav", false);
+    ASSERT_TRUE(other);
+    EXPECT_TRUE(play(*other, {})) << "it waits for the foreground";
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    EXPECT_EQ(position(), before);
+    enterForeground();
+    changes = 0;
+    EXPECT_TRUE(goesOn());
+    EXPECT_EQ(changes, 0);
+}
+
+TEST_F(DeviceTest, OpensNoneAfterTheBackgroundWhenThereWasNone) {
+    shutdown();
+    enterBackground();
+    EXPECT_FALSE(hasOutput());
+    enterForeground();
+    EXPECT_FALSE(hasOutput());
+}
+
+TEST_F(DeviceTest, OneThatTakesNoSoundIsOpenedAgain) {
+    changes = 0;
+    ASSERT_TRUE(goesOn());
+    EXPECT_EQ(changes, 0) << "one that works is left alone";
+    setDeadDevices(DeadDevices::OpenOne);
+    std::this_thread::sleep_for(std::chrono::milliseconds{50}); // a mix under way
+    EXPECT_TRUE(goesOn());
+    EXPECT_EQ(changes, 1);
+}
+
+TEST_F(DeviceTest, IsGivenUpWhenAnotherTakesNoneEitherAndTriedAtTheNextPlay) {
+    setDeadDevices(DeadDevices::All);
+    EXPECT_TRUE(framesUntil([] { return !hasOutput(); }));
+    setDeadDevices(DeadDevices::None);
+    resume(voice);
+    EXPECT_TRUE(hasOutput());
+    EXPECT_TRUE(goesOn());
+}
+
+/// The PC slept, or the app rendered nothing for a while: that alone isn't a device that stands.
+TEST_F(DeviceTest, ALongTimeWithoutAFrameIsNoDeadDevice) {
+    changes = 0;
+    setDeadDevices(DeadDevices::OpenOne);
+    std::this_thread::sleep_for(std::chrono::milliseconds{1500});
+    EXPECT_FALSE(takeDevicesChanged());
+    setDeadDevices(DeadDevices::None);
+    EXPECT_TRUE(goesOn());
+    EXPECT_EQ(changes, 0);
+}
+
 // ------------------------------------------------------------------------------------------------------------- the Lua
 
 namespace {

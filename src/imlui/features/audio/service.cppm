@@ -13,9 +13,14 @@
 // a device plugged in or removed, so while watchDevices(true) the device list is read again every two seconds, on the
 // main thread (WASAPI's enumeration wants the thread's COM). Either sets the flag takeDevicesChanged() reads, and asks
 // for the frame whose tick reads it.
-// Android: the device stops while the app is in the background (SDL's app events) and starts again after. A browser
-// starts the page's audio suspended: the voices wait, silent, until the user's first click or tap, when miniaudio
-// resumes it (the autoplay rule).
+// Android: the device closes when the app goes to the background (SDL's app events) and one is opened when it is back.
+// Only stopping it isn't enough: when the output changed meanwhile (a headset, a restarted audio server), Android
+// disconnects the stream as it is started again, and miniaudio, which would open another for a device that plays, leaves
+// this one stopped without a word.
+// A device that is open and takes no sound for a second, whatever the reason, is opened again, and given up when that
+// doesn't help: a video goes on by the app's clock then, and the next play tries anew (deviceStands()).
+// A browser starts the page's audio suspended: the voices wait, silent, until the user's first click or tap, when
+// miniaudio resumes it (the autoplay rule).
 //
 // Offline mode (tests): no device is opened; renderOffline() runs the mixer for a number of frames on the calling
 // thread and hands back what it would have played. Or the app's clock runs it (followClock(), the UI tests' runner).
@@ -97,7 +102,8 @@ void seek(VoiceId voice, double seconds);
 [[nodiscard]] std::vector<VoiceId> takeEnded();
 
 /// Whether something takes the mix: an open output device, or renderOffline() in offline mode. False before the first
-/// play, and after a device that went away with no other to take over: the voices then stand still.
+/// play, and after a device that went away with no other to take over: the voices then stand still. In the background
+/// it is as it will be after.
 [[nodiscard]] bool hasOutput();
 
 [[nodiscard]] float masterGain();
@@ -110,7 +116,7 @@ void setMasterGain(float gain);
 /// Plays on `id` (nullopt: the system's default) from now on; an open device moves, voices go on.
 [[nodiscard]] std::expected<void, std::string> setOutput(std::optional<std::uint32_t> id);
 /// Whether output devices were added or removed (as far as the platform tells, see above) since the last call. A lost
-/// device is reopened here, on the default.
+/// device is reopened here, on the default, and so is one that takes no sound. Called every frame.
 [[nodiscard]] bool takeDevicesChanged();
 /// Reads the device list every two seconds (true) or not (false), to see devices plugged in or removed. Off again with
 /// a new Lua state.
@@ -118,6 +124,10 @@ void watchDevices(bool watch);
 
 /// A new Lua state: every voice stops at once (no end reported), every sound is forgotten.
 void newState();
+/// The app goes to the background, and is back (Android; the tests): the device closes, and one opens again. The voices
+/// wait meanwhile.
+void enterBackground();
+void enterForeground();
 /// The program ends (Engine::run): the device closes, the audio system stops. A later play opens it again.
 void shutdown();
 
@@ -132,6 +142,9 @@ void followClock();
 /// Tests: miniaudio's null backend from now on (a device that consumes in real time, nothing heard), or the platform's
 /// again (false). Closes the device and the audio system.
 void useNullBackend(bool use);
+/// Tests: devices that are open and take no sound, without a word: none, the one open now, or every one from now on.
+enum class DeadDevices { None, OpenOne, All };
+void setDeadDevices(DeadDevices dead);
 
 } // namespace imlui::audio
 
@@ -192,6 +205,7 @@ struct State {
     std::mutex deviceLock;               // the device's opening, closing, stopping and starting
     std::atomic<bool> closing{false};    // a `stopped` that is ours, not the device's
     std::atomic<bool> backgrounded{false};
+    bool openAfter = false;              // in the background: whether there is to be a device after
     std::atomic<bool> devicesChanged{false};
     std::atomic<bool> deviceLost{false};
     std::optional<std::uint32_t> chosen;
@@ -201,6 +215,13 @@ struct State {
     std::optional<double> mixedUntil; // followClock(): the time of the app's clock the mix is at
     bool nullBackend = false;
     bool deviceFailedLogged = false;
+    // deviceStands()
+    std::atomic<std::uint32_t> mixes{0}; // how often a device took sound
+    std::uint32_t mixesSeen = 0;
+    std::chrono::steady_clock::time_point lookedAt;
+    std::chrono::duration<double> stoodFor{0};
+    bool openedAgain = false; // for that, and none took sound since
+    std::atomic<DeadDevices> dead{DeadDevices::None};
     bool eventWatch = false;
 
     // watchDevices: a thread that only asks the main thread to look, every two seconds.
@@ -230,7 +251,13 @@ State& state() {
 }
 
 void dataCallback(ma_device* device, void* out, const void* /*in*/, ma_uint32 frames) {
-    static_cast<State*>(device->pUserData)->mixer.render(static_cast<float*>(out), frames);
+    auto& s = *static_cast<State*>(device->pUserData);
+    if (s.dead.load() != DeadDevices::None) {
+        std::fill_n(static_cast<float*>(out), std::size_t{frames} * static_cast<std::size_t>(mixChannels), 0.0f);
+        return;
+    }
+    s.mixes.fetch_add(1, std::memory_order_relaxed);
+    s.mixer.render(static_cast<float*>(out), frames);
 }
 
 void notificationCallback(const ma_device_notification* notification) {
@@ -247,17 +274,11 @@ void notificationCallback(const ma_device_notification* notification) {
 }
 
 #if defined(__ANDROID__)
-bool SDLCALL watchAppEvents(void* userdata, SDL_Event* event) {
-    auto& s = *static_cast<State*>(userdata);
-    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
-        const std::lock_guard lock{s.deviceLock};
-        s.backgrounded = true;
-        if (s.device) (void)ma_device_stop(s.device.get());
-    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
-        const std::lock_guard lock{s.deviceLock};
-        if (s.device) (void)ma_device_start(s.device.get());
-        s.backgrounded = false;
-    }
+bool SDLCALL watchAppEvents(void* /*userdata*/, SDL_Event* event) {
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+        enterBackground();
+    else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+        enterForeground();
     return true;
 }
 #endif
@@ -323,6 +344,7 @@ void closeDevice(State& s) {
     ma_device_uninit(s.device.get()); // the data callback no longer runs after
     s.device.reset();
     s.closing = false;
+    s.deviceLost = false; // that one was
 }
 
 bool openOn(State& s, const ma_device_id* id) {
@@ -338,16 +360,24 @@ bool openOn(State& s, const ma_device_id* id) {
     config.noClip = MA_TRUE;
     auto device = std::make_unique<ma_device>();
     if (ma_device_init(s.context.get(), &config, device.get()) != MA_SUCCESS) return false;
-    if (!s.backgrounded && ma_device_start(device.get()) != MA_SUCCESS) {
+    if (s.dead.load() == DeadDevices::OpenOne) s.dead = DeadDevices::None;
+    if (ma_device_start(device.get()) != MA_SUCCESS) {
         ma_device_uninit(device.get());
         return false;
     }
     s.device = std::move(device);
+    s.mixesSeen = s.mixes.load(std::memory_order_relaxed);
+    s.lookedAt = std::chrono::steady_clock::now();
+    s.stoodFor = {};
     return true;
 }
 
 bool openDevice(State& s) {
     if (s.device) return true;
+    if (s.backgrounded) {
+        s.openAfter = true;
+        return true;
+    }
     if (!startAudio(s)) return false;
     const std::lock_guard lock{s.deviceLock};
     bool opened = false;
@@ -365,6 +395,30 @@ bool openDevice(State& s) {
     log::info("audio: sound starts at the first click or tap (the browser's autoplay rule)");
 #endif
     return true;
+}
+
+/// Whether the device is open and has taken no sound for a second (every backend asks for it all the time, silence when
+/// nothing plays). Only the time between looks close to each other counts, so neither the PC's sleep nor an app that
+/// renders nothing passes for it.
+bool deviceStands(State& s) {
+#if defined(__EMSCRIPTEN__)
+    (void)s;
+    return false; // it waits for the user's first click
+#else
+    constexpr std::chrono::duration<double> standsAfter{1.0};
+    constexpr std::chrono::duration<double> mostBetweenLooks{0.1};
+    if (!s.device) return false;
+    const auto now = std::chrono::steady_clock::now();
+    const std::chrono::duration<double> passed = now - std::exchange(s.lookedAt, now);
+    const std::uint32_t mixes = s.mixes.load(std::memory_order_relaxed);
+    if (mixes != std::exchange(s.mixesSeen, mixes)) {
+        s.stoodFor = {};
+        s.openedAgain = false;
+        return false;
+    }
+    s.stoodFor += std::min(passed, mostBetweenLooks);
+    return s.stoodFor > standsAfter;
+#endif
 }
 
 /// followClock(): plays, for nobody, what the app's clock moved since the last time.
@@ -496,11 +550,18 @@ std::expected<VoiceId, std::string> play(std::unique_ptr<Source> source, const M
     return startVoice(s, std::move(source), options);
 }
 
-bool hasOutput() { return state().offline || state().device; }
+bool hasOutput() {
+    const State& s = state();
+    return s.offline || s.device || (s.backgrounded && s.openAfter);
+}
 
 void stop(VoiceId voice, float fadeSeconds) { state().mixer.stop(voice, fadeSeconds); }
 void pause(VoiceId voice) { state().mixer.pause(voice); }
-void resume(VoiceId voice) { state().mixer.resume(voice); }
+void resume(VoiceId voice) {
+    State& s = state();
+    if (!s.offline) (void)openDevice(s); // it may have gone meanwhile
+    s.mixer.resume(voice);
+}
 void fade(VoiceId voice, float gain, float seconds) { state().mixer.fade(voice, gain, seconds); }
 void setPan(VoiceId voice, float pan) { state().mixer.setPan(voice, pan); }
 void setLoop(VoiceId voice, bool loop) { state().mixer.setLoop(voice, loop); }
@@ -566,8 +627,31 @@ bool takeDevicesChanged() {
     if (lost && s.device) {
         closeDevice(s);
         (void)openDevice(s);
+    } else if (deviceStands(s)) {
+        closeDevice(s);
+        if (!std::exchange(s.openedAgain, true)) {
+            log::info("audio: the output device takes no sound: opening it again");
+            (void)openDevice(s);
+        } else {
+            log::warn("audio: the output device takes no sound: there is none until something is played again");
+        }
+        changed = true;
     }
     return changed;
+}
+
+void enterBackground() {
+    State& s = state();
+    if (s.backgrounded) return;
+    s.openAfter = s.device != nullptr;
+    s.backgrounded = true;
+    closeDevice(s);
+}
+
+void enterForeground() {
+    State& s = state();
+    if (!s.backgrounded.exchange(false)) return;
+    if (std::exchange(s.openAfter, false) && !s.offline) (void)openDevice(s);
 }
 
 void watchDevices(bool watch) {
@@ -623,6 +707,9 @@ void shutdown() {
     s.known.clear();
     s.chosen.reset();
     s.deviceFailedLogged = false;
+    s.backgrounded = false;
+    s.openAfter = false;
+    s.openedAgain = false;
     s.deviceLost = false;
     s.devicesChanged = false;
 }
@@ -657,5 +744,7 @@ void useNullBackend(bool use) {
     shutdown();
     s.nullBackend = use;
 }
+
+void setDeadDevices(DeadDevices dead) { state().dead = dead; }
 
 } // namespace imlui::audio
