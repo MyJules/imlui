@@ -3,7 +3,7 @@
 The crash the `tidy` target reports as `clang-tidy crashed on <file>: not checked`
 ([Development](../../../docs/development.md#clang-tidy-and-clice)), reduced to six modules and a two-line file.
 
-**Not filed.** It would be a comment on [#221463](https://github.com/llvm/llvm-project/issues/221463), an open issue about
+**Posted** as a [comment](https://github.com/llvm/llvm-project/issues/221463#issuecomment-8264473015) on [#221463](https://github.com/llvm/llvm-project/issues/221463), an open issue about
 the same kind of crash; the text is in [REPORT.md](REPORT.md).
 
 ```powershell

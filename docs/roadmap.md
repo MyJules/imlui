@@ -486,9 +486,10 @@ Follow-ups not scheduled yet:
   half blocks is undecided.
 - **clang-tidy 22.1.7 crashes** in `readability-identifier-naming` on some modules, depending on the build and even on
   the length of its folder's path (see [Development](development.md#clang-tidy-and-clice)). An open LLVM issue covers
-  this kind of crash, [#221463](https://github.com/llvm/llvm-project/issues/221463). Left: send the comment for it (the
-  text is in [the repro's folder](../tools/repro/clang-tidy-identifier-naming/README.md)), and check again with the
-  next LLVM release.
+  this kind of crash, [#221463](https://github.com/llvm/llvm-project/issues/221463). The cause, traced on Linux, was posted there as a
+  [comment](https://github.com/llvm/llvm-project/issues/221463#issuecomment-8264473015) (the text is in
+  [the repro's folder](../tools/repro/clang-tidy-identifier-naming/README.md)). Left: check again with the next LLVM
+  release.
 - **clang makes a module's internal variables again in an importer** (seen on Linux with 20.1.8,
   21.1.8 and 22.1.7, on Windows with 22.1.7, and an earlier form there with 23.1.7; 18.1.8 is right). It needs a full
   BMI (`--precompile`, what CMake runs for an installed package's modules) and a call of a function whose own body uses
@@ -499,9 +500,10 @@ Follow-ups not scheduled yet:
   not the second initializer. imlui's own variables were [looked through](../tools/repro/anon-namespace-mangling/AUDIT.md):
   of 159, 71 are copied into a file of an installed imlui's consumer that calls a function that uses them, and none does
   harm there (empty containers, no registration, no lock); 88 aren't copied, all `registerCache` variables among them.
-  No code needs to change; the audit has the patterns for a variable whose copy would do harm. Left: report it as a new
-  issue (the text is in [the repro's folder](../tools/repro/anon-namespace-mangling/README.md)), and check again with
-  the next LLVM release.
+  No code needs to change; the audit has the patterns for a variable whose copy would do harm. Reported as
+  [llvm/llvm-project #257904](https://github.com/llvm/llvm-project/issues/257904) (the text is in
+  [the repro's folder](../tools/repro/anon-namespace-mangling/README.md)). Left: try it on clang's trunk, and check
+  again with the next LLVM release.
 - **SDL's fixes for Android.** imlui vendors SDL 3.4.20 and works around three of its bugs. When SDL is updated past the
   fixes (3.6, by its milestone), remove two of the workarounds:
   - `SdlWindow` ignoring `SDL_EVENT_RENDER_DEVICE_RESET` for a window without OpenGL

@@ -1,6 +1,6 @@
 # clang: an importer of a full BMI makes the module's internal variables again
 
-A reduced repro of a clang bug. **Not filed yet**: the text is in [REPORT.md](REPORT.md), for a new issue (see
+A reduced repro of a clang bug. **Filed** as [llvm/llvm-project #257904](https://github.com/llvm/llvm-project/issues/257904); the text is in [REPORT.md](REPORT.md) (see
 [the roadmap](../../../docs/roadmap.md#next)). It is why imlui's
 [code style](../../../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment) asks for names in
 anonymous namespaces that are unique across its modules. The folder has the name of the first form found; the bug isn't
