@@ -99,6 +99,7 @@ private:
     void changeDecoder();
     void takeFeed();
     [[nodiscard]] bool settled() const;
+    [[nodiscard]] bool firstIsLate() const;
     void hide();
     void show();
     void followVoice();
@@ -136,6 +137,7 @@ private:
     double m_lastUpdate = 0;
     double m_ranTo = 0;      ///< app time: as far as the clock without sound has counted, runClockTo()
     double m_startedAt = 0;  ///< app time: the generation, or when it was opened
+    DeviceWait m_first;      ///< from then on, for its picture or its sound
     double m_lookAt = 0;     ///< the app time lookAgain() asked for
     int m_updatesUnseen = 0; ///< since present()
     float m_gain = 1;
@@ -164,8 +166,6 @@ namespace {
 constexpr double positionInterval = 1.0 / 15;
 /// A frame that is due when the clock doesn't move (a device that stopped) is asked for this seldom.
 constexpr double heldInterval = 1.0 / 30;
-/// The clock stood this long while playing: buffering.
-constexpr double bufferingAfter = 0.3;
 /// Ticks without a present() before it counts as hidden: a tick comes before its frame's rendering.
 constexpr int unseenUpdates = 2;
 /// How long a video that plays takes at most to notice that it isn't rendered any more.
@@ -201,6 +201,7 @@ void Player::start(double target, bool stays) {
     m_fedUntil = target;
     m_feedEnd.reset();
     m_startedAt = clockTime();
+    m_first = DeviceWait{bufferingAfter};
     if (m_hidden) m_movedHidden = true;
     m_ring = std::make_shared<SoundRing>(target, audio::isOffline() ? &clockTime : &steadySeconds);
     m_clock.start(target, m_ring, m_startedAt);
@@ -238,6 +239,7 @@ void Player::takeFeed() {
     if (!m_opened && m_shared->info) {
         m_opened = true;
         m_startedAt = m_ranTo = m_lastUpdate; // nothing played while it opened
+        m_first = DeviceWait{bufferingAfter};
         m_info = *m_shared->info;
         m_clock.setHasSound(m_info.hasAudio);
     }
@@ -280,10 +282,12 @@ double Player::loadedUntil() const {
 Player::Status Player::status() const {
     if (!m_error.empty()) return Status::Error;
     if (!m_opened) return Status::Loading;
-    if (m_playing && !m_hidden && m_lastUpdate - m_clock.movedAt() > bufferingAfter) return Status::Buffering;
-    if (!settled() && m_lastUpdate - m_startedAt > bufferingAfter) return Status::Buffering;
+    if (m_playing && !m_hidden && m_clock.starved(m_lastUpdate)) return Status::Buffering;
+    if (!settled() && firstIsLate()) return Status::Buffering;
     return Status::Ready;
 }
+
+bool Player::firstIsLate() const { return m_lastUpdate - m_startedAt > bufferingAfter && m_first.over(); }
 
 bool Player::settled() const {
     if (m_feedEnd || m_hidden) return true;
@@ -499,7 +503,8 @@ void Player::update(double now) {
     followVoice();
     runClockTo(now);
     // To tell that it waits for its picture, which wakes the app itself when it comes.
-    if (!settled() && now - m_startedAt <= bufferingAfter) lookAgain(m_startedAt + bufferingAfter + 0.01 - now);
+    if (!settled() && !firstIsLate())
+        lookAgain(std::max(m_startedAt + bufferingAfter - now, m_first.left()) + 0.01);
     if (!m_playing) return; // nothing moves: no frames
     const double clockNow = m_clock.look(now);
     if (clockNow >= end() - FrameQueue::dueTolerance) {

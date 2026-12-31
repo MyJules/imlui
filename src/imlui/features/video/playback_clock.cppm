@@ -13,8 +13,12 @@ export module imlui.features.video.playback_clock;
 import std;
 
 import imlui.features.video.sound_ring;
+import imlui.runtime.clock;
 
 export namespace imlui::video {
+
+/// What plays, or is to be shown, that waits this long (seconds) for the decode thread is buffering.
+inline constexpr double bufferingAfter = 0.3;
 
 /// Main thread only. `appTime`: seconds on the app's clock (clockTime()).
 class PlaybackClock {
@@ -57,10 +61,17 @@ public:
 
     /// now(), and notes whether it moved since the last look().
     double look(double appTime);
-    /// When it did last: long ago, it stands for want of something to play.
+    /// When it did last.
     [[nodiscard]] double movedAt() const { return m_movedAt; }
+    /// Whether it stood for `bufferingAfter` by the last look(), at `appTime`, for want of something to play.
+    [[nodiscard]] bool starved(double appTime) const {
+        return appTime - m_movedAt > bufferingAfter && m_nextMove.over();
+    }
     /// It isn't expected to have moved before `appTime`.
-    void setMovedAt(double appTime) { m_movedAt = appTime; }
+    void setMovedAt(double appTime) {
+        m_movedAt = appTime;
+        m_nextMove = DeviceWait{bufferingAfter};
+    }
 
 private:
     std::shared_ptr<SoundRing> m_ring;
@@ -70,6 +81,7 @@ private:
     double m_rate = 1;
     double m_lastLook = 0;
     double m_movedAt = 0; ///< app time
+    DeviceWait m_nextMove;
     bool m_hasSound = false;
     bool m_silent = false;
 };
@@ -85,7 +97,7 @@ void PlaybackClock::start(double place, const std::shared_ptr<SoundRing>& ring, 
     m_steady = place;
     m_rounds.assign(1, {.at = place, .place = place});
     m_lastLook = place;
-    m_movedAt = appTime;
+    setMovedAt(appTime);
     m_ring = ring;
     if (m_ring) m_ring->setRate(m_rate);
 }
@@ -125,7 +137,7 @@ std::optional<double> PlaybackClock::nextRound() const {
 
 double PlaybackClock::look(double appTime) {
     const double time = now();
-    if (time != std::exchange(m_lastLook, time)) m_movedAt = appTime;
+    if (time != std::exchange(m_lastLook, time)) setMovedAt(appTime);
     return time;
 }
 

@@ -182,7 +182,7 @@ private:
     struct LitPhoto {
         Promise<std::shared_ptr<const video::Picture>> promise;
         std::optional<TrueOrFalse> mirrored;
-        double by = 0; ///< app clock: it is taken then, however the light is
+        DeviceWait light; ///< over: it is taken, however the light is
     };
 
     /// A photo that the camera takes itself, until it is taken.
@@ -821,7 +821,7 @@ Camera::Photo Camera::capture(std::optional<CaptureOptions> options) {
     if (full && state.abilities.stills) return takeOwnPhoto(wanted.mirrored, lit && !m_torch);
     if (!lit || (m_torch && state.exposure.lit)) return takePhoto(wanted.mirrored);
     auto [promise, future] = makePromise<std::shared_ptr<const video::Picture>>();
-    m_litPhotos.push_back({.promise = std::move(promise), .mirrored = wanted.mirrored, .by = clockTime() + lightWait});
+    m_litPhotos.push_back({.promise = std::move(promise), .mirrored = wanted.mirrored, .light = DeviceWait{lightWait}});
     want();
     requestFrame();
     return future;
@@ -856,7 +856,7 @@ void Camera::takeLitPhotos(bool lit) {
     if (m_litPhotos.empty() || m_status != Status::Running) return;
     std::erase_if(m_litPhotos, [](const LitPhoto& photo) { return photo.promise.stopToken().stop_requested(); });
     std::erase_if(m_litPhotos, [&](const LitPhoto& photo) {
-        if (!lit && clockTime() < photo.by) return false;
+        if (!lit && !photo.light.over()) return false;
         takePhoto(photo.mirrored).onSettled([promise = photo.promise](const Photo& taken) {
             if (const auto* const picture = taken.value())
                 promise.resolve(*picture);
