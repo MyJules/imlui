@@ -10,6 +10,10 @@ module;
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
+#if defined(__ANDROID__)
+#include <android/native_window.h>
+#endif
+
 export module imlui.platform.gpu_backend;
 
 import std;
@@ -20,6 +24,7 @@ import imlui.platform.gpu_shader_pictures;
 import imlui.platform.gpu_texture_uploads;
 import imlui.platform.graphics_api;
 import imlui.platform.render_backend;
+import imlui.platform.surface_claim;
 
 export namespace imlui::platform {
 
@@ -70,9 +75,11 @@ private:
     void frameFailed(std::string_view what);
     /// The present mode for vsync on (VSYNC) or off (MAILBOX, else IMMEDIATE, where the window supports them).
     [[nodiscard]] SDL_GPUPresentMode presentMode(bool vsync) const;
-    /// Android: claims the window again (a new Vulkan surface and swapchain) after its surface was lost. True when
-    /// the window is claimed.
+    /// Android: gives up the claim on a surface that was lost (imlui.platform.surface_claim), and claims the window
+    /// again on its new one (a new Vulkan surface and swapchain). True when the window is claimed.
     bool reclaim();
+
+    [[nodiscard]] SurfaceClaim::Calls surfaceCalls();
 
     /// The off-screen copy of a frame captureNextPresent() reads back: a texture like the swapchain's that the frame is
     /// drawn into too (a swapchain texture can't be read), and the buffer it's downloaded to.
@@ -103,7 +110,7 @@ private:
     bool m_lost = false;
     std::optional<int> m_maxTextureSize; ///< maxTextureSize(), once asked
     SDL_Window* m_window = nullptr;
-    bool m_claimed = false;
+    SurfaceClaim m_claim{surfaceCalls()}; ///< on m_window
     bool m_platformReady = false;
     bool m_rendererReady = false;
     ImDrawData* m_drawData = nullptr; ///< what draw() was given last: ImGui's, valid until the next NewFrame
@@ -320,14 +327,14 @@ SDL_WindowFlags GpuBackend::prepareWindow() {
 }
 
 bool GpuBackend::attach(SDL_Window* window, bool vsync) {
-    const bool claimed = SDL_ClaimWindowForGPUDevice(m_device, window);
+    m_window = window;
+    const bool claimed = m_claim.take();
     startup::mark("swapchain (SDL_ClaimWindowForGPUDevice)");
     if (!claimed) {
         log::write(log::Level::Warn, std::format("SDL_ClaimWindowForGPUDevice: {}", SDL_GetError()), "sdl");
+        m_window = nullptr;
         return false;
     }
-    m_window = window;
-    m_claimed = true;
     m_presentMode = SDL_GPU_PRESENTMODE_VSYNC;
     // SDR: an 8-bit UNORM swapchain (B8G8R8A8 on Direct3D 12 and most Vulkan drivers), not an sRGB one, so the
     // colors are written as they are, as OpenGL's default framebuffer has them: both renderers show the same pixels.
@@ -395,7 +402,7 @@ bool GpuBackend::restart(SDL_Window* window, bool vsync) {
 
 void GpuBackend::detach() {
     // Nothing of the device's may still be in use by a frame in flight when the backend releases its objects.
-    if (m_device && (m_rendererReady || m_claimed)) SDL_WaitForGPUIdle(m_device);
+    if (m_device && (m_rendererReady || m_claim.held())) SDL_WaitForGPUIdle(m_device);
     if (m_canary) SDL_ReleaseGPUFence(m_device, m_canary);
     m_canary = nullptr;
     m_canarySignaled = false;
@@ -405,8 +412,7 @@ void GpuBackend::detach() {
     if (m_rendererReady) ImGui_ImplSDLGPU3_Shutdown();
     if (m_platformReady) ImGui_ImplSDL3_Shutdown();
     m_rendererReady = m_platformReady = false;
-    if (m_claimed) SDL_ReleaseWindowFromGPUDevice(m_device, m_window);
-    m_claimed = false;
+    m_claim.release();
     m_window = nullptr;
     m_drawData = nullptr;
 }
@@ -432,7 +438,10 @@ SDL_GPUPresentMode GpuBackend::presentMode(bool vsync) const {
 
 void GpuBackend::setVsync(bool on) {
     m_vsync = on;
-    if (!m_claimed || lost()) return;
+    if (!m_claim.held() || lost()) return;
+#if defined(__ANDROID__)
+    if (m_claim.lost()) return; // the claim of the next frame has it
+#endif
     // Only a change: SDL's Vulkan driver waits for the GPU and rebuilds the swapchain on every call, Metal's waits,
     // and Direct3D 12's does both when the present mode changes.
     const SDL_GPUPresentMode mode = presentMode(on);
@@ -507,27 +516,39 @@ void GpuBackend::recordDraw(ImDrawData* data, SDL_GPUCommandBuffer* commands, SD
     SDL_EndGPURenderPass(pass);
 }
 
+SurfaceClaim::Calls GpuBackend::surfaceCalls() {
+    return {
+        .source = [this]() -> void* {
+#if defined(__ANDROID__)
+            return SDL_GetPointerProperty(SDL_GetWindowProperties(m_window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,
+                                          nullptr);
+#else
+            return m_window; // its surface lasts as long as it does
+#endif
+        },
+        .takesPictures =
+            [](void* source) {
+#if defined(__ANDROID__)
+                // An error for one that Android abandoned.
+                return ANativeWindow_getWidth(static_cast<ANativeWindow*>(source)) >= 0;
+#else
+                return source != nullptr;
+#endif
+            },
+        .claim = [this] { return SDL_ClaimWindowForGPUDevice(m_device, m_window); },
+        .release = [this] { SDL_ReleaseWindowFromGPUDevice(m_device, m_window); }, // waits for the GPU
+    };
+}
+
 bool GpuBackend::reclaim() {
-    if (!m_window) return false;
-    // SDL_GPU's Vulkan driver makes a new surface only when acquiring or presenting says VK_ERROR_SURFACE_LOST_KHR.
-    // Android destroys the window's surface in the background (SDL keeps the Vulkan surface, on the old, abandoned
-    // ANativeWindow); when the window's size changed meanwhile (a rotation), the first acquire after it rebuilds the
-    // swapchain first, on the old surface: vkGetPhysicalDeviceSurfaceCapabilitiesKHR fails with SURFACE_LOST there,
-    // which SDL doesn't take as a lost surface, so every later acquire fails the same way and the app stays black.
-    // Releasing the window and claiming it again makes the surface from the current ANativeWindow.
-    if (m_claimed) {
-        SDL_WaitForGPUIdle(m_device);
-        SDL_ReleaseWindowFromGPUDevice(m_device, m_window);
-        m_claimed = false;
-    }
+    m_claim.release();
     // No surface yet (between surfaceDestroyed and the next surfaceCreated): tried again at the next frame.
     if (!SDL_GetPointerProperty(SDL_GetWindowProperties(m_window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr))
         return false;
-    if (!SDL_ClaimWindowForGPUDevice(m_device, m_window)) {
+    if (!m_claim.take()) {
         log::write(log::Level::Warn, std::format("SDL_ClaimWindowForGPUDevice (again): {}", SDL_GetError()), "sdl");
         return false;
     }
-    m_claimed = true;
     m_presentMode = SDL_GPU_PRESENTMODE_VSYNC;
     setVsync(m_vsync);
     log::info("the window's surface was lost: SDL_GPU claimed the window again");
@@ -539,7 +560,8 @@ bool GpuBackend::present() {
     // Not drawn: its textures aren't all there. Not a frame shown either, so frameFailed()'s count goes on.
     if (m_texturesFailed) return true;
 #if defined(__ANDROID__)
-    if (!m_claimed) return !reclaim(); // claimed again: the next frame shows (else no surface yet: nothing to show on)
+    // Claimed again, this frame shows; else there is no surface yet, and nothing to show on.
+    if ((!m_claim.held() || m_claim.lost()) && !reclaim()) return true;
 #endif
     SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(m_device);
     if (!commands) {
@@ -549,20 +571,23 @@ bool GpuBackend::present() {
     // Waits for a swapchain image (the vertical blank with vsync). None while the window is minimized or hidden.
     SDL_GPUTexture* target = nullptr;
     std::uint32_t width = 0, height = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, m_window, &target, &width, &height)) {
+    const bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(commands, m_window, &target, &width, &height);
 #if defined(__ANDROID__)
-        if (!std::exchange(m_failureLogged, true))
+    if (!target && !(SDL_GetWindowFlags(m_window) & SDL_WINDOW_HIDDEN)) {
+        // The surface went since the look above. SDL may call that a success, and would destroy the surface at the next
+        // call: the claim is given up now. This frame is lost; once the window is claimed again the next one shows.
+        if (!acquired && !std::exchange(m_failureLogged, true))
             log::write(log::Level::Warn, std::format("SDL_WaitAndAcquireGPUSwapchainTexture: {}", SDL_GetError()),
                        "sdl");
-        SDL_SubmitGPUCommandBuffer(commands); // empty, as a frame without a swapchain image
+        SDL_SubmitGPUCommandBuffer(commands); // empty
         if (lost()) return true;
-        // The surface is gone (see reclaim()): this frame is lost; once the window is claimed again the next one shows.
         return !reclaim() || ++m_reclaims > maxReclaims; // a surface that keeps failing: no frame loop on it
-#else
+    }
+#endif
+    if (!acquired) {
         SDL_SubmitGPUCommandBuffer(commands);
         frameFailed("SDL_WaitAndAcquireGPUSwapchainTexture");
         return true;
-#endif
     }
     CaptureTarget capture;
     std::string captureError;

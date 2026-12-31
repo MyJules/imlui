@@ -1103,6 +1103,31 @@ adb logcat -d | grep camera_host:                                           # wh
 adb shell content query --uri content://media/external/images/media         # what the gallery has; video/media: the videos
 ```
 
+### Leaving an Android app and coming back
+
+Android takes an app's surface away while it draws ([what imlui does about it](architecture.md#app-lifecycle)). No test
+has an Android window, so after a change to `imlui.platform.gpu_backend`, `imlui.platform.surface_claim` or SDL's
+version run these loops on an emulator with the camera host's app (above), whose picture moves all the time: on Android
+10 with `-gpu host` (its emulator has no renderer for imlui otherwise), and on a new one with it and without. In
+`adb shell`:
+
+```sh
+app=org.imlui.camerahost; start="am start -n $app/org.imlui.ImluiActivity"; logcat -b crash -c
+# Android destroys the activity, 40 times: each time the app ends, and must not crash
+for i in $(seq 40); do $start; sleep 4; wm density $((400 + i % 2 * 20)); sleep 3; am force-stop $app; done; wm density reset
+# in the background, the screen off, turned, 100 times: the same process, and it draws
+settings put system accelerometer_rotation 0; $start; sleep 5; pidof $app
+for i in $(seq 100); do
+  case $((i % 4)) in
+    0) input keyevent HOME; sleep 0.$((i % 10)); $start;;
+    1) input keyevent SLEEP; sleep 0.$((i % 10)); input keyevent WAKEUP; wm dismiss-keyguard;;
+    2) settings put system user_rotation $((i / 4 % 2));;
+    3) input keyevent HOME; settings put system user_rotation $((i / 4 % 2)); sleep 0.$((i % 10)); $start;;
+  esac; sleep 0.$((i * 7 % 10))
+done
+pidof $app; logcat -b crash -d | grep -E "Fatal signal|#0"
+```
+
 ### A real microphone
 
 As with a camera, no test opens one, and one program does, when it is told to. It logs the level twice a second, and plays
