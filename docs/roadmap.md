@@ -491,15 +491,17 @@ Follow-ups not scheduled yet:
   next LLVM release.
 - **clang makes a module's internal variables again in an importer** (seen on Linux with 20.1.8,
   21.1.8 and 22.1.7, on Windows with 22.1.7, and an earlier form there with 23.1.7; 18.1.8 is right). It needs a full
-  BMI (`--precompile`, what CMake runs for an installed package's modules) and a call of a function whose body uses a
-  variable with internal linkage and a dynamic initializer or a destructor. The importer then has a copy of the
+  BMI (`--precompile`, what CMake runs for an installed package's modules) and a call of a function whose own body uses
+  a variable with internal linkage and a dynamic initializer or a destructor. The importer then has a copy of the
   variable and runs its initializer again, and the copies of two modules clash when their names are the same. imlui
   keeps such names unique ([code
   style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)), which avoids the clash and
-  not the second initializer. The `registerCache` variables aren't affected, as no function uses them. Left: report it
-  as a new issue (the text is in [the repro's folder](../tools/repro/anon-namespace-mangling/README.md)), check again
-  with the next LLVM release, and look through imlui's own variables for an initializer that does harm when it runs
-  twice (not checked).
+  not the second initializer. imlui's own variables were [looked through](../tools/repro/anon-namespace-mangling/AUDIT.md):
+  of 159, 71 are copied into a file of an installed imlui's consumer that calls a function that uses them, and none does
+  harm there (empty containers, no registration, no lock); 88 aren't copied, all `registerCache` variables among them.
+  No code needs to change; the audit has the patterns for a variable whose copy would do harm. Left: report it as a new
+  issue (the text is in [the repro's folder](../tools/repro/anon-namespace-mangling/README.md)), and check again with
+  the next LLVM release.
 - **SDL's fixes for Android.** imlui vendors SDL 3.4.20 and works around three of its bugs. When SDL is updated past the
   fixes (3.6, by its milestone), remove two of the workarounds:
   - `SdlWindow` ignoring `SDL_EVENT_RENDER_DEVICE_RESET` for a window without OpenGL

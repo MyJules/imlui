@@ -28,9 +28,16 @@ All of it is valid C++: such entities are distinct in each module, and an import
 - The BMI is a full one: `--precompile`, or `-fmodule-output -fno-modules-reduced-bmi`. CMake uses `--precompile` for the
   modules of an *installed* package, so a package's consumer can meet this while the package's own build doesn't. With a
   reduced BMI (`-fmodule-output` in clang 22) every case here is right.
-- The importer calls a function whose own body uses the variable. A file that only imports the module gets nothing
-  extra, and neither does one whose called function reaches the variable only through another function of the module.
-  A variable that no function uses (`const bool registered = registerSomething();`) isn't initialized again.
+- The importer calls a function whose own body uses the variable, or takes its address. A file that only imports the
+  module gets nothing extra, and neither does one whose called function reaches the variable only through another
+  function of the module. A variable that no function uses (`const bool registered = registerSomething();`) isn't
+  initialized again.
+- In that body, a use in the initializer of a local variable (`int v = s;`, `auto& r = s;`) or in a lambda doesn't
+  count; one in any other statement does.
+- The variable has a dynamic initializer or a destructor that does something: either is enough. A copied variable's
+  initializer brings the internal variables it uses with it.
+- The variable has internal linkage. One in a named namespace after `module :private;`, not exported and not `static`,
+  has module linkage and isn't copied.
 - `module :private;` doesn't matter: `same-name` fails the same way with the variable after it.
 
 ## Running it
@@ -132,6 +139,10 @@ it is so.
 | 20.1.8, 21.1.8 | Linux, libstdc++ | the bug |
 | 22.1.7 | Linux, libstdc++, and Windows, MSVC STL | the bug |
 
+GCC 15.2.0 (Linux, `g++ -std=c++20 -fmodules-ts -x c++`) is right in `one-module`, `same-name` and `same-type`, and its
+`main.o` has no copy of a variable. `type-name` can't be compared: GCC refuses the module itself ("exposes TU-local
+entity"). The finer points of [when it happens](#what-happens) were seen with 22.1.7 on Windows and 21.1.8 on Linux.
+
 Not tested: 19, 23 and trunk. An earlier form of the two-module cases, with `std::vector` and `std::map`, failed with
 23.1.7 on Windows too. With a `std::map<int, int>` instead of `T` in `same-type`, the program ends with
 `STATUS_HEAP_CORRUPTION` (0xC0000374) on Windows (22.1.7).
@@ -139,6 +150,10 @@ Not tested: 19, 23 and trunk. An earlier form of the two-module cases, with `std
 Seen by the way, and not in the report: on Windows, an object file made from a full BMI (`-c m.pcm`) lacks the
 initializer of an internal variable that nothing uses, so it never runs. On Linux it does. CMake doesn't build a
 library's objects that way.
+
+## What it means for imlui
+
+An installed imlui's consumer gets such copies, and none of them does harm: [AUDIT.md](AUDIT.md).
 
 ## Reporting it
 
